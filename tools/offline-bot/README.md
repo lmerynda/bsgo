@@ -660,6 +660,24 @@ target names and other layouts, weapon, and radar readers remain future work. En
 still runs as an extension in the observation worker; exceptions are isolated,
 but separate worker budgets would be needed to isolate a slow extension's latency.
 
+### Wingman CLI
+
+`python -m bsgo_offline.wingman` drives the running dashboard from a terminal
+or a script, through the same HTTP API and checks as the panel; it reads the
+dashboard URL from `logs/mining/dashboard-launcher/listener.json`.
+
+| Command | Does |
+|---|---|
+| `status` | Phase, game window, action control, each routine's state, and the target and scan readings, as JSON |
+| `shot PATH [--crop L T R B]` | Screenshot of the game's client area |
+| `fit`, `retry`, `enable`, `pause` | Fit the window, retry the connection, enable or pause actions |
+| `start ROUTINE [--wait S]` | Bring the game to the front, enable actions, take the current still-scene token and start the routine, as an F9-F11 press does; `--wait` waits for it to finish |
+| `stop ROUTINE` | Stop it |
+
+After a code change, `restart-dashboard.ps1` restarts the dashboard and panel
+like the desktop shortcut and reports the phase. It refuses while a routine owns
+game input unless `-Force` is given; a forced kill can leave G or F toggled on.
+
 ### NPC farm: offline discovery and target return
 
 The right-hand farming selector offers **Asteroid mining** or **NPC farming**;

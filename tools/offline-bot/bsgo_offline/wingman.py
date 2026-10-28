@@ -1,0 +1,157 @@
+"""Command-line client for the running Wingman dashboard (easy_launcher).
+
+Every command goes through the dashboard's own HTTP API, so the same checks the
+panel applies (pause, ownership, still-scene tokens, delivery gates) still hold.
+
+  python -m bsgo_offline.wingman status            # phase, game, control, routines, key fields
+  python -m bsgo_offline.wingman shot out.png      # screenshot of the game's client area
+  python -m bsgo_offline.wingman fit | retry | enable | pause
+  python -m bsgo_offline.wingman start scan_selected [--wait 20]
+  python -m bsgo_offline.wingman stop auto_scan_selected
+"""
+import argparse, json, sys, time, urllib.error, urllib.request
+from pathlib import Path
+
+PORT = 8765
+# The launcher records its URL here (as restart-dashboard.ps1 and the shortcut read it).
+LISTENER = Path(__file__).resolve().parents[3] / "logs" / "mining" / "dashboard-launcher" / "listener.json"
+FIELDS = ("asteroid_selected", "target_identity", "distance", "target_current_hp", "target_max_hp",
+          "speed", "hull_current", "hull_max", "selected_marker_scan_state", "selected_scan_resource",
+          "selection_track_id")
+# Approach needs its own corridor/heading checks; scanning only needs the still-scene one.
+ASSESSMENT = {"approach_current_target": ("clear_corridor", "aligned_heading", "safe_stopped_scene",
+                                          "flight_point")}
+
+
+def dashboard_url(port=None, listener=LISTENER):
+    """The running dashboard's base URL, without a trailing slash."""
+    if port is None:
+        try:
+            return json.loads(listener.read_text(encoding="utf-8"))["url"].rstrip("/")
+        except (OSError, ValueError, KeyError, TypeError):
+            port = PORT
+    return f"http://127.0.0.1:{port}"
+
+
+class Wingman:
+    def __init__(self, port=None):
+        self.base = dashboard_url(port)
+
+    def get(self, path):
+        with urllib.request.urlopen(self.base+path, timeout=5) as r:
+            return json.load(r)
+
+    def post(self, path, body):
+        req = urllib.request.Request(self.base+path, json.dumps(body).encode(), method="POST",
+                                     headers={"Content-Type": "application/json", "Origin": self.base})
+        try:
+            with urllib.request.urlopen(req, timeout=8) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            return json.load(e)
+
+    def status(self):
+        s, a = self.get("/api/startup"), self.get("/api/manual-actions")
+        control = dict(s.get("action_control") or {}); control.pop("acknowledgment_token", None)
+        fields = ((a.get("current_observation") or {}).get("fields") or {})
+        return {"phase": s.get("phase"), "reason": s.get("reason"),
+                "game": {k: (s.get("game") or {}).get(k) for k in
+                         ("pid", "client_size", "screen_origin", "window_attached", "observation_reason")},
+                "control": control, "owner": a.get("ownership"),
+                "routines": {n: {k: r.get(k) for k in ("active", "ready", "reason", "state", "phase",
+                                                       "waiting_for", "result", "error") if r.get(k) is not None}
+                             for n, r in (a.get("routines") or {}).items()},
+                "fields": {k: _value(fields.get(k)) for k in FIELDS if k in fields}}
+
+    def enable(self):
+        token = (self.get("/api/startup").get("action_control") or {}).get("acknowledgment_token")
+        return self.post("/api/startup", {"action": "enable_manual_actions", "acknowledgment_token": token})
+
+    def focus(self):
+        """Bring the game to the front, as it is when F9-F11 are pressed in game."""
+        import ctypes
+        hwnd = (self.get("/api/startup").get("game") or {}).get("hwnd")
+        if not hwnd:
+            return False
+        user32 = ctypes.windll.user32
+        # A synthetic Alt tap lets a background process take the foreground.
+        user32.keybd_event(0x12, 0, 0, 0); user32.keybd_event(0x12, 0, 2, 0)
+        user32.SetForegroundWindow(hwnd)
+        time.sleep(.5)
+        return user32.GetForegroundWindow() == hwnd
+
+    def start(self, routine):
+        if not self.focus():
+            return {"accepted": False, "reason": "game_window_not_foreground"}
+        a = self.get("/api/manual-actions")
+        if (a.get("action_control") or {}).get("enabled") is not True:
+            enabled = self.enable()
+            if not enabled.get("accepted"): return enabled
+            a = self.get("/api/manual-actions")
+        context = a.get("visible_assessment_context" if routine == "scan_nearby_unscanned" else "assessment_context") or {}
+        now = a.get("server_monotonic")
+        if not context.get("token") or not isinstance(now, (int, float)) or now >= context.get("expires_at", 0):
+            return {"accepted": False, "reason": "no_fresh_still_scene_token"}
+        request = {"assessment_token": context["token"],
+                   "supervisor_assessment": {k: True for k in ASSESSMENT.get(routine, ("safe_stopped_scene",))}}
+        if routine == "npc_fight": request = {}
+        return self.post("/api/manual-actions", {"action": "start", "routine": routine, "request": request})
+
+    def stop(self, routine):
+        return self.post("/api/manual-actions", {"action": "stop", "routine": routine})
+
+    def shot(self, path, crop=None):
+        from PIL import ImageGrab
+        game = self.get("/api/startup").get("game") or {}
+        (x, y), (w, h) = game["screen_origin"], game["client_size"]
+        image = ImageGrab.grab(bbox=(x, y, x+w, y+h), all_screens=True)
+        if crop: image = image.crop(crop)
+        image.save(path)
+        return {"saved": path, "size": image.size}
+
+
+def _value(field):
+    # Observation fields are {value, valid, reason, ...}; keep just what reads at a glance.
+    if isinstance(field, dict) and "value" in field:
+        return field["value"] if field.get("valid") else {"invalid": field.get("reason")}
+    return field
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--port", type=int, default=None, help="default: the launcher's recorded URL, else 8765")
+    sub = p.add_subparsers(dest="command", required=True)
+    sub.add_parser("status")
+    for name in ("fit", "retry", "enable", "pause"): sub.add_parser(name)
+    shot = sub.add_parser("shot"); shot.add_argument("path")
+    shot.add_argument("--crop", type=int, nargs=4, metavar=("L", "T", "R", "B"))
+    for name in ("start", "stop"):
+        c = sub.add_parser(name); c.add_argument("routine")
+    sub.choices["start"].add_argument("--wait", type=float, default=0,
+                                      help="seconds to wait for the routine to finish")
+    args = p.parse_args(argv)
+    w = Wingman(args.port)
+    if args.command == "status": out = w.status()
+    elif args.command == "fit": out = w.post("/api/startup", {"action": "fit_game_window"})
+    elif args.command == "retry": out = w.post("/api/startup", {"action": "retry_connection"})
+    elif args.command == "pause": out = w.post("/api/startup", {"action": "pause_manual_actions"})
+    elif args.command == "enable": out = w.enable()
+    elif args.command == "shot": out = w.shot(args.path, args.crop)
+    elif args.command == "stop": out = w.stop(args.routine)
+    else:
+        out = w.start(args.routine)
+        deadline = time.monotonic()+args.wait
+        while out.get("accepted") and time.monotonic() < deadline:
+            time.sleep(.5)
+            r = w.status()["routines"].get(args.routine, {})
+            # A routine is briefly "arming" (not yet active) before its first input.
+            if not r.get("active") and r.get("state") not in ("arming", "active", "stopping"):
+                out = {"accepted": True, "finished": r}; break
+        if "state" in out:  # the full dashboard state; the reason is enough here
+            out = {k: out[k] for k in ("accepted", "reason")}
+    json.dump(out, sys.stdout, indent=1, default=str); print()
+    return 0 if out.get("accepted", True) is not False else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
