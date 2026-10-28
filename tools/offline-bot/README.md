@@ -1045,13 +1045,16 @@ Energy recovers to 80% between targets. With nothing in reach it runs one scan
 pass, then flies up to 1 km toward the nearest rock that pass measured (else the
 densest rocks), at most five empty moves in a row. Half the hull or less ends
 it; G off and PageDown get through after a stop. When the game is not in front
-it waits for it, up to 5 minutes.
+it waits for it, up to 5 minutes; G off and PageDown wait too, even after a stop
+(the input dispatcher refuses any key, fatally, while another window is in front).
 
 Status: the pieces were checked live by hand at 4K (a selected Tylium rock at
 959 m mined 5414 HP to 0 in ~15 s, also at 1152 m; energy 977 to 139 over two
 rocks, back in ~30 s; the steering click keeps the selection). The routine's
 first live run scanned and roamed toward a rock 4 km out while closer asteroids
-were around, then stopped when the player took the game's focus. Not yet
+were around, then stopped when the player took the game's focus. A second run
+roamed 852 m and faulted when focus left just as PageDown went out; that stop
+now waits for the game. Not yet
 proven: a full live mining cycle; trying every rock in view before roaming.
 
 The human-selected auto-scan toggle (F11) is the scan aid while the player

@@ -137,24 +137,27 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             time.sleep(.01)
         raise RuntimeError(label + "_delivery_timeout")
 
-    def wait_focus():
+    def wait_focus(cleanup=False):
         """Captures and inputs need the game in front: wait for it rather than fail
-        (clicking into another window, such as a chat, takes the focus away)."""
+        (clicking into another window, such as a chat, takes the focus away).
+
+        Cleanup keys wait through a stop too and never raise: the dispatcher
+        refuses, fatally, any key while another window is in front.
+        """
         if focused is None or focused():
             return
         until = time.monotonic() + focus_wait
-        while time.monotonic() < until and not canceled():
+        while time.monotonic() < until and (cleanup or not canceled()):
             publish("waiting_for_game_focus")
             time.sleep(.5)
             if focused():
                 time.sleep(.5)  # let the window settle in front before capturing
                 return
-        if not canceled():
+        if not canceled() and not cleanup:
             raise RuntimeError("game_window_not_in_front")
 
     def press(key):
-        if not (key == "PageDown" or key == "G" and weapons_state["on"]):
-            wait_focus()  # cleanup keys go at once; the dispatcher still checks focus
+        wait_focus(cleanup=key == "PageDown" or key == "G" and weapons_state["on"])
         down, up = backend.press_key(key, reason="mining_" + key.lower())
         return delivered(down, up, key)
 

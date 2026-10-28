@@ -186,6 +186,42 @@ class MiningRoamTests(unittest.TestCase):
             self.assertEqual((heading["kind"], heading["x"], heading["y"]), ("nearest_measured_rock", 300, 700))
             self.assertEqual(field.steers, 1, "a click beside it, not on it")
 
+    def test_the_stop_after_a_move_waits_for_the_game_to_be_in_front(self):
+        # Live: focus left during a roam; PageDown went at once and the dispatcher refused it.
+        with scratch_directory() as directory:
+            field, away = Field({}), {"polls": 0, "stop_sent_while_away": False}
+            def focused():
+                if field.dispatcher and "PageUp" in field.dispatcher.keys and away["polls"] < 3:
+                    away["polls"] += 1
+                    away["stop_sent_while_away"] |= "PageDown" in field.dispatcher.keys
+                    return False
+                return True
+            result, _ = self.run_mining(directory, field, roam_moves=1, focused=focused)
+            self.assertEqual(away["polls"], 3)
+            self.assertFalse(away["stop_sent_while_away"], "PageDown waited until the game was back")
+            self.assertIn("PageDown", field.dispatcher.keys)
+            self.assertTrue(result["final_stop_observed"])
+
+    def test_g_off_after_a_stop_waits_for_the_game_to_be_in_front(self):
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 1e9,
+                                        "resource": "Tylium"}})
+            original, away = field.observe, {"polls": 0}
+            def stop_once_firing():
+                if field.dispatcher and field.dispatcher.keys.count("G") == 1:
+                    (directory / "cancel").touch()  # the stop click on the panel takes the focus
+                return original()
+            field.observe = stop_once_firing
+            def focused():
+                if (directory / "cancel").exists() and away["polls"] < 2:
+                    away["polls"] += 1
+                    return False
+                return True
+            result, _ = self.run_mining(directory, field, focused=focused)
+            self.assertEqual(field.dispatcher.keys.count("G"), 2)
+            self.assertEqual(away["polls"], 2)
+            self.assertFalse(result["weapons_left_on"])
+
     def test_empty_moves_in_a_row_end_the_run(self):
         with scratch_directory() as directory:
             field = Field({})
