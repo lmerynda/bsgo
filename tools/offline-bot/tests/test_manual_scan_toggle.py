@@ -66,7 +66,7 @@ class ManualSelectedToggleTests(unittest.TestCase):
             self.assertEqual(calls, ["scan_flying"])
             self.assertTrue(controller.close())
 
-    def test_target_free_watch_requires_fresh_stopped_full_hull_and_current_scene_token(self):
+    def test_target_free_watch_requires_fresh_stopped_half_hull_and_current_scene_token(self):
         for change in ("moving", "injured", "stale", "wrong_image", "unknown_selection", "changed_context"):
             with self.subTest(change=change), scratch_directory() as directory:
                 row = snapshot()
@@ -75,7 +75,7 @@ class ManualSelectedToggleTests(unittest.TestCase):
                 controller = self.controller(directory, current, lambda name, **args: drained())
                 body = request(controller)
                 if change == "moving": fields["speed"] = FieldValue(1, row.acquired_at)
-                elif change == "injured": fields["hull_current"] = FieldValue(4999, row.acquired_at)
+                elif change == "injured": fields["hull_current"] = FieldValue(2400, row.acquired_at)  # below half
                 elif change == "wrong_image": fields["hull_max"] = FieldValue(5005, row.acquired_at-.1)
                 elif change == "unknown_selection": fields["asteroid_selected"] = FieldValue(None, row.acquired_at, False)
                 current[0] = replace(row, fields=fields,

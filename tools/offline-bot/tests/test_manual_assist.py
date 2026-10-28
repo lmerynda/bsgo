@@ -146,6 +146,16 @@ class ManualLeaseTests(unittest.TestCase):
             moving=ManualAssistController(directory/"moving", snapshot_provider=lambda:snapshot(speed=5), runner=lambda **kw:None)
             self.assertEqual(moving.start_action("approach_current_target")["reason"], "stationary_ship_required")
 
+    def test_scans_and_mining_start_while_the_hull_regenerates_above_half(self):
+        from bsgo_offline.manual_assist import scan_scene_reading
+        at = time.monotonic()
+        for hull, allowed in ((3000, True), (2503, True), (2400, False)):
+            with self.subTest(hull=hull):
+                row = snapshot(at=at, hull=hull)
+                self.assertEqual(target_reading(row, at + .1)[0] is not None, allowed)
+                self.assertEqual(scan_scene_reading(row, at + .1, allow_selected=True) is not None, allowed)
+        self.assertEqual(target_reading(snapshot(at=at, hull=2400), at + .1)[1], "hull_below_half")
+
     def test_approach_is_refused_while_the_hud_is_read_at_a_measured_scale(self):
         def at_scale(status):
             current = snapshot()

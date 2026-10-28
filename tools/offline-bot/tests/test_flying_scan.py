@@ -25,7 +25,7 @@ def flying(*, scanned_after=None, **values):
 class FlyingScanTests(unittest.TestCase):
     def run_scan(self, directory, observe, **kwargs):
         pin, reason = target_reading(flying(), time.monotonic(), require_stopped=False,
-                                     require_full_hull=False, for_scan=True)
+                                     require_hull=False, for_scan=True)
         self.assertIsNone(reason)
         dispatchers = []
         def dispatcher(backend, journal):

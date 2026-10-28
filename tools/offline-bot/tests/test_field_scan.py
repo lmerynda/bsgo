@@ -77,12 +77,12 @@ class FieldScanTests(unittest.TestCase):
             self.assertEqual(ship.dispatcher.keys, ["click", "PageUp", "PageDown"])
             self.assertEqual(result["legs"][0]["heading"]["rocks"], 9)
 
-    def test_hull_loss_while_moving_stops_and_ends(self):
+    def test_a_hull_below_half_while_moving_stops_and_ends(self):
         with scratch_directory() as directory:
             ship = Ship()
-            result, calls = self.run_field(directory, ship, during_move=lambda: setattr(ship, "hull", 4000))
+            result, calls = self.run_field(directory, ship, during_move=lambda: setattr(ship, "hull", 2400))
             self.assertEqual(ship.dispatcher.keys, ["PageUp", "PageDown"])
-            self.assertIn("hull_loss_during_move", result["reason"])
+            self.assertIn("hull_below_half_while_moving", result["reason"])
             self.assertTrue(result["final_stop_observed"])
             self.assertEqual(len(calls), 1)
 

@@ -7,7 +7,7 @@ the ship there (visible_scan_vision.dense_heading), PageUp gives full throttle,
 and the distance is added up from the HUD speed on each fresh image; PageDown
 comes `brake_margin` m early for the coast, then two fresh images must read
 speed 0 before the next pass. Without a dense spot the ship flies on as it
-faces. Hull loss at any point ends the run; PageDown is always allowed through,
+faces. A hull below half ends the run (it may regenerate while scanning); PageDown is always allowed through,
 also after a stop request. It reads the dashboard's live observations, like
 Auto-fight, and one fresh frame per move from `frame` for the heading.
 """
@@ -18,10 +18,11 @@ import time
 from .artifacts import plain
 from .diagnostics import DiagnosticRun, _write_json
 from .input import RecordingInputBackend
+from .manual_assist import hull_ok
 from .visible_scan_vision import dense_heading
 
 # Pass outcomes after which the run cannot go on (anything else: move and rescan).
-FATAL = ("cancel_requested", "fresh_stationary_full_hull_scene_required", "energy_reserve_unverified_or_low",
+FATAL = ("cancel_requested", "fresh_stopped_scene_with_half_hull_required", "energy_reserve_unverified_or_low",
          "input_not_delivered", "input_delivery_timeout")
 
 
@@ -49,7 +50,6 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
               "resources": {}, "final_stop_observed": True, "loop": None,
               "unverified": ["scan_effect", "resource_quantity", "flight_corridor"]}
     shutdown, error, dispatcher = {}, None, None
-    hull_max = [None]
     moving_state = moving_state if moving_state is not None else {}
     moving_state["on"] = False
 
@@ -70,13 +70,15 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
             return None
         return snapshot if snapshot is not None and snapshot.healthy else None
 
-    def hull_full(snapshot):
+    def hull_ok_now(snapshot):
+        """At least half the hull, as a share of the maximum (it regenerates while
+        working, and an improved hull only changes the maximum)."""
         hull, maximum = field(snapshot, "hull_current"), field(snapshot, "hull_max")
-        return type(hull) in (int, float) and hull > 0 and hull == maximum == hull_max[0]
+        return type(hull) in (int, float) and type(maximum) in (int, float) and hull_ok(hull, maximum)
 
-    # Steer and thrust only on a fresh full-hull image; the stop key is cleanup and always goes.
+    # Steer and thrust only on a fresh image with at least half the hull; the stop key is cleanup and always goes.
     backend.set_delivery_contract(lambda record: record.key == "PageDown" or (
-        (record.key == "PageUp" or record.kind == "mouse_click") and not canceled() and hull_full(latest())))
+        (record.key == "PageUp" or record.kind == "mouse_click") and not canceled() and hull_ok_now(latest())))
 
     def publish(step, **extra):
         result["loop"] = {"step": step, "cycle": result["cycles"], "moves": result["moves"],
@@ -105,7 +107,7 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
         return delivered(down, up, key)
 
     def stopped_after(at):
-        """Two fresh images after `at` that read speed 0; False on timeout or hull loss."""
+        """Two fresh images after `at` that read speed 0; False on timeout."""
         deadline, seen, zero = time.monotonic() + stop_timeout, None, 0
         while time.monotonic() < deadline:
             snapshot = latest()
@@ -129,8 +131,8 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
 
     def move():
         snapshot = latest()
-        if field(snapshot, "speed") != 0 or not hull_full(snapshot):
-            raise RuntimeError("stopped_full_hull_image_required_before_move")
+        if field(snapshot, "speed") != 0 or not hull_ok_now(snapshot):
+            raise RuntimeError("stopped_ship_image_required_before_move")
         leg = {"heading": heading(), "travelled_m": 0.}
         result["legs"].append(leg)
         result["final_stop_observed"] = False
@@ -152,8 +154,8 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
             current = latest()
             if current is not None and current.sequence != seen and current.acquired_at > last_at:
                 seen = current.sequence
-                if field(current, "hull_current") is not None and not hull_full(current):
-                    reason = "hull_loss_during_move"
+                if field(current, "hull_current") is not None and not hull_ok_now(current):
+                    reason = "hull_below_half_while_moving"
                     break
                 reading = field(current, "speed")
                 speed = reading if type(reading) in (int, float) and reading >= 0 else speed
@@ -173,9 +175,8 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
     try:
         diagnostic.attach(worker=None, store=None, coordinator=None, backend=backend)
         start = latest()
-        hull_max[0] = field(start, "hull_max")
-        if field(start, "speed") != 0 or not hull_full(start):
-            raise RuntimeError("stopped_full_hull_image_required")
+        if field(start, "speed") != 0 or not hull_ok_now(start):
+            raise RuntimeError("stopped_ship_with_half_hull_required")
         while not canceled() and (cycles is None or result["cycles"] < cycles):
             publish("scanning")
             outcome = pass_runner(output / f"view-{result['cycles'] + 1:03d}")

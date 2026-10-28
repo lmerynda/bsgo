@@ -44,7 +44,7 @@ def run_flying_scan(output, *, dispatcher_factory, configuration, profile, frame
         except Exception:
             return None, None
         current, reason = target_reading(snapshot, time.monotonic(), require_stopped=False,
-                                         require_full_hull=False, for_scan=True)
+                                         require_hull=False, for_scan=True)
         return snapshot, None if reason else current
 
     def still_ours(current):

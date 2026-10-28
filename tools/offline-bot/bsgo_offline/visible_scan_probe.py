@@ -109,9 +109,8 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
         if (not reading or not scene or snapshot.window_id != expected_window_id
                 or snapshot.frame_size != tuple(frame_size)
                 or context is not None and snapshot.context != context
-                or expected_scene['context']['layout'] != snapshot.layout
-                or expected_scene['hull_max'] != reading['hull_max']):
-            raise RuntimeError('fresh_stationary_full_hull_scene_required')
+                or expected_scene['context']['layout'] != snapshot.layout):
+            raise RuntimeError('fresh_stopped_scene_with_half_hull_required')
         if fingerprint is not None and not same_view(fingerprint, scene['fingerprint']):
             raise RuntimeError('view_changed_restart_scan')
         return scene

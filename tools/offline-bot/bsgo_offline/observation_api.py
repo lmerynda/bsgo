@@ -125,7 +125,8 @@ def observation_snapshot(startup, mode, actions, *, collected_at, started_at,
                   and reading("asteroid_selected") is True and reading("speed") == 0
                   and _number(reading("distance")) is not None and reading("distance") > 0
                   and isinstance(reading("target_identity"), str) and bool(reading("target_identity"))
-                  and reading("hull_current") == reading("hull_max"))
+                  and _number(reading("hull_current")) is not None and _number(reading("hull_max")) is not None
+                  and reading("hull_current") >= .5 * reading("hull_max"))
     context_fresh = bool(fresh_image and compatible and context.get("token") and context.get("context_key") and expires_at is not None
                          and collected_at < expires_at)
     blockers = []

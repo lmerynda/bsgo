@@ -1002,6 +1002,12 @@ The legacy API routine name `scan_nearby_unscanned` now runs this bounded visibl
 pass when its native runner is attached; complete nearby/radar discovery stays
 unavailable. Input delivery alone does not verify a resource classification.
 
+Hull: the scan routines and Scan field run while the hull regenerates. They
+start and keep going at half the hull or more and stop below it
+(`manual_assist.HULL_FLOOR`); only the share of the maximum counts, so an
+improved hull changes nothing. Asteroid identity no longer includes the ship's
+hull maximum.
+
 **Scan field** (`scan_field`, panel button, no hotkey yet) repeats: scan this
 view, move at most 1 km toward the next dense spot, scan the new view
 (`field_scan.py`). Scanned rocks are coloured and never proposed, so the densest

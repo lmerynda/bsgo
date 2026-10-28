@@ -22,6 +22,14 @@ ROUTINES = {"scan_nearby_unscanned": ("toggle", "selection_and_scanner"),
             "npc_fight": ("toggle", "targeting_and_weapons"),
             # Scan this view, move a little, repeat; see field_scan.py.
             "scan_field": ("toggle", "selection_scanner_and_navigation")}
+# Scanning and mining run while the hull regenerates; below half they stop.
+HULL_FLOOR = .5
+
+
+def hull_ok(current, maximum):
+    return 0 < current <= maximum and current >= HULL_FLOOR * maximum
+
+
 # Routines armed by a still-scene token rather than a selected target.
 VISIBLE_SCANS = ("scan_nearby_unscanned", "scan_field")
 TARGET_FIELDS = ("speed", "distance", "asteroid_selected", "target_identity",
@@ -49,13 +57,13 @@ def scan_scene_reading(snapshot, now, *, allow_selected=False):
             return None
     if (any(type(value) not in (int, float) or not math.isfinite(value) for value in values.values())
             or values["speed"] != 0 or values["hull_current"] <= 0
-            or values["hull_current"] != values["hull_max"]):
+            or not hull_ok(values["hull_current"], values["hull_max"])):
         return None
     return {**values, "context": plain(snapshot.context), "sequence": snapshot.sequence,
             "acquired_at": snapshot.acquired_at, "scan_scope": "stopped_scene"}
 
 
-def target_reading(snapshot, now, *, require_stopped=True, require_full_hull=True, for_scan=False):
+def target_reading(snapshot, now, *, require_stopped=True, require_hull=True, for_scan=False):
     if snapshot is None:
         return None, "no_current_image"
     if not snapshot.healthy or not 0 <= now - snapshot.acquired_at < 2:
@@ -91,8 +99,8 @@ def target_reading(snapshot, now, *, require_stopped=True, require_full_hull=Tru
             return None, "invalid_" + name
     if values["hull_current"] > values["hull_max"]:
         return None, "invalid_hull_current"
-    if require_full_hull and values["hull_current"] != values["hull_max"]:
-        return None, "full_hull_required"
+    if require_hull and not hull_ok(values["hull_current"], values["hull_max"]):
+        return None, "hull_below_half"
     track = snapshot.fields.get("selection_track_id")
     if track and (not track.valid or track.observed_at != snapshot.acquired_at
                   or type(track.value) is not int or track.value < 1):
@@ -113,7 +121,6 @@ def same_target(first, current):
     return bool(first and current and first["context"] == current["context"]
         and first["target_identity"] == current["target_identity"]
         and first["target_max_hp"] == current["target_max_hp"]
-        and first["hull_max"] == current["hull_max"]
         and all(first.get(name) == current.get(name) for name in
                 ("view_revision", "selection_revision", "selection_track_id"))
         and sum(abs(a-b) for a, b in zip(first["target_portrait"], current["target_portrait"])) / 144 <= .75)
@@ -605,7 +612,7 @@ class ManualAssistController:
                 elif job.get('runner_name') == 'scan_flying':
                     # The player flies: the range changes, the asteroid must not.
                     current, reason = target_reading(self.snapshot_provider(), self.clock(), require_stopped=False,
-                                                     require_full_hull=False, for_scan=True)
+                                                     require_hull=False, for_scan=True)
                     if reason or not same_target(job["pin"], current) or current["distance"] > 4000:
                         raise RuntimeError(reason or "requested_target_or_context_changed")
                 else:
@@ -723,7 +730,7 @@ class ManualAssistController:
                     self._toggle.record_result(decision.request_id,delivered=False)
                     continue
                 pin, invalid = target_reading(snapshot,self.clock(),require_stopped=False,
-                                              require_full_hull=False,for_scan=True)
+                                              require_hull=False,for_scan=True)
                 if invalid:
                     self._toggle.record_result(decision.request_id,delivered=False)
                     continue
