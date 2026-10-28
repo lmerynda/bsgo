@@ -74,11 +74,15 @@ class Wingman:
         if not hwnd:
             return False
         user32 = ctypes.windll.user32
-        # A synthetic Alt tap lets a background process take the foreground.
-        user32.keybd_event(0x12, 0, 0, 0); user32.keybd_event(0x12, 0, 2, 0)
-        user32.SetForegroundWindow(hwnd)
-        time.sleep(.5)
-        return user32.GetForegroundWindow() == hwnd
+        # Live, one try half a second after the request was sometimes refused: retry for ~3 s.
+        for _ in range(6):
+            # A synthetic Alt tap lets a background process take the foreground.
+            user32.keybd_event(0x12, 0, 0, 0); user32.keybd_event(0x12, 0, 2, 0)
+            user32.SetForegroundWindow(hwnd)
+            time.sleep(.5)
+            if user32.GetForegroundWindow() == hwnd:
+                return True
+        return False
 
     def start(self, routine, resources=None):
         if not self.focus():
