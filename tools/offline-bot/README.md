@@ -981,12 +981,17 @@ The legacy API routine name `scan_nearby_unscanned` now runs this bounded visibl
 pass when its native runner is attached; complete nearby/radar discovery stays
 unavailable. Input delivery alone does not verify a resource classification.
 
-The human-selected auto-scan toggle requires a fresh stopped-scene assessment
-when enabled, then waits without braking or retargeting while the human moves.
-It can be enabled before an asteroid is selected when a fresh healthy image
-verifies no selected asteroid, zero speed and full hull. This scene token arms
-only the input-free watcher; each later scan still requires a freshly verified
-selected target, continuous selection track, range and stopped/full-hull guards.
+The human-selected auto-scan toggle (F11) is the scan aid while the player
+flies. Enabling it requires a fresh stopped-scene assessment, once; it can be
+enabled before an asteroid is selected when a fresh healthy image verifies no
+selected asteroid, zero speed and full hull. After that, speed and hull are not
+read at all: each asteroid the player selects within 4 km gets one Z
+(`flying_scan.py`), delivered only while the same asteroid is still selected in
+range, and the marker is then watched for 6 s for the scan colour. A selection
+off screen is scanned but its colour cannot be read. At a measured HUD scale the
+launcher keeps the selected-target token, so F11 also works at 4K; Approach is
+still refused there. Live at 4K, flying at 30 m/s, a newly selected asteroid got
+its Z and the game's scan quest counted it.
 The cockpit explains waiting, scanning, already attempted, and restart states,
 and shows session attempt/input counts separately from observed resource color.
 It attempts at most one scan per continuous selected-target track. The last

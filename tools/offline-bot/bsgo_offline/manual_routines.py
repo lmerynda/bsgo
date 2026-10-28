@@ -137,6 +137,13 @@ class GuardedManualRoutines:
                 profile=self.profile, frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope,
                 guns_state=guns, observe=self.snapshot_provider,
                 stats_directory=getattr(self, "stats_directory", None))
+        if name == "scan_flying":
+            from .flying_scan import run_flying_scan
+            on_progress(output)
+            result = run_flying_scan(output, dispatcher_factory=dispatcher, configuration=self.configuration,
+                profile=self.profile, frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope,
+                observe=self.snapshot_provider, expected_target=expected_target)
+            return {**result, "manual_assist": True, "routine": name}
         if name == "scan_nearby_unscanned":
             from .visible_scan_probe import run_visible_scan_pass
             on_progress(output)

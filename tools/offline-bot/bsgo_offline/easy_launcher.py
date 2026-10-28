@@ -283,7 +283,11 @@ class EasyLauncher:
         if layout and not layout["control_supported"]:
             # Only the routines that read the scaled HUD stay available here.
             allowed=layout.get("scaled_routines") or []
-            state={**state,"assessment_context":None,
+            # Once the HUD scale is measured, the selected-target token arms the
+            # scans allowed here; start_action still refuses Approach at this size.
+            keep=bool({"scan_selected","auto_scan_selected"} & set(allowed)
+                      and controller and controller._scaled_hud())
+            state={**state,"assessment_context":state.get("assessment_context") if keep else None,
                 "routines":{name:item if name in allowed else
                             {**item,"ready":False,"start_allowed":False,"reason":layout["control_reason"]}
                             for name,item in state.get("routines",{}).items()}}

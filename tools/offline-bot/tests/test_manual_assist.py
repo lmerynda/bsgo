@@ -13,11 +13,11 @@ from test_trace import scratch_directory
 
 
 def snapshot(*, sequence=1, distance=1000, speed=0, identity="asteroid:hp:3900", at=None,
-             view=1, track=1):
+             view=1, track=1, hull=5005):
     at = time.monotonic() if at is None else at
     values = {"speed": speed, "distance": distance, "asteroid_selected": True,
         "target_identity": identity, "target_portrait": (3,) * 144, "target_max_hp": 3900,
-        "hull_current": 5005, "hull_max": 5005, "view_revision": view, "selection_track_id": track}
+        "hull_current": hull, "hull_max": 5005, "view_revision": view, "selection_track_id": track}
     return Snapshot(sequence, 1, sequence, at, at, PROFILE, (4,3),
         {key: FieldValue(value, at) for key,value in values.items()}, window_id="42:17")
 

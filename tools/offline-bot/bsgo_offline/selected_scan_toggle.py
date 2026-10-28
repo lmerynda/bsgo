@@ -21,11 +21,14 @@ class ScanToggleDecision:
 
 
 class SelectedScanToggle:
-    def __init__(self, scanner_distance=4000):
+    """`require_stopped=False` is the scan aid while the player flies: Z does not
+    move the ship, so speed and hull no longer hold a scan back."""
+    def __init__(self, scanner_distance=4000, *, require_stopped=True):
         if (type(scanner_distance) not in (int, float) or not math.isfinite(scanner_distance)
                 or scanner_distance <= 0):
             raise ValueError("scanner_distance")
         self.scanner_distance = scanner_distance
+        self.require_stopped = require_stopped
         self.enabled = False
         self._generation = 0
         self._serial = 0
@@ -136,18 +139,22 @@ class SelectedScanToggle:
             if self._gap:
                 return ScanToggleDecision("blocked", "continuity_gap_restart_or_observed_target_change_required")
             self._last_target, self._last_track = target, selection_track.track_id
-            speed, distance = field("speed"), field("distance")
-            hull, maximum = field("hull_current"), field("hull_max")
-            for name, value in (("speed", speed), ("distance", distance),
-                                ("hull_current", hull), ("hull_max", maximum)):
-                if type(value) not in (int, float) or not math.isfinite(value):
-                    raise ValueError("invalid_numeric_" + name)
-            if speed < 0 or distance <= 0 or hull <= 0 or maximum <= 0 or hull > maximum:
-                raise ValueError("invalid_selected_ship_or_range_values")
-            if speed != 0:
-                return ScanToggleDecision("wait", "stationary_ship_required", selection_track.track_id)
-            if hull != maximum:
-                return ScanToggleDecision("wait", "full_hull_required", selection_track.track_id)
+            distance = field("distance")
+            if type(distance) not in (int, float) or not math.isfinite(distance) or distance <= 0:
+                raise ValueError("invalid_numeric_distance")
+            # Flying, speed and hull are not read at all: one unreadable speed
+            # frame (live 4K at 30 m/s) must not turn into a continuity gap.
+            if self.require_stopped:
+                speed, hull, maximum = field("speed"), field("hull_current"), field("hull_max")
+                for name, value in (("speed", speed), ("hull_current", hull), ("hull_max", maximum)):
+                    if type(value) not in (int, float) or not math.isfinite(value):
+                        raise ValueError("invalid_numeric_" + name)
+                if speed < 0 or hull <= 0 or maximum <= 0 or hull > maximum:
+                    raise ValueError("invalid_selected_ship_or_range_values")
+                if speed != 0:
+                    return ScanToggleDecision("wait", "stationary_ship_required", selection_track.track_id)
+                if hull != maximum:
+                    return ScanToggleDecision("wait", "full_hull_required", selection_track.track_id)
             if distance > self.scanner_distance:
                 return ScanToggleDecision("wait", "selected_target_outside_scanner_range", selection_track.track_id)
         except ValueError as error:

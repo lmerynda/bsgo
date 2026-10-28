@@ -57,13 +57,13 @@ class ManualSelectedToggleTests(unittest.TestCase):
             current[0] = snapshot(sequence=2)
             wait_for(lambda: controller.actions_snapshot()["selected_scan_toggle"]["last_result"])
             state = controller.actions_snapshot()
-            self.assertEqual(calls, ["scan_selected"])
+            self.assertEqual(calls, ["scan_flying"])
             self.assertEqual(state["selected_scan_toggle"]["attempts"], 1)
             self.assertEqual(state["selected_scan_toggle"]["delivered"], 1)
             current[0] = snapshot(sequence=3)
             wait_for(lambda: controller.actions_snapshot()["routines"]["auto_scan_selected"]["waiting_for"]
                 == "selected_track_already_attempted_or_image_scanned")
-            self.assertEqual(calls, ["scan_selected"])
+            self.assertEqual(calls, ["scan_flying"])
             self.assertTrue(controller.close())
 
     def test_target_free_watch_requires_fresh_stopped_full_hull_and_current_scene_token(self):
@@ -194,26 +194,25 @@ class ManualSelectedToggleTests(unittest.TestCase):
         return ManualAssistController(directory,snapshot_provider=lambda:current[0],runner=runner,
             selection_track_provider=track,**kwargs)
 
-    def test_initial_moving_admission_rejected_then_enabled_waits_without_braking(self):
+    def test_start_needs_a_stop_then_the_aid_scans_while_flying(self):
         with scratch_directory() as directory:
             current=[snapshot(speed=5)]
             calls=[]
             controller=self.controller(directory,current,lambda name,**kw:calls.append(name) or drained())
+            # F11 is the player's safe-scene confirmation, given once while stopped.
             self.assertEqual(controller.start_action("auto_scan_selected",{})["reason"],"stationary_ship_required")
-            current[0]=snapshot()
+            current[0]=snapshot(identity="asteroid:hp:4100")
             self.assertTrue(controller.start_action("auto_scan_selected",request(controller))["accepted"])
-            current[0]=snapshot(sequence=2,speed=5)
-            wait_for(lambda:controller.actions_snapshot()["routines"]["auto_scan_selected"]["waiting_for"]=="stationary_ship_required")
+            wait_for(lambda:len(calls)==1)
+            # Then the player flies and selects another asteroid: a moving, scratched ship's selection is scanned once.
+            current[0]=snapshot(sequence=2,speed=5,hull=4000,track=2)
+            wait_for(lambda:len(calls)==2)
+            time.sleep(.25)
+            self.assertEqual(calls,["scan_flying","scan_flying"])
             state=controller.actions_snapshot()
             self.assertTrue(state["routines"]["auto_scan_selected"]["active"])
-            self.assertIsNone(state["ownership"]["owner"])
             self.assertFalse(state["app_control_enabled"])
-            self.assertEqual(calls,[])
             self.assertFalse(controller.start_action("approach_current_target",{})["accepted"])
-            current[0]=snapshot(sequence=3)
-            wait_for(lambda:len(calls)==1)
-            time.sleep(.25)
-            self.assertEqual(calls,["scan_selected"])
             self.assertFalse(controller.actions_snapshot()["selected_scan_toggle"]["last_result"]["scan_effect_verified"])
             self.assertTrue(controller.stop_action("auto_scan_selected")["accepted"])
             wait_for(lambda:not controller._toggle_thread.is_alive())

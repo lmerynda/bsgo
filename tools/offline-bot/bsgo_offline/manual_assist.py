@@ -68,9 +68,13 @@ def target_reading(snapshot, now, *, require_stopped=True, require_full_hull=Tru
                 values[name] = scanner[name]
                 scanner_only = True
                 continue
+            if name == "speed" and not require_stopped:
+                values[name] = None  # flying: speed is not needed, and blinks out at times
+                continue
             return None, "invalid_or_stale_" + name
         values[name] = field.value
-    if (type(values["speed"]) not in (int, float) or not math.isfinite(values["speed"])
+    if (require_stopped or values["speed"] is not None) and (
+            type(values["speed"]) not in (int, float) or not math.isfinite(values["speed"])
             or values["speed"] < 0 or require_stopped and values["speed"] != 0):
         return None, "stationary_ship_required"
     if (values["asteroid_selected"] is not True or not isinstance(values["target_identity"], str)
@@ -137,7 +141,8 @@ class ManualAssistController:
         self.focus_handover_capability = focus_handover_capability or focus_handover
         self.wheel_point_description = wheel_point_description
         self.selection_track_provider = selection_track_provider
-        self._toggle = SelectedScanToggle()
+        # The F11 toggle is the scan aid while the player flies (flying_scan).
+        self._toggle = SelectedScanToggle(require_stopped=False)
         self._toggle_stop = Event()
         self._toggle_thread = None
         self._toggle_progress = None
@@ -593,6 +598,12 @@ class ManualAssistController:
                     current = scan_scene_reading(self.snapshot_provider(), self.clock(), allow_selected=True)
                     if not current or current['context'] != job['pin']['context']:
                         raise RuntimeError('requested_stopped_scene_changed')
+                elif job.get('runner_name') == 'scan_flying':
+                    # The player flies: the range changes, the asteroid must not.
+                    current, reason = target_reading(self.snapshot_provider(), self.clock(), require_stopped=False,
+                                                     require_full_hull=False, for_scan=True)
+                    if reason or not same_target(job["pin"], current) or current["distance"] > 4000:
+                        raise RuntimeError(reason or "requested_target_or_context_changed")
                 else:
                     _, current, reason, _ = self._current(for_scan=job['name'] in ('scan_selected','auto_scan_selected'))
                     if reason or not same_target(job["pin"], current) or abs(current["distance"] - job["pin"]["distance"]) > 5:
@@ -707,12 +718,13 @@ class ManualAssistController:
                 if pause or self._job is not None or not snapshot or plain(snapshot.context) != context:
                     self._toggle.record_result(decision.request_id,delivered=False)
                     continue
-                pin, invalid = target_reading(snapshot,self.clock(),for_scan=True)
+                pin, invalid = target_reading(snapshot,self.clock(),require_stopped=False,
+                                              require_full_hull=False,for_scan=True)
                 if invalid:
                     self._toggle.record_result(decision.request_id,delivered=False)
                     continue
                 job_id="manual-assist-"+uuid4().hex
-                job={"name":"auto_scan_selected","runner_name":"scan_selected","id":job_id,
+                job={"name":"auto_scan_selected","runner_name":"scan_flying","id":job_id,
                     "state":"arming","cancel":self.directory/(job_id+".cancel"),"stop":Event(),
                     "input_acknowledged":False,"status_path":None,"pin":pin,"assessment":assessment,
                     "deadline":snapshot.acquired_at+15.,"focus_requested":False,

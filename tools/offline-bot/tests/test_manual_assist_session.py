@@ -11,6 +11,7 @@ from bsgo_offline.manual_assist_session import (run_manual_assist_session,
     SelectionEvidenceRecognizer, ExactWindowHandover, native_binding, main)
 from bsgo_offline.manual_routines import GuardedManualRoutines
 from bsgo_offline.scan_probe import run_scan_probe
+from bsgo_offline.flying_scan import run_flying_scan
 from bsgo_offline.native_capture import WindowGeometry
 from test_approach_probe import Ship, PixelSource, recognize, FakeDispatcher, PROFILE
 from test_throttle_probe import WheelDispatcher
@@ -19,7 +20,7 @@ from test_trace import scratch_directory
 
 
 class ManualSessionTests(unittest.TestCase):
-    def test_selected_toggle_runs_actual_stationary_z_probe_and_retains_unknown_effect(self):
+    def test_selected_toggle_runs_the_flying_z_and_retains_unknown_effect(self):
         with scratch_directory() as directory:
             ship=Ship(distance=1200)
             passive=PixelSource(ship)
@@ -47,9 +48,9 @@ class ManualSessionTests(unittest.TestCase):
                 thread=Thread(target=exercise,daemon=True)
                 thread_holder.append(thread)
                 thread.start()
-            def short_probe(path,**kwargs):
-                return run_scan_probe(path,**kwargs,baseline_seconds=.5,after_seconds=.3)
-            with patch("bsgo_offline.manual_routines.run_scan_probe",side_effect=short_probe):
+            def short_scan(path,**kwargs):
+                return run_flying_scan(path,**kwargs,result_seconds=.3)
+            with patch("bsgo_offline.flying_scan.run_flying_scan",side_effect=short_scan):
                 report=run_manual_assist_session(directory/"run",source_factory=lambda:passive,
                     recognizer_factory=lambda:reader,selection_track_provider=reader.track_for,
                     runner=runner,configuration={"fixture":True},pause_file=directory/"pause",

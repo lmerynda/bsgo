@@ -51,6 +51,18 @@ class SelectedScanToggleTests(unittest.TestCase):
         self.assertEqual(self.decide(observation(10.5, 2)).action, "wait")
         self.assertFalse(self.toggle.status()["last_result"]["scan_effect_verified"])
 
+    def test_flying_aid_scans_moving_and_ignores_an_unreadable_speed_frame(self):
+        self.toggle = SelectedScanToggle(require_stopped=False)
+        self.toggle.start()
+        # Live 4K at 30 m/s: one frame without a speed reading.
+        blink = self.decide(observation(values={"speed": 30.}, invalid=("speed",)))
+        self.assertEqual(blink.action, "scan")
+        self.complete(blink)
+        self.assertIsNone(self.toggle.status()["continuity_blocker"])
+        moving = observation(10.5, 2, values={"speed": 30., "hull_current": 4000,
+                                               "target_identity": "asteroid:hp:4100"})
+        self.assertEqual(self.decide(moving, track_id=2).action, "scan")
+
     def test_delivery_or_caller_effect_boolean_never_becomes_scan_proof(self):
         first = self.decide()
         self.toggle.record_result(first.request_id, delivered=True, scan_effect_verified=True)
