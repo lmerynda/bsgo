@@ -645,7 +645,10 @@ profile reads it (`bsgo_offline/hud_layout.py`). A frame matches when the own-sh
 hull or energy ratio reads, or when the red hull bar's top edge is within 5 rows
 of `hull_box` top + 6. Three consecutive fresh frames with that bar elsewhere and
 no readable ratio report `status: "mismatch"`, `reason: "hud_layout_mismatch"`.
-The first matching frame clears it. Frames without the panel (docked, menus) stay
+When the startup calibration measures a scale for such a shrunk HUD (the
+2026-10-15 fixtures measure 0.868, the fitted window's scale), the HUD is read at
+that scale instead and `hud_layout` is unavailable with `measured_hud_scale`; the
+warning is for a HUD no scale is measured for. The first matching frame clears it. Frames without the panel (docked, menus) stay
 `unverified`. The side panel then asks the player to restore the in-game HUD
 scale, and Auto-fight logs its skips as `hud_layout_mismatch` instead of `no_target`.
 Freshness and input authorization are separate: legacy `display_only` remains a
