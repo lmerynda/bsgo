@@ -917,6 +917,10 @@ of 2560 px or wider). For Scan this view:
 
 Live at 4K, one pass sent 31 clicks and 11 Z presses: 7 colours read, one rock
 skipped as already scanned. Each Z counted in the game's own scan quest.
+Clicks spread over the view (visible_scan_probe.next_candidate): the first goes
+to the largest proposal, each next one to the proposal farthest from everything
+clicked, and proposals near a rock read beyond 4 km are skipped. Before, the
+largest proposals were one far cluster at 4.5-5.2 km and took the whole pass.
 Remaining limits: proposals cannot tell scenery specks from selectable rocks or
 see range, so about a third of the clicks select nothing or a rock beyond 4 km.
 

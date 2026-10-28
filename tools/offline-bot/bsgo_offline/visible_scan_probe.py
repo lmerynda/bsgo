@@ -41,6 +41,21 @@ def hud_scale(result):
     return value.get('scale') if isinstance(value, Mapping) else None
 
 
+def next_candidate(candidates, attempted, far, *, far_radius=250):
+    """The proposal to click next: spread over the view, skipping far clusters.
+
+    The first is the largest; after that, the one farthest from every point
+    already clicked, so one clump does not take the whole pass. Proposals within
+    `far_radius` native px of a rock read beyond scanner range are skipped: live,
+    the largest proposals were all one cluster at 4.5-5.2 km.
+    """
+    open_ = [p for p in candidates if not any(nearby(p, a) for a in attempted)
+             and not any(nearby(p, f, far_radius) for f in far)]
+    if not open_ or not attempted:
+        return open_[0] if open_ else None
+    return max(open_, key=lambda p: min((p['x']-a['x'])**2 + (p['y']-a['y'])**2 for a in attempted))
+
+
 class VisibleSceneRecognizer:
     """Keep pixel proposals paired with their acquisition, outside JSON fields."""
     def __init__(self, recognizer):
@@ -89,7 +104,7 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                        'safe_scene_assessed':True, 'navigation_enabled':False}, max_frames=640)
     store = SnapshotStore()
     source = worker = backend = dispatcher = None
-    rows, attempted = [], []
+    rows, attempted, far = [], [], []
     progress = {'rows':rows, 'clicks_sent':0, 'scan_inputs_sent':0, 'scope':'current_stopped_view'}
     result = {'state':'blocked', 'reason':'not_started', 'visible_scan':progress, 'mining_ready':False}
     shutdown = {}
@@ -197,7 +212,7 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
         dispatcher.start()
         overall = time.monotonic()+240
         while len(attempted) < 32 and time.monotonic() < overall:
-            candidate = next((p for p in scene['candidates'] if not any(nearby(p,a) for a in attempted)), None)
+            candidate = next_candidate(scene['candidates'], attempted, far)
             if candidate is None:
                 break
             attempted.append(dict(candidate))
@@ -228,6 +243,7 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                 row['status']='selection_unverified'
             elif pin['distance'] > 4000:
                 row.update(status='outside_scanner_range',distance=pin['distance'])
+                far.append(dict(candidate))
             elif scene['scan_state']=='scanned':
                 row.update(status='already_scanned',resource=scene['resource'],distance=pin['distance'])
             elif not energy_available(snapshot):

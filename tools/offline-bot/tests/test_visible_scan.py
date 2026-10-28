@@ -208,6 +208,21 @@ class VisibleVisionTests(unittest.TestCase):
             image.paste(patch,point)
         return image
 
+    def test_clicks_spread_over_the_view_and_skip_a_far_cluster(self):
+        from bsgo_offline.visible_scan_probe import next_candidate
+        # Live: the largest proposals were one clump at 4.5-5.2 km.
+        clump=[{'x':2000+i*40,'y':500,'area':900-i} for i in range(5)]
+        spread=[{'x':400,'y':900,'area':100},{'x':1200,'y':1200,'area':90}]
+        candidates=clump+spread
+        first=next_candidate(candidates,[],[])
+        self.assertEqual((first['x'],first['y']),(2000,500))
+        second=next_candidate(candidates,[first],[])
+        self.assertEqual((second['x'],second['y']),(400,900),'the farthest from what was clicked')
+        # The first read beyond scanner range: its neighbours are skipped.
+        after=next_candidate(candidates,[first,second],[first])
+        self.assertEqual((after['x'],after['y']),(1200,1200))
+        self.assertIsNone(next_candidate(clump,[clump[0]],[clump[0]]))
+
     def test_heading_points_at_empty_space_inside_the_densest_cluster(self):
         from bsgo_offline.visible_scan_vision import dense_heading
         image=Image.new('RGB',(2560,1440))
