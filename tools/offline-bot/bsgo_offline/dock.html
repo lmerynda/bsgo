@@ -31,6 +31,8 @@
   .state p { margin: 3px 0 0; color: var(--t2); font-size: 13px; }
   .stateaction { margin-top: 10px; width: 100%; min-height: 44px; border-radius: 10px; border: 0; background: var(--warn); color: #241803; font: 600 15px Bahnschrift, "Segoe UI", sans-serif; }
   .stateaction:disabled { background: #3a3a33; color: #8f8a7a; }
+  .sizehint { margin: 8px 0 0; font-size: 12px; color: var(--t2); }
+  .sizehint button { background: none; border: 0; color: var(--accent); padding: 0; font-size: 12px; }
 
   .keys { display: grid; gap: 8px; }
   .key { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px; min-height: 48px; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--s1); text-align: left; }
@@ -104,6 +106,7 @@
       <div><h1 id="title">Starting…</h1><p id="line">Reading the app's status.</p></div>
     </div>
     <button class="stateaction" id="stateaction" hidden></button>
+    <p class="sizehint" id="sizehint" hidden><span id="sizetext"></span> <button id="fitlink" type="button">Fit game to 2560 × 1440</button></p>
   </section>
 
   <section class="sec">
@@ -132,11 +135,11 @@
   <section class="sec" id="npcsec" hidden>
     <h2>NPC farming</h2>
     <div class="keys"><button class="key" id="k-npc_fight"><span class="label">Auto-fight</span><kbd>F9</kbd><small></small></button></div>
-    <p class="note">Experimental. NPCs and players aren't told apart. Stops if the game loses focus.</p>
+    <p class="note">Experimental. Targets come from your squadmates' target buttons. NPCs and players aren't told apart. Stops if the game loses focus.</p>
     <ol class="loop" id="npc-loop" aria-label="Auto-fight loop">
-      <li data-step="select"><i>1</i><b>Select next enemy</b><small>Press X</small></li>
+      <li data-step="select"><i>1</i><b>Pick a squad target</b><small id="loop-select">Squadmates in order, first in range</small></li>
       <li data-step="check"><i>2</i><b>Check target</b><small id="loop-check">In range, not an asteroid</small><span class="skip" id="loop-skip">none → 5</span></li>
-      <li data-step="fire"><i>3</i><b>Fire burst</b><small id="loop-fire">G on · 100–300 ms · G off</small></li>
+      <li data-step="fire"><i>3</i><b>Fire burst</b><small id="loop-fire">G, F on · G, F off · 100–500 ms apart</small></li>
       <li data-step="watch"><i>4</i><b>Watch target</b><small id="loop-watch">HP read 1–2 s after each burst</small><span class="skip" id="loop-stay">HP dropping → 3</span></li>
       <li data-step="pause"><i>5</i><b>Next enemy</b><small id="loop-pause">When it dies, stalls or leaves range</small></li>
     </ol>
@@ -192,6 +195,7 @@ const WORDS={
   game_window_minimized:'Restore the game window, then try again.',
   game_window_size_not_applied:'The game did not accept the new size. Check its windowed resolution.',
   game_window_not_found:'No game window found.',game_window_not_unique:'Keep one game window open.',
+  hud_layout_mismatch:'The in-game HUD scale changed, so Wingman cannot read your ship or target. Set the in-game HUD scale back to the large HUD.',
 };
 const human=code=>{ if(!code) return ''; const text=String(code).replace(/^[A-Za-z]*Error: /,''); if(WORDS[text]) return WORDS[text];
   if(/^game_window_guard_failed/.test(text)) return /occluded/i.test(text)?'Something is covering the game window.':'The game window changed.';
@@ -200,6 +204,7 @@ const human=code=>{ if(!code) return ''; const text=String(code).replace(/^[A-Za
   if(/\s/.test(text)) return text; const s=text.replace(/[_:]+/g,' ').trim(); return s.charAt(0).toUpperCase()+s.slice(1)+'.'; };
 const fmt=n=>typeof n==='number'&&Number.isFinite(n)?Math.round(n).toLocaleString('en-US'):'—';
 
+const SIZES=['2560x1440','3840x2160'];
 let startup=null, actions=null, game=null, dock=null, statusOk=false, inFlight=false;
 let seenHotkey=null, checks={visible:null,target:null}, noticeUntil=0, lastActive=null;
 let mode='mining', npcStats=null;
@@ -219,6 +224,7 @@ function owner(){ return actions?.ownership?.owner||null; }
 function routines(){ return actions?.routines||{}; }
 function activeRoutine(){ const r=routines(); return owner() || Object.keys(r).find(n=>r[n]?.active===true) || null; }
 function context(kind){ return kind==='visible'?actions?.visible_assessment_context:actions?.assessment_context; }
+function hudMismatch(){ return connected() && game?.hud_layout?.status==='mismatch'; }
 function now(){ return typeof actions?.server_monotonic==='number'?actions.server_monotonic:null; }
 
 function bindCheck(){
@@ -237,11 +243,21 @@ function expireChecks(){
   if($('c-safe').checked && !checks.visible && !checks.target){ clearChecks(); if(lost) notice('The scene changed, so the checks were cleared.'); }
 }
 
+// Other window sizes: the startup calibration measures the HUD scale; routines
+// with scaled readers then run, the rest still need 2560 × 1440.
+function anySize(name){ return (startup?.game?.startup_layout?.scaled_routines||[]).includes(name); }
+function calibrated(){ const l=startup?.game?.startup_layout; return l?.control_supported!==false || l?.calibration?.method==='measured_hud_scale'; }
+function sizeBlock(name){
+  if(startup?.game?.startup_layout?.control_supported!==false) return null;
+  if(!anySize(name)) return {ok:false,why:human('game_client_dimensions_not_control_validated')};
+  if(!calibrated()) return {ok:false,why:'Calibrating the HUD. Keep your ship card visible.'};
+  return null;
+}
 function readiness(action){
   const name=ROUTINE[action], r=routines()[name]||{}, active=activeRoutine();
   if(active===name) return {ok:true,running:true};
   if(!connected()) return {ok:false,why:'Waiting for the game.'};
-  if(startup?.game?.startup_layout?.control_supported===false) return {ok:false,why:human('game_client_dimensions_not_control_validated')};
+  const blocked=sizeBlock(name); if(blocked) return blocked;
   const paused=control().enabled!==true || actions?.paused!==false;
   if(paused && !autoEnable()) return {ok:false,why:control().global_pause_present?'A pause switch is on. Use Enable actions.':'Enable actions first.'};
   if(actions?.actual_mode!=='manual' || actions?.mode_pending) return {ok:false,why:human('manual_mode_required')};
@@ -322,22 +338,27 @@ function renderLoop(){
   for(const li of $('npc-loop').children) li.classList.toggle('now',!!loop && li.dataset.step===loop.step);
   if(loop){
     const range=Number.isFinite(loop.max_range)?fmt(loop.max_range):'2,500';
-    if(Array.isArray(loop.fire_ms)) $('loop-fire').textContent=`G on · ${loop.fire_ms[0]}–${loop.fire_ms[1]} ms · G off`;
+    if(Array.isArray(loop.gap_ms)) $('loop-fire').textContent=`G, F on · G, F off · ${loop.gap_ms[0]}–${loop.gap_ms[1]} ms apart`;
     const e=loop.engaged, outcome={killed:'Killed',gone:'Target gone',switched:'Target switched',out_of_range:'Left range',
       no_damage:`No damage ${loop.stall_s||8} s`,unreadable:'HP unreadable'}[loop.last_outcome];
     $('loop-watch').textContent=e&&Number.isFinite(e.hp)&&Number.isFinite(e.max)
       ? `HP ${fmt(e.hp)} / ${fmt(e.max)}${e.best<e.max?' · dropping':''}` : e ? 'HP not readable yet' : 'HP read 1–2 s after each burst';
     $('loop-stay').classList.toggle('hit',!!e && loop.step==='fire');
     $('loop-pause').textContent=outcome?`${outcome} → back to 1`:'When it dies, stalls or leaves range';
-    const last=loop.last;
+    const last=loop.last, tried=Array.isArray(last?.tried)?last.tried.length:0;
+    $('loop-select').textContent=loop.selector==='x'?'Press X':last?.fire&&Number.isFinite(last.slot)
+      ?`Squadmate ${last.slot}'s target`:'Squadmates in order, first in range';
     $('loop-check').textContent=!loop.checked?'Not checked':!last?`Target within ${range} m?`:
       last.fire?`${fmt(last.distance)} m · in range`:({no_target:'No target',out_of_range:`${fmt(last.distance)} m · too far`,
-        asteroid_selected:'Asteroid',no_fresh_image:'No fresh image'})[last.reason]||human(last.reason);
+        asteroid_selected:'Asteroid',no_fresh_image:'No fresh image',hud_layout_mismatch:'HUD scale changed',
+        no_squad_targets:'No squadmate has a target',squad_unreadable:'Squad panel unreadable',
+        no_squad_target_in_range:`${tried} checked · none in range`})[last.reason]||human(last.reason);
     $('loop-skip').classList.toggle('hit',!!last && !last.fire && loop.step==='pause');
     $('loop-stats').innerHTML='';
     for(const [value,label,sep] of [[loop.kills,' kills',' · '],[loop.bursts,' bursts',' · '],[loop.skipped,' skipped','']]){
       const b=document.createElement('b'); b.textContent=fmt(value||0); $('loop-stats').append(b,document.createTextNode(label+sep)); }
   } else {
+    $('loop-select').textContent='Squadmates in order, first in range';
     $('loop-check').textContent='In range, not an asteroid'; $('loop-skip').classList.remove('hit'); $('loop-stay').classList.remove('hit');
     $('loop-watch').textContent='HP read 1–2 s after each burst'; $('loop-pause').textContent='When it dies, stalls or leaves range';
     $('loop-stats').textContent=running?'Starting…':'Not running.';
@@ -364,7 +385,7 @@ function npcReadiness(){
   const r=routines().npc_fight||{}, active=activeRoutine();
   if(active==='npc_fight') return {ok:true,running:true};
   if(!connected()) return {ok:false,why:'Waiting for the game.'};
-  if(startup?.game?.startup_layout?.control_supported===false) return {ok:false,why:human('game_client_dimensions_not_control_validated')};
+  const blocked=sizeBlock('npc_fight'); if(blocked) return blocked;
   const paused=control().enabled!==true || actions?.paused!==false;
   if(paused && !autoEnable()) return {ok:false,why:control().global_pause_present?'A pause switch is on. Use Enable actions.':'Enable actions first.'};
   if(actions?.actual_mode!=='manual' || actions?.mode_pending) return {ok:false,why:human('manual_mode_required')};
@@ -388,8 +409,9 @@ async function npcTrigger(source){
   } catch { notice('No answer from the app. Use F8 if anything may be running.'); }
   finally { inFlight=false; refresh(); }
 }
-async function stateAction(){
-  const kind=$('stateaction').dataset.kind; if(!kind || inFlight) return; inFlight=true;
+async function stateAction(kind){
+  if(typeof kind!=='string') kind=$('stateaction').dataset.kind;
+  if(!kind || inFlight) return; inFlight=true;
   try {
     if(kind==='retry'){ const d=await post('/api/startup',{action:'retry_connection'}); notice(d.accepted?'Looking for the game window…':human(d.reason)); }
     if(kind==='fit'){ const d=await post('/api/startup',{action:'fit_game_window'}); notice(d.accepted?'Game window resized. Reconnecting…':human(d.reason)); }
@@ -413,9 +435,14 @@ function render(){
     title=connecting?'Finding the game…':'Waiting for game';
     line=human(startup?.reason)||'Open the game window.';
     if(startup?.retry_available && !connecting) act={kind:'retry',text:'Find game window'};
-  } else if(layout?.control_supported===false){
+  } else if(layout?.control_supported===false && !(layout.scaled_routines||[]).length){
     tone='warn'; mark='i'; title='Watching only';
     const size=startup?.game?.client_size; line=`The game window is ${size?size.join(' × '):'an unsupported size'}. Actions need 2560 × 1440.`;
+    act={kind:'fit',text:'Fit game to 2560 × 1440'};
+  } else if(layout?.control_supported===false && !calibrated()){
+    tone='warn'; mark='…'; title='Calibrating HUD';
+    const size=startup?.game?.client_size;
+    line=`Measuring the HUD scale at ${size?size.join(' × '):'this size'}. Keep your ship card (top left) visible.`;
     act={kind:'fit',text:'Fit game to 2560 × 1440'};
   } else if(startup?.features?.mining?.enabled===false){ tone='warn'; mark='i'; title='Mining is off'; line='Turn mining on in the full dashboard.'; }
   else if(mode==='npc' && active==='npc_fight'){
@@ -434,12 +461,19 @@ function render(){
     act={kind:'enable',text:'Enable actions',disabled:!ctl.acknowledgment_token};
   } else if(mode==='npc'){ tone='ok'; mark='✓'; title='Ready'; line='Press F9 to start Auto-fight.'; }
   else { tone='ok'; mark='✓'; title='Ready'; line='Press F11 to auto-scan or F9 to scan this view.'; }
+  // A rescaled in-game HUD makes every reading look absent; name the real cause.
+  if(hudMismatch()){ tone='warn'; mark='!'; if(!active) title='HUD scale changed'; line=human('hud_layout_mismatch'); }
   $('badge').className='badge '+tone; $('badge').textContent=mark; $('title').textContent=title; $('line').textContent=line;
   const sa=$('stateaction'); sa.hidden=!act; if(act){ sa.textContent=act.text; sa.dataset.kind=act.kind; sa.disabled=!!act.disabled||inFlight; }
+  // Two sizes are supported: 2560 × 1440 windowed (Wingman can fit it exactly) and 4K full screen.
+  const size=connected()?startup?.game?.client_size:null;
+  const odd=!!size && !SIZES.includes(size.join('x')) && act?.kind!=='fit' && !active;
+  $('sizehint').hidden=!odd; $('fitlink').disabled=inFlight;
+  if(odd) $('sizetext').textContent=`Game window ${size.join(' × ')}: readings are checked at 2560 × 1440 or 3840 × 2160 full screen.`;
 
   $('attach').innerHTML=''; const dot=document.createElement('span');
   dot.className='dot '+(connected()?'ok':statusOk?'warn':'bad'); $('attach').append(dot,
-    document.createTextNode(connected()?(dock?.window?.mode==='over_game'?'on the game':'beside the game'):'no game'));
+    document.createTextNode(connected()?({over_game:'on the game',undocked:'moved by you'}[dock?.window?.mode]||'beside the game'):'no game'));
 
   for(const action of Object.keys(ROUTINE)){
     const el=$('k-'+action), r=readiness(action), name=ROUTINE[action];
@@ -484,7 +518,7 @@ function render(){
   const t=game?.target||{};
   if(t.present){ const tgt=$('target'); tgt.textContent=''; const b=document.createElement('b'); b.textContent='Target';
     tgt.append(b,document.createTextNode(` · ${t.distance?.usable?fmt(t.distance.value)+' m':'range —'} · HP ${t.current_hp?.usable?fmt(t.current_hp.value):'—'} / ${t.max_hp?.usable?fmt(t.max_hp.value):'—'}`)); }
-  else $('target').textContent=connected()?'No target selected.':'Target appears here when the game is connected.';
+  else $('target').textContent=hudMismatch()?'Target unreadable: the HUD scale changed.':connected()?'No target selected.':'Target appears here when the game is connected.';
 
   const reg=dock?.hotkeys?.registered||{}, missing=Object.keys(reg).filter(k=>reg[k]===false);
   $('hotkeys').textContent=!dock?'Hotkeys unavailable':missing.length?`${missing.join(', ')} in use by another app`:npcMode?'F8 pause · F9 Auto-fight work in game':'F8–F11 work in game';
@@ -520,6 +554,7 @@ async function refreshGame(){ try { game=await getJson('/api/game-state'); } cat
 $('k-pause').addEventListener('click',()=>pause());
 for(const action of Object.keys(ROUTINE)) $('k-'+action).addEventListener('click',()=>trigger(action,'button'));
 $('stateaction').addEventListener('click',stateAction);
+$('fitlink').addEventListener('click',()=>stateAction('fit'));
 $('c-safe').addEventListener('change',e=>{ if(e.target.checked) bindCheck(); else clearChecks(); render(); });
 for(const id of ['c-corridor','c-heading','c-point']) $(id).addEventListener('change',render);
 $('full').addEventListener('click',()=>window.open('/','wingman-dashboard'));

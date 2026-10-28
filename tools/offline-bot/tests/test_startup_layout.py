@@ -80,7 +80,7 @@ class StartupLayoutTests(unittest.TestCase):
                 self.assertEqual(result.healthy,reason=='selected_panel_anchor_missing_or_ambiguous')
                 self.assertEqual(result.reason,reason)
                 self.assertTrue(all(not field.valid and field.value is None
-                    for name,field in result.fields.items() if name not in ("ocr_evidence", "ship_telemetry", "selected_target", "features")))
+                    for name,field in result.fields.items() if name not in ("ocr_evidence", "ship_telemetry", "selected_target", "features", "hud_scale")))
 
     def test_ship_observation_does_not_depend_on_an_asteroid_or_target_registration(self):
         from test_ship_telemetry import fixture
@@ -123,7 +123,9 @@ class StartupLayoutTests(unittest.TestCase):
         snapshot = Snapshot(3,3,9,13.6,13.7,frame.layout,image.size,result.fields,result.healthy,result.reason)
         self.assertIsNone(target_reading(snapshot,13.7)[0])
 
-    def test_nonnative_binding_captures_actual_size_but_cannot_focus_or_dispatch(self):
+    def test_nonnative_binding_captures_actual_size_and_dispatches_only_for_scaled_routines(self):
+        # Action captures and the dispatcher serve the routines that read the
+        # scaled HUD (the launcher refuses the rest); focus handover stays native.
         for size in ((1920,1080),(3840,2160),(1920,1200)):
             with self.subTest(size=size):
                 geometry=WindowGeometry(17,42,"Battlestar Galactica Online",size,(20,30))
@@ -137,15 +139,16 @@ class StartupLayoutTests(unittest.TestCase):
                     bound,source,reader,dispatcher,ready,handover=native_binding(17,42,PROFILE,allow_focus_handover=True)
                     self.assertEqual(bound.client_size,size)
                     self.assertIsNone(handover)
-                    self.assertEqual(ready(),"game_client_dimensions_not_control_validated")
+                    self.assertNotEqual(ready(),"game_client_dimensions_not_control_validated")
                     source(.5,action=False)
                     self.assertFalse(capture_class.call_args.kwargs["require_foreground"])
                     self.assertEqual(reader().layout.client_size,size)
-                    with self.assertRaisesRegex(ValueError,"not_control_validated"):
-                        source(.5)
-                    with self.assertRaisesRegex(ValueError,"not_control_validated"):
-                        dispatcher(Mock(),Mock())
-                    dispatcher_class.assert_not_called()
+                    # Routine recognizers share the window's startup calibration.
+                    self.assertIs(reader().hud_scale,reader().hud_scale)
+                    source(.5)
+                    self.assertTrue(capture_class.call_args.kwargs["require_foreground"])
+                    dispatcher(Mock(),Mock())
+                    self.assertEqual(dispatcher_class.call_args.kwargs["expected_size"],size)
                     api.user32.SetForegroundWindow.assert_not_called()
                     inspect.return_value=replace(geometry,client_size=(1600,900))
                     with self.assertRaisesRegex(ValueError,"pinned_game_window_changed"):

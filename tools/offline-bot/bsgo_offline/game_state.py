@@ -288,7 +288,8 @@ class GameStateReader:
                 models.append((candidate, value, footprint))
         return [candidate for candidate, _, _ in models]
 
-    def read(self, image, *, context, sequence, observed_at):
+    def read(self, image, *, context, sequence, observed_at, scales=None):
+        """`scales`: a measured HUD factor (hud_scale.py) replaces the guessed candidates."""
         result = self._empty()
         identity = (context, image.size)
         if identity != self._context:
@@ -314,7 +315,10 @@ class GameStateReader:
                     'input_authorized': False, 'numeric_accuracy_independently_validated': False}
                 return result
             width, height = image.size
-            scales = sorted({1., round(width/2560, 4), round(height/1440, 4), .75, 1.2, 1.25, 1.5, 2.})
+            scales = set(scales or {1., round(width/2560, 4), round(height/1440, 4), .75, 1.2, 1.25, 1.5, 2.})
+            # A measured factor moves a little between frames; keep the registered ones readable.
+            scales = sorted(scales | {component.registration.scale for component in (self._bars, self._speed)
+                                      if component.registration is not None})
             normalized = {scale: image if scale == 1 else image.resize(
                 (round(width/scale), round(height/scale)), Image.Resampling.BOX)
                 for scale in scales if .5 <= scale <= 2}

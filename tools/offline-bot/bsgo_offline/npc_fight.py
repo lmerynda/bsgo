@@ -1,10 +1,25 @@
-"""Experimental NPC fight loop: X (next enemy), G on, brief random hold, G off.
+"""Experimental NPC fight loop: select a target, guns (G) and rockets (F) on, then both off.
 
+Every key and click waits a random `gap` (default 100-500 ms) after the
+previous input, so no two inputs follow at a fixed rhythm.
+
+The game no longer selects the next enemy on X, so by default (`selector="squad"`)
+targets come from the squad: each squadmate with a target shows a crosshair
+button by their squad card, and clicking it selects that same target. The loop
+reads the buttons from a fresh image and clicks them in squad order, judging the
+target card after each click, and fires at the first target within `max_range`
+that is not an asteroid; the remaining squadmates are not tried. Each next
+button is clicked only if the image judged after the previous click still shows
+it, since a click on empty space would steer the ship. After a target is given
+up without dying (no damage, unreadable, out of range) the next pass starts at
+the squadmate after it, so one undamageable target cannot hold the loop.
+
+`selector="x"` keeps the older loop that presses X for the next enemy instead.
 Toggling the guns per burst fires them fresh at each target. With a target-card
 reader in the feed, the loop then stays on that target, bursting every 1-2 s
 while its HP keeps dropping, and presses X only once it dies, disappears,
 switches, leaves range, stops taking damage for `stall_seconds`, or its HP stays
-unreadable. Without a card reader it bursts once per X.
+unreadable. Without a card reader the X loop bursts once per X.
 With an observation feed, each X is followed by a check of an image captured
 after it: G fires only when a target card shows a readable distance within
 `max_range` and the target is not an asteroid. NPCs and players are not told
@@ -14,8 +29,8 @@ No image recognition gates this loop. It is a supervised experiment for a safe
 spot: the game decides what X selects and what G fires at. The native
 dispatcher still requires the exact game window in the foreground for every
 key, and stop, F8 pause, focus loss or a refused key end the loop before the
-next press. A stop between the two G presses still sends the second G, so the
-guns are never left on by a stop.
+next press. G and F are toggles: a stop once either is on skips any further
+on press but still sends the off press of each, so a stop never leaves them on.
 """
 from collections.abc import Mapping
 import math
@@ -28,7 +43,10 @@ from .diagnostics import DiagnosticRun, _write_json
 from .input import RecordingInputBackend
 
 
-KEYS = ("X", "G")
+KEYS = ("X", "G", "F")
+SELECTORS = ("squad", "x")
+# A target given up without dying: the next pass starts after its squadmate.
+ROTATE_AFTER = ("no_damage", "unreadable", "out_of_range")
 
 
 def _window(value, name, low, high):
@@ -40,12 +58,12 @@ def _window(value, name, low, high):
 
 
 def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_size,
-                  cancel_file, scope="native", fire=(.1, .3), delay=(1., 2.), max_cycles=None,
+                  cancel_file, scope="native", gap=(.1, .5), delay=(1., 2.), max_cycles=None,
                   rng=None, delivery_timeout=1.5, on_cycle=None, guns_state=None,
                   observe=None, max_range=2500, confirm_timeout=1.5, settle=.15, stall_seconds=8.,
-                  stats_directory=None):
-    """Repeat X, G, hold `fire` s, G, pause `delay` s until canceled."""
-    fire_lo, fire_hi = _window(fire, "fire", .05, 5)
+                  stats_directory=None, selector="squad"):
+    """Repeat: select a target, G, F, G, pause `delay` s until canceled; `gap` s before each input."""
+    gap_lo, gap_hi = _window(gap, "gap", .05, 5)
     lo, hi = _window(delay, "delay", .2, 10)
     if type(max_range) not in (int, float) or not 0 < max_range <= 20000:
         raise ValueError("max_range")
@@ -53,20 +71,26 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
         raise ValueError("scope")
     if max_cycles is not None and (type(max_cycles) is not int or max_cycles < 1):
         raise ValueError("max_cycles")
+    if selector not in SELECTORS:
+        raise ValueError("selector")
+    if selector == "squad" and observe is None:
+        raise ValueError("squad_selector_needs_observation")
     cancel_path = Path(cancel_file).resolve()
     rng = rng or random.Random()
     diagnostic = DiagnosticRun(output, mode=scope + "_npc_fight_loop",
-        configuration={**configuration, "keys": list(KEYS), "fire_seconds": [fire_lo, fire_hi],
+        configuration={**configuration, "keys": list(KEYS), "gap_seconds": [gap_lo, gap_hi],
                        "delay_seconds": [lo, hi],
                        "max_cycles": max_cycles, "cancel_file": str(cancel_path),
-                       "recognition_gated": observe is not None, "max_range": max_range},
+                       "recognition_gated": observe is not None, "max_range": max_range,
+                       "selector": selector},
         frame_capacity=1, max_frames=1)
     backend = RecordingInputBackend(session_id="npc-" + diagnostic.journal.run_id,
         layout_id=profile, width=frame_size[0], height=frame_size[1], journal=diagnostic.journal)
     dispatcher = None
     shutdown, error = {}, None
     result = {"state": "blocked", "reason": "not_started", "cycles": 0,
-              "presses": {key: 0 for key in KEYS}, "guns_left_on": False, "cancel_requested": False,
+              "presses": {key: 0 for key in KEYS}, "clicks": 0, "selector": selector,
+              "guns_left_on": False, "cancel_requested": False,
               "fired": 0, "skipped": {}, "last_target": None, "kills": 0, "outcomes": {},
               "engaged": None, "last_outcome": None,
               "unverified": ["target_kind", "target_hostility", "hits", "kills", "rewards"]}
@@ -85,12 +109,14 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
         except OSError:
             return True
 
-    guns_on = False
+    weapons_on = set()   # toggled on (G guns, F rockets) and not yet off
     guns_state = guns_state if guns_state is not None else {}
     guns_state["on"] = False
+    last_input = [started]
     # After G turned the guns on, the off G is allowed even once a stop arrives.
-    backend.set_delivery_contract(lambda record: record.key in KEYS
-        and (not canceled() or record.key == "G" and guns_on))
+    backend.set_delivery_contract(lambda record: (record.key in KEYS
+        or selector == "squad" and record.kind == "mouse_click")
+        and (not canceled() or record.key in weapons_on))
 
     def wait(seconds):
         """Sleep in short steps; True when the loop must end."""
@@ -101,20 +127,39 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
             time.sleep(min(.05, remaining))
         return canceled() or bool(dispatcher.error)
 
-    def press(key):
-        down, up = backend.press_key(key, reason="npc_fight_" + key.lower())
+    def delivered(first, last, label):
+        """When `last` was delivered, once `first` was injected; raises otherwise."""
         deadline = time.monotonic() + delivery_timeout
         while time.monotonic() < deadline:
             done = {row.request_sequence: row for row in dispatcher.deliveries()}
             if dispatcher.error:
                 raise RuntimeError(dispatcher.error)
-            if down.sequence in done and up.sequence in done:
-                if done[down.sequence].outcome != "injected":
-                    raise RuntimeError(f"{key}_not_delivered: {done[down.sequence].outcome}")
-                result["presses"][key] += 1
-                return done[up.sequence].at
+            if first.sequence in done and last.sequence in done:
+                if done[first.sequence].outcome != "injected":
+                    raise RuntimeError(f"{label}_not_delivered: {done[first.sequence].outcome}")
+                last_input[0] = done[last.sequence].at
+                return last_input[0]
             time.sleep(.01)
-        raise RuntimeError(f"{key}_delivery_timeout")
+        raise RuntimeError(f"{label}_delivery_timeout")
+
+    def pace():
+        """A random gap since the previous input; short, so a stop waits it out."""
+        time.sleep(max(0., last_input[0] + rng.uniform(gap_lo, gap_hi) - time.monotonic()))
+
+    def press(key, *, paced=False):
+        if not paced:
+            pace()
+        down, up = backend.press_key(key, reason="npc_fight_" + key.lower())
+        at = delivered(down, up, key)
+        result["presses"][key] += 1
+        return at
+
+    def click(point):
+        pace()
+        record = backend.click_mouse(int(point[0]), int(point[1]), reason="npc_fight_squad_target")
+        at = delivered(record, record, "squad_click")
+        result["clicks"] += 1
+        return at
 
     def fresh(after):
         """The first healthy observation captured after `after`; never an older one."""
@@ -140,13 +185,27 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
         value = field(snapshot, "selected_target")
         return dict(value) if isinstance(value, Mapping) else None  # snapshots hold read-only proxies
 
+    def rescaled(snapshot):
+        layout = field(snapshot, "hud_layout")
+        return isinstance(layout, Mapping) and layout.get("status") == "mismatch"
+
+    def squad(snapshot):
+        """Squadmates' target buttons in this image, or None when the panel is unreadable."""
+        value = field(snapshot, "squad_targets")
+        if not isinstance(value, Mapping) or value.get("reason"):
+            return None
+        return [dict(button) for button in value.get("buttons", ())]
+
     def confirm(after):
-        """Judge the first healthy image captured after X."""
+        """Judge the first healthy image captured after selecting; also return that image."""
         snapshot = fresh(after)
         if snapshot == "stopped":
-            return {"fire": False, "reason": "stopped"}
+            return {"fire": False, "reason": "stopped"}, None
         if snapshot is None:
-            return {"fire": False, "reason": "no_fresh_image"}
+            return {"fire": False, "reason": "no_fresh_image"}, None
+        return judge_selection(snapshot), snapshot
+
+    def judge_selection(snapshot):
         target = card(snapshot) or {}
         distance, asteroid = field(snapshot, "distance"), field(snapshot, "asteroid_selected")
         distance = distance if distance is not None else target.get("distance")
@@ -155,10 +214,49 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
         if asteroid is True or target.get("kind") == "asteroid":
             return {**row, "fire": False, "reason": "asteroid_selected"}
         if type(distance) not in (int, float) or not distance > 0:
+            # A rescaled in-game HUD hides every reading; say so, not "no target".
+            if rescaled(snapshot):
+                return {**row, "fire": False, "reason": "hud_layout_mismatch"}
             return {**row, "fire": False, "reason": "no_target"}
         if distance > max_range:
             return {**row, "fire": False, "reason": "out_of_range"}
         return {**row, "fire": True, "reason": "target_in_range"}
+
+    def pick_squad_target(resume_after):
+        """Click squadmates' target buttons in squad order until one target is in range."""
+        snapshot = fresh(max(last_input[0], time.monotonic() - 1.))
+        if snapshot == "stopped":
+            return {"fire": False, "reason": "stopped"}
+        if snapshot is None:
+            return {"fire": False, "reason": "no_fresh_image"}
+        buttons = squad(snapshot)
+        if buttons is None:
+            return {"fire": False, "reason": "hud_layout_mismatch" if rescaled(snapshot) else "squad_unreadable"}
+        if not buttons:
+            return {"fire": False, "reason": "no_squad_targets"}
+        publish("check")
+        order = sorted(button["slot"] for button in buttons)
+        if resume_after is not None:
+            order = [slot for slot in order if slot > resume_after] + [slot for slot in order if slot <= resume_after]
+        tried = []
+        for slot in order:
+            # Click only a button the newest judged image still shows.
+            button = next((b for b in squad(snapshot) or () if b["slot"] == slot), None)
+            if button is None:
+                tried.append({"slot": slot, "reason": "button_gone"})
+                continue
+            if canceled():
+                return {"fire": False, "reason": "stopped"}
+            verdict, judged = confirm(click(button["point"]))
+            verdict = {**verdict, "slot": slot}
+            if verdict["fire"] or verdict["reason"] == "stopped":
+                return {**verdict, "tried": tried}
+            tried.append({"slot": slot, "reason": verdict["reason"], "distance": verdict.get("distance")})
+            if judged is None:
+                break  # no newer image to check the remaining buttons on
+            snapshot = judged
+        return {"fire": False, "reason": "no_squad_target_in_range", "card": False, "tried": tried,
+                "distance": tried[-1].get("distance") if tried else None}
 
     def judge(snapshot, engaged):
         """Keep firing at one target while its HP drops; otherwise say why to move on."""
@@ -201,13 +299,17 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
         where = f"{int(last['distance']):,} m · " if last and last.get("distance") else ""
         what = "" if not last else "fired" if last["fire"] else {"no_target": "no target",
             "out_of_range": "out of range", "asteroid_selected": "asteroid, skipped",
-            "no_fresh_image": "no fresh image"}.get(last["reason"], last["reason"])
+            "no_fresh_image": "no fresh image",
+            "hud_layout_mismatch": "HUD scale changed, restore it in the game",
+            "no_squad_targets": "no squadmate has a target", "squad_unreadable": "squad panel unreadable",
+            "no_squad_target_in_range": "no squad target in range"}.get(last["reason"], last["reason"])
         skipped = sum(result["skipped"].values())
         diagnostic.update_execution(phase="fighting", processing=f"Last: {where}{what}" if last else None,
             loop={"step": step, "cycles": result["cycles"], "fired": result["fired"], "skipped": skipped,
                   "checked": observe is not None, "last": last,
-                  "fire_ms": [round(fire_lo * 1000), round(fire_hi * 1000)], "pause_s": [lo, hi],
+                  "gap_ms": [round(gap_lo * 1000), round(gap_hi * 1000)], "pause_s": [lo, hi],
                   "max_range": max_range, "kills": result["kills"], "bursts": result["cycles"],
+                  "selector": selector, "clicks": result["clicks"],
                   "engaged": result["engaged"], "last_outcome": result["last_outcome"],
                   "stall_s": stall_seconds, "run_seconds": round(time.monotonic() - started, 1),
                   "engaged_targets": result["fired"]})
@@ -220,28 +322,46 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
         diagnostic.attach_dispatcher(dispatcher)
         dispatcher.start()
         def burst():
-            """G on, brief hold, G off. True when the cycle limit is reached."""
-            nonlocal guns_on
-            guns_on = guns_state["on"] = True
-            press("G")
-            time.sleep(rng.uniform(fire_lo, fire_hi))  # short; a stop waits for the off press
-            ended = press("G")
-            guns_on = guns_state["on"] = False
+            """G on, F on, G off, F off. True when the cycle limit is reached."""
+            toggled = []   # on presses that were delivered
+            weapons_on.add("G")
+            guns_state["on"] = True
+            try:
+                press("G")
+                toggled.append("G")
+                pace()
+                if not canceled():  # a stop in the gap skips the rockets
+                    weapons_on.add("F")
+                    press("F", paced=True)
+                    toggled.append("F")
+            finally:
+                # Each toggle that went on goes off, also after a stop or a refused key;
+                # one whose on press was refused is not pressed again.
+                weapons_on.intersection_update(toggled)
+                for key in toggled:
+                    ended = press(key)
+                    weapons_on.discard(key)
+            guns_state["on"] = False
             result["cycles"] += 1
             if on_cycle:
                 on_cycle(result["cycles"])
             return ended, max_cycles is not None and result["cycles"] >= max_cycles
 
         done = False
+        resume_after = None
         while not canceled() and not done:
             publish("select")
-            x_at = press("X")
-            if canceled():
-                break
             verdict = None
-            if observe is not None:
-                publish("check")
-                verdict = confirm(x_at)
+            if selector == "squad":
+                verdict = pick_squad_target(resume_after)
+            else:
+                x_at = press("X")
+                if canceled():
+                    break
+                if observe is not None:
+                    publish("check")
+                    verdict, _ = confirm(x_at)
+            if verdict is not None:
                 if verdict["reason"] == "stopped":
                     break
                 if not verdict["fire"]:
@@ -256,7 +376,7 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
                 publish("fire")
             ended, done = burst()
             if not done and verdict is not None and verdict["card"]:
-                # Stay on this target while its HP drops; X only once it is done.
+                # Stay on this target while its HP drops; select again only once it is done.
                 engaged = {"max": verdict["max_hp"], "best": verdict["hp"], "hp": verdict["hp"],
                            "drop_at": time.monotonic(), "unreadable": 0}
                 if engaged["best"] is None:
@@ -279,6 +399,7 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
                                 and engaged["best"] is not None and engaged["best"] < engaged["max"]:
                             result["kills"] += 1
                         result["last_outcome"] = outcome
+                        resume_after = verdict.get("slot") if outcome in ROTATE_AFTER else None
                         break
                     publish("fire")
                     ended, done = burst()
@@ -300,6 +421,7 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
     finally:
         # Recorded so the panel can say the guns may still be firing.
         result["guns_left_on"] = result["presses"]["G"] % 2 == 1
+        result["rockets_left_on"] = result["presses"]["F"] % 2 == 1
         if dispatcher:
             try:
                 shutdown["dispatcher"] = dispatcher.stop(2)

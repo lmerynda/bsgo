@@ -97,6 +97,32 @@ const scenarios={
     await click('stateaction');
     assert.deepEqual(posts,[{url:'/api/startup',body:{action:'fit_game_window'}}],'fit never enables actions');
   },
+  async other_sizes_calibrate_then_run_scaled_routines(){
+    // The startup calibration measures the HUD scale; routines with scaled readers
+    // (auto-scan, Auto-fight) then run, scan-this-view and approach need 2560 × 1440.
+    const startup=connected();
+    const layout={control_supported:false,scaled_routines:['npc_fight','scan_selected','auto_scan_selected','scan_nearby_unscanned'],
+      calibration:{status:'pending'}};
+    startup.game={startup_layout:layout,client_size:[3840,2160]};
+    await boot(startup,readyActions());
+    assert.equal(status().title,'Calibrating HUD');assert.match(status().line,/3840 × 2160/);
+    assert.equal(small('auto_scan'),'Calibrating the HUD. Keep your ship card visible.');
+    layout.calibration={status:'registered',method:'measured_hud_scale',scale:1.2975};await poll();
+    assert.equal(status().title,'Ready');
+    assert.equal(small('auto_scan'),'Ready');
+    assert.notEqual(small('scan_view'),'Actions need the game at 2560 × 1440.');
+    assert.equal(small('approach'),'Actions need the game at 2560 × 1440.');
+    assert.equal(el('sizehint').hidden,true,'4K full screen is a supported size');
+    await click('m-npc');
+    assert.equal(small('npc_fight'),'Ready');
+    await click('k-npc_fight');
+    assert.deepEqual(posts.at(-1),{url:'/api/manual-actions',body:{action:'start',routine:'npc_fight',request:{}}});
+    // Any other size keeps offering the exact Wingman size, also once calibrated.
+    S.actions=readyActions();startup.game.client_size=[3229,1828];await poll();
+    assert.equal(el('sizehint').hidden,false);assert.match(el('sizetext').textContent,/3229 × 1828/);
+    posts.length=0;await click('fitlink');
+    assert.deepEqual(posts,[{url:'/api/startup',body:{action:'fit_game_window'}}]);
+  },
   async status_paused_and_enable(){
     // A normal session pause needs no separate Enable: the first start press lifts it.
     await boot(connected({enabled:false,paused:true,acknowledgment_token:'ack-7'}),readyActions({paused:true}));
@@ -183,9 +209,13 @@ const scenarios={
     // The loop diagram follows the live step and shows the last check.
     const running=step=>readyActions({ownership:{owner:'npc_fight',state:'active'},routines:{...readyActions().routines,
       npc_fight:{...idleRoutine,active:true,state:'active',loop:step}}});
-    S.actions=running({step:'fire',fired:3,skipped:1,checked:true,max_range:2500,fire_ms:[100,300],pause_s:[1,2],
+    S.actions=running({step:'fire',fired:3,skipped:1,checked:true,max_range:2500,gap_ms:[100,500],pause_s:[1,2],
       last:{fire:true,distance:886,reason:'target_in_range'}});await poll();
     assert.deepEqual(loopNow(),['fire']);assert.equal(el('loop-check').textContent,'886 m · in range');
+    assert.equal(el('loop-select').textContent,'Squadmates in order, first in range');
+    S.actions=running({step:'fire',fired:3,skipped:1,checked:true,max_range:2500,
+      last:{fire:true,distance:886,reason:'target_in_range',slot:3,tried:[{slot:1,reason:'out_of_range'}]}});await poll();
+    assert.equal(el('loop-select').textContent,"Squadmate 3's target");
     assert.equal(el('loop-stats').textContent,'0 kills · 0 bursts · 1 skipped');assert.equal(el('loop-skip').classes.has('hit'),false);
     // Staying on a damaged target: step 4 shows live HP; a finished target says why it moved on.
     S.actions=running({step:'watch',fired:3,skipped:1,kills:2,bursts:9,checked:true,max_range:2500,stall_s:8,
@@ -200,6 +230,12 @@ const scenarios={
     assert.equal(el('loop-pause').textContent,'Killed → back to 1');assert.equal(el('loop-watch').textContent,'HP read 1–2 s after each burst');
     S.actions=running({step:'pause',fired:3,skipped:2,checked:true,max_range:2500,last:{fire:false,distance:null,reason:'no_target'}});await poll();
     assert.deepEqual(loopNow(),['pause']);assert.equal(el('loop-check').textContent,'No target');assert.equal(el('loop-skip').classes.has('hit'),true);
+    // Squad targets: every squadmate's target checked, none close enough.
+    S.actions=running({step:'pause',skipped:3,checked:true,max_range:2500,last:{fire:false,distance:4100,
+      reason:'no_squad_target_in_range',tried:[{slot:1,reason:'out_of_range'},{slot:4,reason:'out_of_range'}]}});await poll();
+    assert.equal(el('loop-check').textContent,'2 checked · none in range');
+    S.actions=running({step:'pause',skipped:4,checked:true,last:{fire:false,reason:'no_squad_targets'}});await poll();
+    assert.equal(el('loop-check').textContent,'No squadmate has a target');
     await press('scan_view');assert.deepEqual(posts.at(-1),{url:'/api/manual-actions',body:{action:'stop',routine:'npc_fight'}});
     // A paused session: one press enables, then starts Auto-fight.
     S.actions=readyActions({paused:true});S.startup=connected({enabled:false,paused:true,acknowledgment_token:'a'});await poll();
@@ -367,6 +403,25 @@ const scenarios={
     // No game state at all.
     S.game=null;await ctx.refreshGame();await poll();
     assert.equal(el('v-hull').textContent,'—');assert.equal(el('target').textContent,'No target selected.');
+  },
+  async hud_scale_changed_is_named_not_no_target(){
+    const mismatch={status:'mismatch',reason:'hud_layout_mismatch',message:'x'};
+    S.game={ship:{},target:{present:false},hud_layout:mismatch};
+    await boot(connected(),readyActions());await ctx.refreshGame();await poll();
+    let s=status();assert.equal(s.title,'HUD scale changed');assert.equal(s.badge,'!');
+    assert.match(s.line,/Set the in-game HUD scale back/);
+    assert.equal(el('target').textContent,'Target unreadable: the HUD scale changed.');
+    // Auto-fight keeps its title and shows the skip reason in plain words.
+    await click('m-npc');
+    S.actions=readyActions({ownership:{owner:'npc_fight',state:'active'},routines:{...readyActions().routines,
+      npc_fight:{...idleRoutine,active:true,state:'active',loop:{step:'pause',checked:true,skipped:1,
+        last:{fire:false,distance:null,reason:'hud_layout_mismatch'}}}}});await poll();
+    s=status();assert.equal(s.title,'Auto-fight on');assert.match(s.line,/HUD scale/);
+    assert.equal(el('loop-check').textContent,'HUD scale changed');
+    // Once the HUD is restored, the warning goes away.
+    S.actions=readyActions();S.game={ship:{},target:{present:false},hud_layout:{status:'match'}};
+    await ctx.refreshGame();await poll();
+    s=status();assert.equal(s.title,'Ready');assert.equal(el('target').textContent,'No target selected.');
   },
 };
 

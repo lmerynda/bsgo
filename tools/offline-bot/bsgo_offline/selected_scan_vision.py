@@ -38,16 +38,18 @@ def _label_template():
         return _neutral_text_mask(image)
 
 
-def locate_selected_marker(image, *, selected_asteroid_verified=False):
+def locate_selected_marker(image, *, selected_asteroid_verified=False, native_equivalent=False):
     """Find one ASTEROID world label in native large-HUD flight view.
 
     A fresh HUD selected-asteroid observation is a separate prerequisite. This
     locator is not scene discovery; occlusion, other layouts or multiple labels
-    remain unknown. It never clicks an inferred location.
+    remain unknown. It never clicks an inferred location. `native_equivalent`:
+    another size resampled so the HUD is native size (read_selected_marker);
+    the sidebar and lower HUD exclusions stay anchored to the right and bottom.
     """
     if selected_asteroid_verified is not True:
         return SelectedMarkerLocation(None, "selected_asteroid_unverified")
-    if image.size != (2560, 1440):
+    if image.size != (2560, 1440) and not (native_equivalent and image.width > 2010 and image.height > 1040):
         return SelectedMarkerLocation(None, "unsupported_selected_marker_frame_geometry")
     template = _label_template()
     height, width = template.shape
@@ -55,7 +57,7 @@ def locate_selected_marker(image, *, selected_asteroid_verified=False):
     # The reviewed Exrun label is translucent: its complete native glyphs
     # agree at 100, while 110 erases a quarter of the template ink. Retain
     # the same precision, completeness and bounded-search requirements.
-    area = _neutral_text_mask(image.crop((0, 200, 2010, 1040)), minimum=100)
+    area = _neutral_text_mask(image.crop((0, 200, image.width - 550, image.height - 400)), minimum=100)
     shape = (area.shape[0]-height+1, area.shape[1]-width+1)
     positive = list(zip(*np.where(template)))
     negative = list(zip(*np.where(~template)))
@@ -91,11 +93,50 @@ def locate_selected_marker(image, *, selected_asteroid_verified=False):
     for score, x, y in sorted(matches, reverse=True):
         if not any(abs(x-old_x) <= 3 and abs(y-old_y) <= 3 for _, old_x, old_y in labels):
             labels.append((score, x, y))
-    if len(labels) != 1:
-        return SelectedMarkerLocation(None, "selected_marker_absent_or_multiple", len(labels))
-    _, x, y = labels[0]
+    # Other labelled rocks (scanned ones, squad targets) show the same label; only
+    # the selected one carries the red bar across the top of its frame.
+    selected = [label for label in labels if _selection_bar(image, label[1], label[2])]
+    if len(selected) != 1:
+        return SelectedMarkerLocation(None, "selected_marker_absent_or_multiple", len(selected))
+    _, x, y = selected[0]
     return SelectedMarkerLocation((x+24, y+36, x+80, y+80),
-                                  "measured_world_label_located", 1)
+                                  "measured_world_label_located", len(labels))
+
+
+def _selection_bar(image, x, y):
+    """The red bar 26-35 px under a label's top: 319-777 red px on reviewed native markers."""
+    rgb = np.asarray(image.crop((x, y+24, x+100, y+38)).convert("RGB")).astype(np.int16)
+    red, green, blue = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    return np.count_nonzero((red >= 120) & (red >= 2*green+20) & (red >= 2*blue+10)) >= 150
+
+
+def read_selected_marker(image, *, selected_asteroid_verified=False, hud_scale=None):
+    """(box in image pixels or None, MarkerClassification or None, reason).
+
+    The native frame is read as is. At another size with a measured HUD scale
+    the frame is resampled by 1 / scale, so the label and its texture are native
+    size for the reviewed template and pixel-count limits. The translucent label
+    is sensitive to the resampling phase, so 0.3% either side is tried too: on
+    100 saved 4K frames bilinear found it in 97 at the measured scale.
+    """
+    if image.size == (2560, 1440) and (hud_scale is None or abs(hud_scale - 1) < .01):
+        attempts = ((image, 1.),)
+    elif type(hud_scale) in (int, float) and .5 <= hud_scale <= 2.5:
+        attempts = ((None, hud_scale * factor) for factor in (1., .997, 1.003))
+    else:
+        return None, None, "hud_scale_unverified"
+    for native, scale in attempts:
+        if native is None:
+            native = image.resize((round(image.width / scale), round(image.height / scale)), Image.BILINEAR)
+        location = locate_selected_marker(native, selected_asteroid_verified=selected_asteroid_verified,
+                                          native_equivalent=scale != 1.)
+        if location.box is not None:
+            classification = classify_selected_marker(native, location.box, marker_location_verified=True)
+            factor = image.width / native.width
+            return tuple(round(value * factor) for value in location.box), classification, location.reason
+        if location.reason == "selected_asteroid_unverified":
+            break
+    return None, None, location.reason
 
 
 @dataclass(frozen=True)

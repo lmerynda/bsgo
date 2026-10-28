@@ -3,6 +3,10 @@
 Candidates are click proposals, not asteroid identities or unscanned claims.
 Exclude native HUD, chat, sidebar, own ship and large gray planetoids. Never
 authorize Z until a later selected-asteroid HUD and world marker agree.
+
+Larger 16:9 frames (full-screen 4K) are resampled to 2560 x 1440 first: the 3D
+view scales with the resolution, so rocks keep their native sizes, while the HUD
+is drawn smaller than native there and stays inside the native exclusions.
 """
 import hashlib
 
@@ -39,9 +43,27 @@ def _components(mask):
     return [group for group in groups if group is not None]
 
 
+def native_view(image):
+    """(2560 x 1440 view, factor back to image pixels), or (None, None)."""
+    if image.size == (2560, 1440):
+        return image, 1.
+    if image.width < 2560 or image.width * 9 != image.height * 16:
+        return None, None
+    return image.resize((2560, 1440), Image.BILINEAR), image.width / 2560
+
+
 def visible_rock_candidates(image):
-    if image.size != (2560, 1440):
+    image, factor = native_view(image)
+    if image is None:
         return []
+    rows = _native_candidates(image)
+    if factor == 1.:
+        return rows
+    return [{**row, "x": round(row["x"] * factor), "y": round(row["y"] * factor),
+             "box": [round(value * factor) for value in row["box"]]} for row in rows]
+
+
+def _native_candidates(image):
     rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
     red, green, blue = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
     mask = ((red > 25) & (red < 180) & (red > green * 1.04) & (red < green * 1.6)
@@ -76,7 +98,8 @@ def visible_rock_candidates(image):
 
 def view_fingerprint(image):
     """Coarse stationary-view guard; dynamic HUD and our ship are excluded."""
-    if image.size != (2560, 1440):
+    image, _ = native_view(image)
+    if image is None:
         return None
     small = np.asarray(image.convert("L").resize((160, 90)), dtype=np.uint8).copy()
     small[:13] = 0

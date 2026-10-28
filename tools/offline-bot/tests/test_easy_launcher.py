@@ -49,11 +49,13 @@ class EasyLauncherTests(unittest.TestCase):
                 self.assertTrue(launcher.close())
 
     def test_detected_dimensions_configure_observation_and_block_uncalibrated_actions(self):
+        # Other sizes: routines without scaled readers are refused; actions may
+        # still be enabled for those with them (Auto-fight, selected-asteroid scans).
         for size in ((1920,1080),(3840,2160),(1920,1200)):
             with self.subTest(size=size),scratch_directory() as directory:
                 game=WindowGeometry(17,42,GAME_TITLE,size,(20,30))
                 runner=Mock(side_effect=AssertionError("must not run an action"))
-                resume=Mock(side_effect=AssertionError("must not enable uncalibrated input"))
+                resume=Mock(return_value={"accepted":True,"reason":None})
                 configs=[]
                 def calibrated_snapshot():
                     observed=snapshot()
@@ -75,10 +77,19 @@ class EasyLauncherTests(unittest.TestCase):
                 self.assertFalse(state["game"]["startup_layout"]["control_supported"])
                 self.assertEqual(state["game"]["startup_layout"]["calibration"]["status"],"pending")
                 self.assertEqual(launcher.actions_snapshot()["current_observation"]["layout_calibration"]["status"],"registered")
-                self.assertFalse(launcher.resume_actions()["accepted"])
-                self.assertFalse(launcher.start_action("scan_selected")["accepted"])
-                self.assertIsNone(launcher.actions_snapshot()["assessment_context"])
-                resume.assert_not_called()
+                self.assertEqual(state["game"]["startup_layout"]["scaled_routines"],
+                                 ["npc_fight","scan_selected","auto_scan_selected","scan_nearby_unscanned"])
+                self.assertTrue(launcher.resume_actions()["accepted"])
+                resume.assert_called_once()
+                refused=launcher.start_action("approach_current_target")
+                self.assertEqual((refused["accepted"],refused["reason"]),
+                                 (False,"game_client_dimensions_not_control_validated"))
+                actions=launcher.actions_snapshot()
+                self.assertIsNone(actions["assessment_context"])
+                self.assertEqual(actions["routines"]["approach_current_target"]["reason"],
+                                 "game_client_dimensions_not_control_validated")
+                self.assertNotEqual(actions["routines"]["npc_fight"]["reason"],
+                                    "game_client_dimensions_not_control_validated")
                 runner.assert_not_called()
                 self.assertTrue(launcher.close())
 

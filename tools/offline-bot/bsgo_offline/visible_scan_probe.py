@@ -12,18 +12,26 @@ from .diagnostics import DiagnosticRun, _write_json
 from .input import RecordingInputBackend
 from .manual_assist import scan_scene_reading, target_reading, same_target
 from .recognition import RecognitionWorker
-from .selected_scan_vision import locate_selected_marker, classify_selected_marker
+from .selected_scan_vision import read_selected_marker
 from .state import SnapshotStore
 from .visible_scan_vision import visible_rock_candidates, view_fingerprint, same_view
 
 
 def nearby(point, other, radius=55):
+    """Within `radius` native px; larger 16:9 frames scale it by the point's `unit`."""
+    radius *= point.get('unit', 1.)
     return (point['x']-other['x'])**2 + (point['y']-other['y'])**2 <= radius**2
 
 
 def marker_matches(scene, candidate):
     box = scene.get('marker')
-    return bool(box and nearby({'x': (box[0]+box[2])/2, 'y': (box[1]+box[3])/2}, candidate, 60))
+    return bool(box and nearby(candidate, {'x': (box[0]+box[2])/2, 'y': (box[1]+box[3])/2}, 60))
+
+
+def hud_scale(result):
+    field = result.fields.get('hud_scale')
+    value = field.value if field is not None and field.valid else None
+    return value.get('scale') if isinstance(value, Mapping) else None
 
 
 class VisibleSceneRecognizer:
@@ -43,10 +51,12 @@ class VisibleSceneRecognizer:
         selected = result.fields.get('asteroid_selected')
         verified = bool(selected and selected.valid and selected.observed_at == sample.acquired_at
                         and selected.value is True)
-        location = locate_selected_marker(image, selected_asteroid_verified=verified)
-        classification = classify_selected_marker(image, location.box, marker_location_verified=True) if location.box else None
-        scene = {'candidates': visible_rock_candidates(image), 'fingerprint': view_fingerprint(image),
-                 'marker': location.box, 'scan_state': classification.scan_state if classification else 'unknown',
+        box, classification, _ = read_selected_marker(image, selected_asteroid_verified=verified,
+                                                      hud_scale=hud_scale(result))
+        unit = image.width / 2560
+        scene = {'candidates': [{**row, 'unit': unit} for row in visible_rock_candidates(image)],
+                 'fingerprint': view_fingerprint(image),
+                 'marker': box, 'scan_state': classification.scan_state if classification else 'unknown',
                  'resource': classification.resource if classification else None}
         with self.lock:
             self.scenes.append((sample.acquisition_sequence, sample.acquired_at, scene))
@@ -62,7 +72,9 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                           profile, expected_window_id, frame_size, expected_scene,
                           configuration=None, scope='native', safe_scene_assessed=False,
                           cancel_file=None, scene_recognizer_factory=VisibleSceneRecognizer):
-    if safe_scene_assessed is not True or tuple(frame_size) != (2560, 1440) or scope not in ('native','synthetic'):
+    width, height = frame_size
+    if (safe_scene_assessed is not True or width < 2560 or width * 9 != height * 16
+            or scope not in ('native','synthetic')):
         raise ValueError('assessed_native_stopped_view_required')
     cancel_path = Path(cancel_file) if cancel_file else None
     diagnostic = DiagnosticRun(output, mode=scope+'_visible_scan_pass',

@@ -18,7 +18,7 @@ ROUTINES = {"scan_nearby_unscanned": ("toggle", "selection_and_scanner"),
             "auto_scan_selected": ("toggle", "scanner"),
             "scan_selected": ("once", "scanner"),
             "approach_current_target": ("once", "navigation"),
-            # Experimental: X/G loop with no image gating; see npc_fight.py.
+            # Experimental: squad-target/G loop gated on the target card; see npc_fight.py.
             "npc_fight": ("toggle", "targeting_and_weapons")}
 TARGET_FIELDS = ("speed", "distance", "asteroid_selected", "target_identity",
                  "target_portrait", "target_max_hp", "hull_current", "hull_max")
@@ -257,6 +257,16 @@ class ManualAssistController:
         return {"accepted":reason is None,"reason":reason or "focus_handover_setting_updated",
                 "state":self.focus_handover_snapshot()}
 
+    def _scaled_hud(self):
+        """True when the newest image is read at a measured HUD factor, not the native boxes."""
+        try:
+            snapshot = self.snapshot_provider()
+        except Exception:
+            return False
+        field = snapshot.fields.get("hud_scale") if snapshot is not None else None
+        value = field.value if field is not None and field.valid else None
+        return isinstance(value, Mapping) and value.get("status") != "native"
+
     def _current(self, *, for_scan=False, for_visible=False):
         try:
             snapshot = self.snapshot_provider()
@@ -460,6 +470,9 @@ class ManualAssistController:
         observation, reading, reason, token = self._current(for_scan=name in ('scan_selected','auto_scan_selected','scan_nearby_unscanned'),
             for_visible=name=='scan_nearby_unscanned')
         rejection = self._pause_reason()
+        if name == "approach_current_target" and self._scaled_hud():
+            # Approach's flight checks have native readers only.
+            rejection = rejection or "approach_requires_native_hud_scale"
         with self._lock:
             if self._closed:
                 rejection = rejection or "controller_closed"

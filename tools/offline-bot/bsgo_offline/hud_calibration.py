@@ -164,7 +164,8 @@ class HudAnchorCalibrator:
             return None,'registered_regions_failed_existing_font_guards'
         return boxes,None
 
-    def update(self, image, *, context, sequence, observed_at):
+    def update(self, image, *, context, sequence, observed_at, scales=None):
+        """`scales`: a measured HUD factor (hud_scale.py) replaces the guessed candidates."""
         if context != self.context:
             self.reset('observation_context_changed')
             self.last_sequence = self.last_time = None
@@ -179,7 +180,7 @@ class HudAnchorCalibrator:
         # Dimensions only propose scale candidates. All three visual anchors
         # and existing numeric raster checks must agree on one model.
         width,height = image.size
-        scales = sorted({1.,round(width/2560,4),round(height/1440,4),.75,1.25,1.5,2.})
+        scales = sorted(scales or {1.,round(width/2560,4),round(height/1440,4),.75,1.25,1.5,2.})
         candidates = []
         last_reason = 'unsupported_hud_scale'
         for scale in scales:

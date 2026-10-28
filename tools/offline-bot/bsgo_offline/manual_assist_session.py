@@ -257,6 +257,7 @@ def native_binding(hwnd, pid, profile, *, allow_focus_handover=False):
     from .native_capture import NativeCapture, NativeSource, inspect_window, _get_api
     from .native_input import NativeInputDispatcher
     from .startup_layout import StartupLayout, StartupHudRecognizer
+    from .hud_scale import HudScaleTracker
     geometry = inspect_window(hwnd, expected_pid=pid)
     if geometry.title != "Battlestar Galactica Online":
         raise ValueError("unexpected_game_window_title")
@@ -276,7 +277,8 @@ def native_binding(hwnd, pid, profile, *, allow_focus_handover=False):
     handover = ExactWindowHandover(geometry,inspect=lambda h,p:inspect_window(h,expected_pid=p),
         foreground=api.foreground_hwnd,focus=focus,unoccluded=unoccluded)
     def source(interval, *, action=True):
-        if action and not layout.control_supported:
+        # Action captures serve the scaled-HUD routines too; the launcher refuses the rest.
+        if action and not layout.input_supported:
             raise ValueError(layout.control_reason)
         if inspect_window(hwnd,expected_pid=pid) != geometry:
             raise ValueError("pinned_game_window_changed")
@@ -287,13 +289,16 @@ def native_binding(hwnd, pid, profile, *, allow_focus_handover=False):
             raise ValueError("pinned_game_window_changed")
         return NativeSource(capture,interval)
     def dispatcher(backend,journal):
-        if not layout.control_supported:
+        # Other sizes allow only the scaled-HUD routines; the launcher refuses the rest.
+        if not layout.input_supported:
             raise ValueError(layout.control_reason)
         return NativeInputDispatcher(backend,hwnd,pid,expected_size=geometry.client_size,
             expected_origin=geometry.screen_origin,journal=journal,keyboard_mode="virtual_key",
             minimum_key_hold_seconds=.05,minimum_mouse_hold_seconds=.05,minimum_mouse_settle_seconds=.05)
-    return (geometry,source,lambda:StartupHudRecognizer(geometry.client_size,profile=profile),dispatcher,
-            handover.ready if layout.control_supported else lambda:layout.control_reason,
+    # One startup calibration per window; every recognizer built for it shares the HUD scale.
+    calibration = HudScaleTracker()
+    return (geometry,source,lambda:StartupHudRecognizer(geometry.client_size,profile=profile,hud_scale=calibration),dispatcher,
+            handover.ready if layout.input_supported else lambda:layout.control_reason,
             handover if allow_focus_handover and layout.control_supported else None)
 
 
@@ -319,7 +324,8 @@ def main():
     if args.pause_file.resolve() == args.cancel_file.resolve():
         parser.error("session cancellation and persistent mining pause must use separate files")
     from .observer_ui import make_server
-    from .selected_scan_vision import locate_selected_marker,classify_selected_marker
+    from .selected_scan_vision import read_selected_marker
+    from .visible_scan_probe import hud_scale
     geometry,source,recognizer,dispatcher,ready,handover=native_binding(args.hwnd,args.pid,args.profile,
         allow_focus_handover=args.allow_action_focus_handover)
     if not args.wheel_x < geometry.client_size[0] or not args.wheel_y < geometry.client_size[1]:
@@ -329,10 +335,10 @@ def main():
         if not selected or not selected.valid or selected.value is not True:
             return "unknown","selected_marker_not_verified"
         image=sample.to_image()
-        location=locate_selected_marker(image,selected_asteroid_verified=True)
-        if location.box is None:
-            return "unknown",location.reason
-        classification=classify_selected_marker(image,location.box,marker_location_verified=True)
+        box,classification,reason=read_selected_marker(image,selected_asteroid_verified=True,
+                                                       hud_scale=hud_scale(result))
+        if box is None:
+            return "unknown",reason
         return classification.scan_state,classification.reason
     configuration={"hwnd":args.hwnd,"expected_pid":args.pid,"profile":args.profile,
         "client_size":geometry.client_size,"screen_origin":geometry.screen_origin,

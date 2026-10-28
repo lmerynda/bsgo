@@ -63,7 +63,8 @@ def fit_game_client(hwnd,client_size):
     """Resize the window so its physical client area is client_size.
 
     A window-manager resize only: no focus change, activation or game input.
-    The window keeps its position unless it would leave its monitor's work area.
+    The window moves to its monitor's top-left work corner, leaving the right
+    edge free for the Wingman panel.
     """
     from ctypes import wintypes
     from .native_capture import _get_api
@@ -100,8 +101,7 @@ def fit_game_client(hwnd,client_size):
         work=info.rcWork
         if total_w>work.right-work.left or total_h>work.bottom-work.top:
             raise ValueError("game_monitor_too_small_for_validated_size")
-        left=min(max(outer.left,work.left),work.right-total_w)
-        top=min(max(outer.top,work.top),work.bottom-total_h)
+        left,top=work.left,work.top
         # SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER
         if not user32.SetWindowPos(hwnd,None,left,top,total_w,total_h,0x0004|0x0010|0x0200):
             raise ValueError("game_window_resize_refused")
@@ -111,7 +111,8 @@ def fit_game_client(hwnd,client_size):
 
 
 def _marker_reader(sample,result):
-    from .selected_scan_vision import locate_selected_marker,classify_selected_marker
+    from .selected_scan_vision import read_selected_marker
+    from .visible_scan_probe import hud_scale
     selected=result.fields.get("asteroid_selected")
     if (not selected or not selected.valid or selected.value is not True
             or selected.observed_at != sample.acquired_at):
@@ -119,10 +120,9 @@ def _marker_reader(sample,result):
     image=sample.to_image()
     if image.size != result.frame_size:
         return "unknown","selected_marker_image_geometry_mismatch"
-    location=locate_selected_marker(image,selected_asteroid_verified=True)
-    if location.box is None:
-        return "unknown",location.reason
-    classified=classify_selected_marker(image,location.box,marker_location_verified=True)
+    box,classified,reason=read_selected_marker(image,selected_asteroid_verified=True,hud_scale=hud_scale(result))
+    if box is None:
+        return "unknown",reason
     return classified
 
 
@@ -235,7 +235,7 @@ class EasyLauncher:
             "resume_starts_routine":False,"legacy_pause_file_preserved":True}
         with self._lock:
             layout=self._game.get("startup_layout") if self._game else None
-        if layout and not layout["control_supported"]:
+        if layout and not layout["control_supported"] and not layout.get("scaled_routines"):
             state={**state,"enabled":False,"paused":True,"pause_reason":layout["control_reason"]}
         if not self.mining_enabled():
             state={**state,"enabled":False,"paused":True,"pause_reason":"mining_feature_disabled"}
@@ -281,9 +281,14 @@ class EasyLauncher:
         with self._lock:
             layout=self._game.get("startup_layout") if self._game else None
         if layout and not layout["control_supported"]:
-            state={**state,"paused":True,"pause_reason":layout["control_reason"],"assessment_context":None,
-                "routines":{name:{**item,"ready":False,"start_allowed":False,"reason":layout["control_reason"]}
+            # Only the routines that read the scaled HUD stay available here.
+            allowed=layout.get("scaled_routines") or []
+            state={**state,"assessment_context":None,
+                "routines":{name:item if name in allowed else
+                            {**item,"ready":False,"start_allowed":False,"reason":layout["control_reason"]}
                             for name,item in state.get("routines",{}).items()}}
+            if not allowed:
+                state.update(paused=True,pause_reason=layout["control_reason"])
         if not self.mining_enabled():
             state={**state,"paused":True,"pause_reason":"mining_feature_disabled",
                 "assessment_context":None,"visible_assessment_context":None,
@@ -296,7 +301,7 @@ class EasyLauncher:
             return {"accepted":False,"reason":"mining_feature_disabled","state":self.actions_snapshot()}
         with self._lock:
             layout=self._game.get("startup_layout") if self._game else None
-        if layout and not layout["control_supported"]:
+        if layout and not layout["control_supported"] and name not in (layout.get("scaled_routines") or []):
             return {"accepted":False,"reason":layout["control_reason"],"state":self.actions_snapshot()}
         controller=self._current_controller()
         if not controller:
@@ -314,7 +319,7 @@ class EasyLauncher:
             return {"accepted":False,"reason":"mining_feature_disabled","state":self.startup_snapshot()}
         with self._lock:
             layout=self._game.get("startup_layout") if self._game else None
-        if layout and not layout["control_supported"]:
+        if layout and not layout["control_supported"] and not layout.get("scaled_routines"):
             return {"accepted":False,"reason":layout["control_reason"],"state":self.startup_snapshot()}
         controller=self._current_controller()
         if not controller:
@@ -449,7 +454,7 @@ class EasyLauncher:
                     self._reason=("Manual observation connected. Enable actions explicitly when ready."
                         if layout.control_supported else
                         f"Detected {geometry.client_size[0]}x{geometry.client_size[1]} client. "
-                        + "Automatic HUD calibration; actions unavailable until this layout is validated.")
+                        + "Routines read the HUD at its measured scale; Approach needs 2560x1440.")
                     if self._closed:
                         cancel.write_text("launcher closed",encoding="utf-8")
             with self._lock:

@@ -4774,6 +4774,540 @@
     1440
    ]
   },
+  "tools/offline-bot/tests/fixtures/hud_layout/oct13-calibrated-hud.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      680,
+      0,
+      340,
+      220
+     ],
+     "box": [
+      0,
+      0,
+      340,
+      220
+     ],
+     "sheet": "sheet-02.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_layout/oct15-rescaled-hud-41.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      340,
+      220
+     ],
+     "box": [
+      0,
+      0,
+      340,
+      220
+     ],
+     "sheet": "sheet-02.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_layout/oct15-rescaled-hud-45.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      340,
+      0,
+      340,
+      220
+     ],
+     "box": [
+      0,
+      0,
+      340,
+      220
+     ],
+     "sheet": "sheet-02.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct12-native-speed-0-6-overlay.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      1865,
+      1490,
+      140,
+      70
+     ],
+     "box": [
+      1350,
+      1040,
+      1490,
+      1110
+     ],
+     "sheet": "sheet-04.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct12-native-speed-13-1.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      1725,
+      1490,
+      140,
+      70
+     ],
+     "box": [
+      1350,
+      1040,
+      1490,
+      1110
+     ],
+     "sheet": "sheet-04.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct12-native-speed-24-9.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      1585,
+      1490,
+      140,
+      70
+     ],
+     "box": [
+      1350,
+      1040,
+      1490,
+      1110
+     ],
+     "sheet": "sheet-04.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct12-native-speed-30-6.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      1445,
+      1490,
+      140,
+      70
+     ],
+     "box": [
+      1350,
+      1040,
+      1490,
+      1110
+     ],
+     "sheet": "sheet-04.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct12-native-squad.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      1770,
+      280,
+      560
+     ],
+     "box": [
+      100,
+      80,
+      380,
+      640
+     ],
+     "sheet": "sheet-04.png"
+    },
+    {
+     "at": [
+      280,
+      1770,
+      280,
+      560
+     ],
+     "box": [
+      590,
+      80,
+      870,
+      640
+     ],
+     "sheet": "sheet-04.png"
+    },
+    {
+     "at": [
+      560,
+      1770,
+      280,
+      130
+     ],
+     "box": [
+      820,
+      55,
+      1100,
+      185
+     ],
+     "sheet": "sheet-04.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct25-4k-asteroid-selected.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      1700,
+      745,
+      340,
+      200
+     ],
+     "box": [
+      140,
+      100,
+      480,
+      300
+     ],
+     "sheet": "sheet-04.png"
+    },
+    {
+     "at": [
+      0,
+      1490,
+      370,
+      170
+     ],
+     "box": [
+      1060,
+      70,
+      1430,
+      240
+     ],
+     "sheet": "sheet-04.png"
+    },
+    {
+     "at": [
+      370,
+      1490,
+      225,
+      115
+     ],
+     "box": [
+      1990,
+      1630,
+      2215,
+      1745
+     ],
+     "sheet": "sheet-04.png"
+    },
+    {
+     "at": [
+      595,
+      1490,
+      400,
+      280
+     ],
+     "box": [
+      1560,
+      980,
+      1960,
+      1260
+     ],
+     "sheet": "sheet-04.png"
+    }
+   ],
+   "size": [
+    3840,
+    2160
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct25-4k-bright-planet.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      680,
+      745,
+      340,
+      745
+     ],
+     "box": [
+      140,
+      100,
+      480,
+      845
+     ],
+     "sheet": "sheet-04.png"
+    },
+    {
+     "at": [
+      1020,
+      745,
+      340,
+      745
+     ],
+     "box": [
+      776,
+      100,
+      1116,
+      845
+     ],
+     "sheet": "sheet-04.png"
+    }
+   ],
+   "size": [
+    3840,
+    2160
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct25-4k-dark-three-buttons.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      1050,
+      0,
+      340,
+      745
+     ],
+     "box": [
+      140,
+      100,
+      480,
+      845
+     ],
+     "sheet": "sheet-04.png"
+    },
+    {
+     "at": [
+      1390,
+      0,
+      340,
+      745
+     ],
+     "box": [
+      776,
+      100,
+      1116,
+      845
+     ],
+     "sheet": "sheet-04.png"
+    }
+   ],
+   "size": [
+    3840,
+    2160
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct25-4k-no-energy.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      745,
+      340,
+      745
+     ],
+     "box": [
+      140,
+      100,
+      480,
+      845
+     ],
+     "sheet": "sheet-04.png"
+    },
+    {
+     "at": [
+      340,
+      745,
+      340,
+      745
+     ],
+     "box": [
+      776,
+      100,
+      1116,
+      845
+     ],
+     "sheet": "sheet-04.png"
+    }
+   ],
+   "size": [
+    3840,
+    2160
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct25-4k-pink-target-card.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      340,
+      745
+     ],
+     "box": [
+      140,
+      100,
+      480,
+      845
+     ],
+     "sheet": "sheet-04.png"
+    },
+    {
+     "at": [
+      340,
+      0,
+      340,
+      745
+     ],
+     "box": [
+      776,
+      100,
+      1116,
+      845
+     ],
+     "sheet": "sheet-04.png"
+    },
+    {
+     "at": [
+      680,
+      0,
+      370,
+      170
+     ],
+     "box": [
+      1060,
+      70,
+      1430,
+      240
+     ],
+     "sheet": "sheet-04.png"
+    }
+   ],
+   "size": [
+    3840,
+    2160
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct25-4k-solo.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      1360,
+      745,
+      340,
+      200
+     ],
+     "box": [
+      140,
+      100,
+      480,
+      300
+     ],
+     "sheet": "sheet-04.png"
+    }
+   ],
+   "size": [
+    3840,
+    2160
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct25-4k-speed-15-6.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      995,
+      1490,
+      225,
+      115
+     ],
+     "box": [
+      1990,
+      1630,
+      2215,
+      1745
+     ],
+     "sheet": "sheet-04.png"
+    }
+   ],
+   "size": [
+    3840,
+    2160
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct25-4k-speed-49-3.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      1220,
+      1490,
+      225,
+      115
+     ],
+     "box": [
+      1990,
+      1630,
+      2215,
+      1745
+     ],
+     "sheet": "sheet-04.png"
+    }
+   ],
+   "size": [
+    3840,
+    2160
+   ]
+  },
   "tools/offline-bot/tests/fixtures/selected-target/asteroid-4674-range-1421.png": {
    "frame": false,
    "parts": [
@@ -5204,6 +5738,123 @@
    "size": [
     56,
     44
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/squad_targets/oct12-no-squad.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      304,
+      0,
+      76,
+      560
+     ],
+     "box": [
+      296,
+      80,
+      372,
+      640
+     ],
+     "sheet": "sheet-03.png"
+    },
+    {
+     "at": [
+      380,
+      0,
+      76,
+      560
+     ],
+     "box": [
+      786,
+      80,
+      862,
+      640
+     ],
+     "sheet": "sheet-03.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/squad_targets/oct12-squad-covered-button.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      152,
+      0,
+      76,
+      560
+     ],
+     "box": [
+      296,
+      80,
+      372,
+      640
+     ],
+     "sheet": "sheet-03.png"
+    },
+    {
+     "at": [
+      228,
+      0,
+      76,
+      560
+     ],
+     "box": [
+      786,
+      80,
+      862,
+      640
+     ],
+     "sheet": "sheet-03.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/squad_targets/oct12-squad-five-buttons.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      76,
+      560
+     ],
+     "box": [
+      296,
+      80,
+      372,
+      640
+     ],
+     "sheet": "sheet-03.png"
+    },
+    {
+     "at": [
+      76,
+      0,
+      76,
+      560
+     ],
+     "box": [
+      786,
+      80,
+      862,
+      640
+     ],
+     "sheet": "sheet-03.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
    ]
   },
   "tools/offline-bot/tests/fixtures/stationary_scanner/target-hp-3180.png": {
@@ -7023,6 +7674,54 @@
       190
      ],
      "sheet": "sheet-01.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct26-windowed-npc-card.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      1010,
+      560
+     ],
+     "box": [
+      0,
+      0,
+      1010,
+      560
+     ],
+     "sheet": "sheet-05.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct26-windowed-asteroid.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      560,
+      1010,
+      560
+     ],
+     "box": [
+      0,
+      0,
+      1010,
+      560
+     ],
+     "sheet": "sheet-05.png"
     }
    ],
    "size": [

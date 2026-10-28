@@ -96,11 +96,15 @@ class PinnedRecognizer:
 class GuardedManualRoutines:
     @property
     def supports_visible_scan(self):
-        return self.frame_size == (2560, 1440)
+        # 2560 x 1440 or a larger 16:9 client (full-screen 4K), read at its HUD scale.
+        width, height = self.frame_size
+        return width >= 2560 and width * 9 == height * 16
 
     @property
     def supports_npc_fight(self):
-        return self.frame_size == (2560, 1440)
+        # Any size: Auto-fight reads the HUD at its measured factor and does
+        # nothing while the squad panel is unreadable.
+        return True
 
     def __init__(self, *, source_factory, recognizer_factory, dispatcher_factory,
                  profile, window_id, frame_size, configuration=None, scope="native",

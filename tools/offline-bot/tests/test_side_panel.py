@@ -41,12 +41,13 @@ class FakeWin32:
     def __init__(self, panel=7, game_rect=(0, 0, 2560, 1440), scale=1.5):
         self.panel, self.game_rect, self.factor = panel, game_rect, scale
         self.placed = []
+        self.panel_rect = None
 
     def find(self, title):
         return {PANEL_TITLE: self.panel, GAME_TITLE: 9 if self.game_rect else None}[title]
 
     def rect(self, hwnd):
-        return self.game_rect if hwnd == 9 else None
+        return self.game_rect if hwnd == 9 else self.panel_rect if hwnd == self.panel else None
 
     def monitors(self):
         return [LEFT, RIGHT]
@@ -56,6 +57,8 @@ class FakeWin32:
 
     def place(self, hwnd, *rect):
         self.placed.append((hwnd, rect))
+        x, y, width, height = rect
+        self.panel_rect = (x, y, x + width, y + height)
 
 
 class FollowerTests(unittest.TestCase):
@@ -66,6 +69,28 @@ class FollowerTests(unittest.TestCase):
         self.assertEqual(win32.placed, [(7, (2080, 0, 480, 1392))])
         self.assertEqual(state["mode"], "over_game")
         self.assertTrue(state["game"])
+
+    def test_follows_the_game_until_the_user_moves_the_panel(self):
+        win32 = FakeWin32(scale=1.)
+        follower = DockFollower(win32=win32, width=320)
+        follower.tick()
+        win32.game_rect = (100, 0, 2000, 1200)
+        follower.tick()
+        self.assertEqual(len(win32.placed), 1)  # same screen edge: nothing to move
+        follower.tick()
+        # Dragged onto the second monitor: left there, even when the game moves.
+        win32.panel_rect = (3000, 100, 3320, 1000)
+        self.assertEqual(follower.tick(), {"panel": True, "game": True, "mode": "undocked",
+                                           "rect": [3000, 100, 3320, 1000]})
+        win32.game_rect = (2560, 0, 5120, 1440)
+        follower.tick()
+        self.assertEqual(len(win32.placed), 1)
+        # Closing and reopening the panel docks the new window again.
+        win32.panel = None
+        follower.tick()
+        win32.panel = 8
+        self.assertEqual(follower.tick()["mode"], "over_game")
+        self.assertEqual(win32.placed[-1], (8, (4800, 0, 320, 1392)))
 
     def test_missing_panel_is_never_placed(self):
         win32 = FakeWin32(panel=None)

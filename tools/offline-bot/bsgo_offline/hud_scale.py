@@ -1,0 +1,547 @@
+"""Read the upper-left HUD when it is the native large HUD at another scale.
+
+Measured 2026-10-25 at a 3840 x 2160 client: the own-ship card, the squad panel
+and the selected-target card are the native 2560 x 1440 large HUD scaled by
+1.2975 from the client's top-left corner. Bar left edges, both squad columns,
+the row pitch and the target card all agree within a pixel, so one factor maps
+every native box. The factor depends on the in-game HUD setting as well as the
+client size, so it is measured from each image rather than assumed.
+
+Scale: the HP (red) and energy/shield (teal) bars of the HUD cards are solid
+bands whose fill always starts at their left end. Their left/top corners sit at
+fixed native points (own card, squad rows, target card). The own card, present
+whenever the ship is in space, gives a rough factor; the other corners are
+looked for where it puts them, and their left edges (within a pixel; tops move
+with the text) refine it by least squares. Solo, only the own card's edge
+120 native px from the origin is known, so the factor is good to about 0.6%;
+the target card registers on its own bar edge, and squad buttons are searched
+around their slot, so neither depends on that precision.
+
+Text: the bar, range and title font is rendered crisply at each scale, so it
+is read against rasters measured at 4K (scaled-hud-font.json), each resized to
+the glyph found. Three brightness thresholds must agree, as on the native card.
+Numbers are matched against digits only and titles against letters only, since
+O/0, S/5 and I/1 look alike. Titles are small caps: the first letter is taller.
+"""
+import json
+from pathlib import Path
+from threading import Lock
+
+import numpy as np
+from PIL import Image
+
+
+ROW_PITCH = 120.25            # native squad card pitch
+COLUMN_OFFSET = 490           # native distance between the two squad columns
+BAR_HEIGHT = 17               # native bar band height, rows
+# Native top-left corners of bar fills: (colour, x, y, name).
+ANCHORS = ([("red", 120 + COLUMN_OFFSET * c, 91 + ROW_PITCH * r, f"card{c}{r}") for c in (0, 1) for r in range(5)]
+           + [("teal", 121 + COLUMN_OFFSET * c, 111 + ROW_PITCH * r, f"card{c}{r}") for c in (0, 1) for r in range(5)]
+           + [("red", 922, 91, "target"), ("teal", 922, 111, "target")])
+TEAL_CORNERS = {(x, y) for colour, x, y, _ in ANCHORS if colour == "teal"}
+SCALES = (.6, 2.4)
+MIN_RUN = 24                  # px: shortest bar row accepted at any scale
+THRESHOLDS = (140, 160, 180)
+DIGITS = "0123456789/%"
+
+# Native target-card boxes (large-HUD profile), scaled per image.
+CARD_HP_TEXT = (919, 86, 1091, 108)
+CARD_SHIELD_TEXT = (919, 108, 1091, 130)
+CARD_DISTANCE = (828, 156, 922, 179)
+CARD_DISTANCE_CENTER = 875
+CARD_TITLE = (838, 62, 1000, 81)   # at 0.866 the first letter starts on 842
+CARD_BAR = (922, 93, 1086, 106)   # red HP bar fill rows, full width
+BAR_AGREEMENT = .08               # |bar fill - text ratio| accepted
+
+
+def colour_masks(rgb):
+    """Bar fills. Red is loose so the bar's highlight row and the pinkish edges of
+    its white text stay inside the band; geometry rejects other red."""
+    r, g, b = (rgb[..., channel].astype(np.int16) for channel in range(3))
+    return {"red": (r >= 90) & (r >= g + 40) & (r >= b + 30),
+            "teal": (b >= r + 50) & (g >= r + 40) & (g >= 80)}
+
+
+def find_bars(rgb):
+    """Solid horizontal bands per colour: (colour, left, top, bottom).
+
+    The bar's white value text counts as bar, so it cannot split the band; a
+    run must still start with three bar-coloured pixels.
+    """
+    found = []
+    text = (rgb.min(2) >= 140) & (rgb.max(2).astype(np.int16) - rgb.min(2) < 65)
+    for colour, mask in colour_masks(rgb).items():
+        joined = mask | text
+        width = joined.shape[1] - MIN_RUN + 1
+        if width <= 0:
+            continue
+        # Run starts: bar colour begins here (a bright translucent card over a
+        # bright background can look like text), the first three pixels are
+        # bar-coloured and the next MIN_RUN are bar or text.
+        sums = np.pad(np.cumsum(joined, axis=1, dtype=np.int32), ((0, 0), (1, 0)))
+        full = sums[:, MIN_RUN:MIN_RUN + width] - sums[:, :width] == MIN_RUN
+        coloured = mask[:, :width] & mask[:, 1:width + 1] & mask[:, 2:width + 2]
+        begins = ~np.pad(mask, ((0, 0), (1, 0)))[:, :width]
+        ys, xs = np.nonzero(full & coloured & begins)
+        # Group starts into bands: the left edge may wander a few pixels and a
+        # few rows may drop out where the text or a glow touches the edge.
+        bands, row = [], None
+        for y, left in zip(ys.tolist(), xs.tolist()):
+            if y != row:
+                for band in [band for band in bands if band[2] < y - 4]:
+                    bands.remove(band)
+                    found.append((colour, band))
+                row = y
+            band = next((band for band in bands if abs(band[0] - left) <= 3 and band[2] < y), None)
+            if band is None:
+                bands.append([left, y, y, [left]])
+            else:
+                band[2] = y
+                band[3].append(left)
+        found.extend((colour, band) for band in bands)
+    return [(colour, int(np.median(lefts)), top, bottom) for colour, (_, top, bottom, lefts) in found
+            if bottom - top >= 5 and len(lefts) >= .6 * (bottom - top + 1)]
+
+
+def fits(bar, anchor, scale, slack):
+    """Does a found bar have the anchor's colour, corner and band height at `scale`?"""
+    colour, left, top, bottom = bar
+    return (colour == anchor[0] and abs(left - anchor[1] * scale) <= slack
+            and abs(top - anchor[2] * scale) <= slack
+            and abs((bottom - top + 1) / scale - BAR_HEIGHT) <= 4)
+
+
+def detect_scale(image):
+    """The HUD factor relative to the native large HUD, with its evidence, or a reason.
+
+    A rough factor comes from the own card's bars, searched in the corner; each
+    other anchor is then looked for in a small window around where that factor
+    puts it, and all corners found refine the factor.
+    """
+    rgb = np.asarray(image.convert("RGB"))
+    corner = rgb[:round(150 * SCALES[1]), :round(320 * SCALES[1])]
+    own = find_bars(corner)
+    guesses = []
+    for bar in own:
+        for anchor in (a for a in ANCHORS if a[3] == "card00"):
+            sx, sy = bar[1] / anchor[1], bar[2] / anchor[2]
+            if (bar[0] == anchor[0] and SCALES[0] <= sx <= SCALES[1] and abs(sx - sy) <= .03 * sx
+                    and fits(bar, anchor, (sx + sy) / 2, 3)):
+                guesses.append((sx + sy) / 2)
+    if not guesses:
+        return None, {"reason": "own_ship_card_not_found", "bars": len(own)}
+    best = None
+    for guess in sorted(set(round(g, 3) for g in guesses)):
+        matched = []
+        for anchor in ANCHORS:
+            slack = 3 + .012 * max(anchor[1], anchor[2]) * guess
+            x, y = anchor[1] * guess, anchor[2] * guess
+            box = (max(0, round(x - slack - 2)), max(0, round(y - slack - 2)),
+                   round(x + slack + MIN_RUN + 4), round(y + slack + (BAR_HEIGHT + 6) * guess))
+            window = rgb[box[1]:box[3], box[0]:box[2]]
+            found = [(c, left + box[0], top + box[1], bottom + box[1])
+                     for c, left, top, bottom in find_bars(window) if left > 0]
+            found = [bar for bar in found if fits(bar, anchor, guess, slack)]
+            if found:
+                bar = min(found, key=lambda b: abs(b[1] - x) + abs(b[2] - y))
+                matched.append((bar[1], bar[2], anchor[1], anchor[2], anchor[3]))
+        if best is None or len(matched) > len(best[1]):
+            best = (guess, matched)
+    guess, matched = best
+    # Two bars must agree (solo, the own card's red and teal ones).
+    if not any(name == "card00" for *_, name in matched) or len(matched) < 2:
+        return None, {"reason": "own_ship_card_not_found", "bars": len(own), "matched": len(matched)}
+    # Teal edges are crisp on any background; the loose red picks up a pink
+    # backdrop, so a card's red bar is fitted only while its teal bar is empty.
+    teal = {name for x, y, ax, ay, name in matched if (ax, ay) in TEAL_CORNERS}
+    matched = [m for m in matched if (m[2], m[3]) in TEAL_CORNERS or m[4] not in teal]
+    while True:
+        if not any(name == "card00" for *_, name in matched):
+            return None, {"reason": "own_ship_card_not_found", "bars": len(own), "matched": len(matched)}
+        # Least squares through the origin over the left edges, which sit within
+        # a pixel; band tops move a few rows with the text and fill, so they only
+        # have to agree loosely.
+        scale = sum(ax * x for x, _, ax, _, _ in matched) / sum(ax * ax for _, _, ax, _, _ in matched)
+        errors = [max(abs(x - ax * scale) - 1.5 - .002 * ax * scale, abs(y - ay * scale) - 4.5 - .004 * ay * scale)
+                  for x, y, ax, ay, _ in matched]
+        worst = max(range(len(matched)), key=errors.__getitem__)
+        if errors[worst] <= 0:
+            break
+        if len(matched) <= 3:
+            return None, {"reason": "hud_bars_inconsistent", "excess": round(errors[worst], 2)}
+        del matched[worst]   # one stray corner (scenery, a glow) does not veto the rest
+    # Reach: the farthest native x fitted; the factor's error shrinks with it.
+    return round(scale, 4), {"reason": None, "anchors": sorted({name for *_, name in matched}),
+                             "corners": len(matched), "reach": max(ax for _, _, ax, _, _ in matched)}
+
+
+def scaled(box, scale):
+    return tuple(round(value * scale) for value in box)
+
+
+def white(image, box, threshold):
+    rgb = np.asarray(image.crop(box).convert("RGB"))
+    return (rgb.min(2) >= threshold) & (rgb.max(2).astype(np.int16) - rgb.min(2) < 65)
+
+
+def despeckle(mask, limit):
+    """`mask` without 8-connected blobs of `limit` pixels or fewer (stars)."""
+    mask = mask.copy()
+    seen = np.zeros_like(mask)
+    height, width = mask.shape
+    for y0, x0 in zip(*np.nonzero(mask)):
+        if seen[y0, x0]:
+            continue
+        stack, blob = [(y0, x0)], []
+        seen[y0, x0] = True
+        while stack:
+            y, x = stack.pop()
+            blob.append((y, x))
+            for v in range(max(0, y - 1), min(height, y + 2)):
+                for u in range(max(0, x - 1), min(width, x + 2)):
+                    if mask[v, u] and not seen[v, u]:
+                        seen[v, u] = True
+                        stack.append((v, u))
+        if len(blob) <= limit:
+            for y, x in blob:
+                mask[y, x] = False
+    return mask
+
+
+def glyph_pieces(image, box, threshold, scale):
+    """Column-separated glyphs [(left, raster)] inside `box`, or None if text touches its edge.
+
+    Stars are removed first: blobs of up to 5 native pixels (8 at 4K); the thin
+    slash can break into pieces of about a dozen.
+    """
+    mask = despeckle(white(image, box, threshold), round(5 * scale * scale))
+    if mask[:1].any() or mask[-1:].any() or mask[:, :1].any() or mask[:, -1:].any():
+        return None
+    edges = np.flatnonzero(np.diff(np.r_[False, mask.any(0), False]))
+    found = []
+    for left, right in zip(edges[::2], edges[1::2]):
+        # A star above or below a letter is a separate block of rows: keep the tallest.
+        rows = np.flatnonzero(mask[:, left:right].any(1))
+        blocks = np.split(rows, np.flatnonzero(np.diff(rows) > 1) + 1)
+        block = max(blocks, key=len)
+        glyph = mask[block[0]:block[-1] + 1, left:right]
+        # Stars beside the text are specks, far shorter than any glyph (9 native rows).
+        if glyph.sum() > 3 * scale * scale and glyph.shape[0] >= 5 * scale:
+            found.append((int(left), glyph))
+    return found
+
+
+class ScaledFont:
+    def __init__(self, path=None):
+        path = Path(path) if path else Path(__file__).with_name("scaled-hud-font.json")
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.name, self.scale = data["name"], data["scale"]
+        # Each raster keeps the scale it was measured at: rasters of a small HUD
+        # (the windowed set) are not 4K rasters shrunk, whose strokes land a row off.
+        self.glyphs = [(char, np.array([[c == "1" for c in row] for row in rows], dtype=bool), measured)
+                       for measured, glyphs in [(data["scale"], data["glyphs"])]
+                           + [(extra["scale"], extra["glyphs"]) for extra in data.get("sets", ())]
+                       for char, variants in glyphs.items() for rows in variants]
+        self._resized = {}
+
+    def resized(self, index, shape):
+        key = index, shape
+        if key not in self._resized:
+            raster = self.glyphs[index][1]
+            self._resized[key] = raster if raster.shape == shape else np.asarray(
+                Image.fromarray(raster.astype(np.uint8) * 255).resize(shape[::-1], Image.NEAREST)) > 0
+        return self._resized[key]
+
+    def classify(self, glyph, scale, alphabet=DIGITS):
+        """The glyph's character from `alphabet`, or None when it is not clearly one."""
+        scores = {}
+        for index, (char, raster, measured) in enumerate(self.glyphs):
+            if char not in alphabet or abs(glyph.shape[0] - raster.shape[0] * scale / measured) > 1.5:
+                continue
+            # Compare at the glyph's own size; widths must agree in proportion.
+            width = raster.shape[1] * glyph.shape[0] / raster.shape[0]
+            if abs(glyph.shape[1] - width) > 1.5 + .12 * width:
+                continue
+            error = float(np.mean(self.resized(index, glyph.shape) != glyph))
+            scores[char] = min(error, scores.get(char, 1.))
+        ranked = sorted((error, char) for char, error in scores.items())
+        if not ranked or ranked[0][0] > .12 or len(ranked) > 1 and ranked[1][0] - ranked[0][0] < .05:
+            return None
+        return ranked[0][1]
+
+    def text(self, image, box, scale, alphabet=DIGITS):
+        """Text in `box` read the same at two or more brightness thresholds, or None."""
+        readings = []
+        for threshold in THRESHOLDS:
+            found = glyph_pieces(image, box, threshold, scale)
+            if not found:
+                continue
+            chars = [self.classify(glyph, scale, alphabet) for _, glyph in found]
+            if None not in chars:
+                readings.append("".join(chars))
+        for reading in readings:
+            if readings.count(reading) >= 2:
+                return reading
+        return None
+
+
+def number(text):
+    return int(text) if text and text.isdigit() and (len(text) == 1 or text[0] != "0") and len(text) <= 6 else None
+
+
+def ratio(text):
+    """'current/max' or 'NN%' as (current, maximum, unit), or None."""
+    if not text:
+        return None
+    if text.endswith("%") and text.count("%") == 1:
+        value = number(text[:-1])
+        return (value, 100, "percent") if value is not None and value <= 100 else None
+    parts = text.split("/")
+    if len(parts) != 2:
+        return None
+    current, maximum = number(parts[0]), number(parts[1])
+    if current is None or maximum is None or not 0 < maximum or current > maximum:
+        return None
+    return current, maximum, "points"
+
+
+def bar_fill(image, box):
+    """Filled fraction of a red bar: the rightmost column bright red in a quarter of its rows."""
+    rgb = np.asarray(image.crop(box).convert("RGB"))
+    r, g, b = (rgb[..., channel].astype(np.int16) for channel in range(3))
+    filled = ((r >= 130) & (r >= 2 * g + 20) & (r >= 2 * b + 10)).mean(0) >= .25
+    if not filled[:3].any():
+        return 0. if not filled.any() else None
+    columns = np.flatnonzero(filled)
+    return round(float(columns[-1] + 1) / filled.size, 3)
+
+
+def shifted(box, scale, dx):
+    left, top, right, bottom = scaled(box, scale)
+    return (left + dx, top, right + dx, bottom)
+
+
+class ScaledCardReader:
+    """The selected-target card at a measured HUD scale."""
+    def __init__(self, font=None):
+        self.font = font or ScaledFont()
+
+    @staticmethod
+    def offset(image, scale):
+        """Horizontal correction from the card's own bar edge (teal, else red), or 0.
+
+        The card sits 922 native px from the origin, where a solo factor can be
+        several pixels off; its bars' left edges are exact.
+        """
+        rgb = np.asarray(image.convert("RGB"))
+        for anchor in (a for a in reversed(ANCHORS) if a[3] == "target"):
+            slack = 3 + .012 * anchor[1] * scale
+            x, y = anchor[1] * scale, anchor[2] * scale
+            box = (max(0, round(x - slack - 2)), max(0, round(y - 6)),
+                   round(x + slack + MIN_RUN + 4), round(y + 6 + (BAR_HEIGHT + 6) * scale))
+            found = [(c, left + box[0], top + box[1], bottom + box[1])
+                     for c, left, top, bottom in find_bars(rgb[box[1]:box[3], box[0]:box[2]]) if left > 0]
+            found = [bar for bar in found if fits(bar, anchor, scale, slack)]
+            if found:
+                return round(min(found, key=lambda b: abs(b[1] - x))[1] - x)
+        return 0
+
+    def asteroid_title(self, image, scale, dx=0):
+        """The card title is ASTEROID: eight letters, at least seven read in place, at
+        two or more brightness thresholds. One letter may be spoiled by a touching
+        star; another name does not put seven of these letters in their places."""
+        agree = 0
+        for threshold in THRESHOLDS:
+            found = glyph_pieces(image, shifted(CARD_TITLE, scale, dx), threshold, scale)
+            if found and len(found) == 8:
+                chars = [self.font.classify(glyph, scale, "ASTEROID") for _, glyph in found]
+                agree += sum(char == want for char, want in zip(chars, "ASTEROID")) >= 7
+        return agree >= 2
+
+    def read(self, image, scale):
+        result = dict(present=None, kind=None, current_hp=None, max_hp=None, shield_current=None,
+                      shield_max=None, distance=None, hp_unit=None, hp_fill=None,
+                      reason="selected_target_card_unverified", display_only=True,
+                      profile="scaled-target-card", hud_scale=scale)
+        dx = self.offset(image, scale)
+        hp = ratio(self.font.text(image, shifted(CARD_HP_TEXT, scale, dx), scale))
+        shield = ratio(self.font.text(image, shifted(CARD_SHIELD_TEXT, scale, dx), scale))
+        fill = bar_fill(image, shifted(CARD_BAR, scale, dx))
+        if hp and fill is not None and abs(fill - hp[0] / hp[1]) > BAR_AGREEMENT:
+            hp = None   # the text and the bar disagree: a misread or a stale overlay
+        box = shifted(CARD_DISTANCE, scale, dx)
+        text = self.font.text(image, box, scale)
+        distance = number(text)
+        if distance is not None:
+            found = glyph_pieces(image, box, 160, scale) or []
+            if found:
+                center = box[0] + (found[0][0] + found[-1][0] + found[-1][1].shape[1]) / 2
+                if abs(center - CARD_DISTANCE_CENTER * scale - dx) > 3 * scale:
+                    distance = None
+        if hp is None and distance is None:
+            return {**result, "hp_fill": fill}
+        return {**result, "present": True, "kind": "asteroid" if self.asteroid_title(image, scale, dx) else None,
+                "current_hp": hp[0] if hp else None, "max_hp": hp[1] if hp else None,
+                "hp_unit": hp[2] if hp else None, "hp_fill": fill,
+                "shield_current": shield[0] if shield else None, "shield_max": shield[1] if shield else None,
+                "distance": distance, "card_offset": dx, "reason": None}
+
+
+class HudScaleTracker:
+    """The HUD factor for one capture context, confirmed across frames.
+
+    Confirmed after REQUIRED detections within CHANGE of each other. The
+    published factor is the median of the recent detections that reached
+    farthest from the origin (a squad's right column or the target card pin it
+    to about 0.1%; the own card alone to about 0.6%). A detection more than
+    CHANGE away means the HUD setting changed and starts over; frames without a
+    HUD (loading, docked) change nothing.
+
+    One tracker is the startup calibration of a game window: recognizers built
+    later for routines share it (thread-safe) and start calibrated, as long as
+    they pass the same window `context`.
+    """
+    REQUIRED, KEEP, CHANGE = 3, 15, .02
+
+    def __init__(self):
+        self._lock = Lock()
+        self.reset()
+
+    def reset(self):
+        with self._lock:
+            self._context, self._history = None, []
+
+    def update(self, image, *, context):
+        scale, evidence = detect_scale(image)
+        with self._lock:
+            return self._record(scale, evidence, context)
+
+    def _record(self, scale, evidence, context):
+        if context != self._context:
+            self._context, self._history = context, []
+        if scale is not None:
+            if self._history and abs(scale - float(np.median([s for s, _ in self._history]))) > self.CHANGE:
+                self._history = []
+            self._history = (self._history + [(scale, evidence["reach"])])[-self.KEEP:]
+        confirmed = len(self._history) >= self.REQUIRED
+        reach = max((r for _, r in self._history), default=None)
+        best = [s for s, r in self._history if r == reach]
+        return {"scale": round(float(np.median(best)), 4) if confirmed else None,
+                "status": "confirmed" if confirmed else "confirming" if self._history else "unverified",
+                "reason": None if confirmed else evidence.get("reason") or "hud_scale_confirming",
+                "frame_scale": scale, "detections": len(self._history), "reach": reach,
+                "required": self.REQUIRED, "anchors": evidence.get("anchors")}
+
+
+# The speed readout is centred at the bottom of the client and scales from there.
+SPEED_BOX = (1370, 1058, 1467, 1095)      # native, generous around speed_box
+SPEED_DIGIT = (21, 13)                     # native digit cell, rows x columns
+SEGMENTS = {  # lit segments (a top, b upper right, c lower right, d bottom, e lower left, f upper left, g middle)
+    "abcdef": "0", "bc": "1", "abdeg": "2", "abcdg": "3", "bcfg": "4", "acdfg": "5", "acdefg": "6",
+    "cdefg": "6", "abc": "7", "abcf": "7", "abcdefg": "8", "abcdfg": "9", "abcfg": "9"}
+
+
+def bottom_centre(box, scale, size):
+    """A native box anchored at the client's bottom centre, in image pixels."""
+    width, height = size
+    return (round(width / 2 + (box[0] - 1280) * scale), round(height - (1440 - box[1]) * scale),
+            round(width / 2 + (box[2] - 1280) * scale), round(height - (1440 - box[3]) * scale))
+
+
+def seven_segment(cell):
+    """The digit a seven-segment cell shows, or None.
+
+    Every segment must be clearly on or clearly off; a segment half covered by
+    other text or scenery makes the digit unknown rather than another digit.
+    """
+    h, w = cell.shape
+    regions = {"a": ((0, .12), (.3, .7)), "b": ((.18, .4), (.78, 1)), "c": ((.6, .82), (.78, 1)),
+               "d": ((.88, 1), (.3, .7)), "e": ((.6, .82), (0, .22)), "f": ((.18, .4), (0, .22)),
+               "g": ((.44, .56), (.3, .7))}
+    lit = ""
+    for name, (rows, cols) in regions.items():
+        ink = cell[int(rows[0] * h):max(int(rows[0] * h) + 1, int(rows[1] * h)),
+                   int(cols[0] * w):max(int(cols[0] * w) + 1, int(cols[1] * w))].mean()
+        if .15 < ink < .6:
+            return None
+        lit += name if ink >= .6 else ""
+    return SEGMENTS.get(lit)
+
+
+def read_speed_mask(mask, scale):
+    """'DD.D' from a white mask of the readout, or None."""
+    if mask[:1].any() or mask[-1:].any() or mask[:, :1].any() or mask[:, -1:].any():
+        return None
+    height, width = SPEED_DIGIT[0] * scale, SPEED_DIGIT[1] * scale
+    edges = np.flatnonzero(np.diff(np.r_[False, mask.any(0), False]))
+    pieces = [(int(left), int(right)) for left, right in zip(edges[::2], edges[1::2])]
+    rows = np.flatnonzero(mask.any(1))
+    if not pieces or not len(rows):
+        return None
+    top, bottom = int(rows[0]), int(rows[-1]) + 1
+    if abs((bottom - top) - height) > 1.5 + .05 * height:
+        return None
+    text = ""
+    for left, right in pieces:
+        ys = np.flatnonzero(mask[:, left:right].any(1))
+        if right - left <= .4 * width and ys[0] - top >= .6 * height:
+            text += "."          # the decimal dot sits on the baseline
+            continue
+        if right - left > width + 2:
+            return None          # touching digits or scenery
+        cell = mask[top:bottom, max(0, right - round(width)):right]   # a narrow 1 is right-aligned
+        digit = seven_segment(cell)
+        if digit is None:
+            return None
+        text += digit
+    whole, dot, tenth = text.partition(".")
+    if not dot or len(tenth) != 1 or not whole or len(whole) > 3 or len(whole) > 1 and whole[0] == "0":
+        return None
+    return float(text)
+
+
+def read_speed(image, scale):
+    """Speed from the bottom-centre readout, agreed at two or more thresholds, or None."""
+    box = bottom_centre(SPEED_BOX, scale, image.size)
+    readings = [read_speed_mask(white(image, box, threshold), scale) for threshold in THRESHOLDS]
+    readings = [value for value in readings if value is not None]
+    return next((value for value in readings if readings.count(value) >= 2), None)
+
+
+OWN_HULL_TEXT = (118, 86, 290, 108)         # native own-card HP bar text
+OWN_ENERGY_TEXT = (118, 108, 290, 130)
+CARD_PORTRAIT = (840, 84, 912, 158)
+
+
+class ScaledHudReader:
+    """The fields the native large-HUD reader gives the mining routines, at a measured scale.
+
+    Same names and meanings: `asteroid_selected` is a classification (False
+    with no card or another card); target HP, identity and portrait exist only
+    for an asteroid; numbers are None when unreadable.
+    """
+    def __init__(self, font=None):
+        self.font = font or ScaledFont()
+        self.card = ScaledCardReader(self.font)
+
+    def read(self, image, scale):
+        card = self.card.read(image, scale)
+        asteroid = card["present"] is True and card["kind"] == "asteroid"
+        hull = ratio(self.font.text(image, scaled(OWN_HULL_TEXT, scale), scale))
+        energy = ratio(self.font.text(image, scaled(OWN_ENERGY_TEXT, scale), scale))
+        points = asteroid and card["hp_unit"] == "points"
+        portrait = None
+        if asteroid:
+            box = shifted(CARD_PORTRAIT, scale, card["card_offset"])
+            portrait = (np.asarray(image.crop(box).convert("L").resize((12, 12))) // 32).flatten().tolist()
+        maximum = card["max_hp"] if points else None
+        return {"distance": card["distance"], "speed": read_speed(image, scale),
+                "asteroid_selected": asteroid,
+                "target_max_hp": maximum, "target_current_hp": card["current_hp"] if points else None,
+                "target_identity": f"asteroid:hp:{maximum}" if maximum is not None else None,
+                "target_portrait": portrait,
+                "hull_current": hull[0] if hull and hull[2] == "points" else None,
+                "hull_max": hull[1] if hull and hull[2] == "points" else None,
+                "energy_current": energy[0] if energy and energy[2] == "points" else None,
+                "energy_max": energy[1] if energy and energy[2] == "points" else None,
+                "card": card, "hud_scale": scale}

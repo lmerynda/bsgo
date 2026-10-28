@@ -515,6 +515,8 @@ Edge/Chrome app window (`/dock`, own profile under `logs/mining/dashboard-launch
 kept always-on-top beside the game. With two monitors it sits on the monitor that
 touches the game's edge; on one monitor it overlays the game's right edge. It is
 marked non-activating, so clicking it does not take keyboard focus from the game.
+Drag it anywhere, such as onto a second monitor, and it stays there (the panel's
+footer says **moved by you**); close and reopen it to dock it beside the game again.
 Pass `--dashboard` to also open the full dashboard; the panel's **Full dashboard ›**
 link opens it too. Running the launcher again reopens a closed panel.
 
@@ -543,20 +545,39 @@ started.
 An **Asteroids | NPC farm** switch at the top of the panel picks the activity,
 remembered per panel. NPC farm hides the mining keys, checks and scan list,
 shows the Auto-fight loop diagram and keeps F8 and ship readings.
-In that mode F9 toggles **Auto-fight** (`npc_fight`), an experimental live loop:
-X (select next enemy), G (guns on), a random 100–300 ms hold, G (guns off), then
-a random 1–2 s pause before the next X, so the guns start fresh on each target.
-A stop or pause during the hold still sends the off G. G is sent only when the first
-healthy image captured after X shows a readable target distance within 2,500 m
-and no asteroid title; otherwise that X is skipped and counted (no target, out
-of range, asteroid, no fresh image). NPCs and players are not distinguished. It needs actions enabled but no scene ticks, because nothing in it reads
-the image: the game decides what X selects and what G fires at, so use it only
-in a safe spot. Every key goes through the guarded native dispatcher; the game
+In that mode F9 toggles **Auto-fight** (`npc_fight`), an experimental live loop.
+The game no longer selects the next enemy on X, so targets come from the squad:
+a squadmate with a target shows a red crosshair button right of their squad card,
+and clicking it selects that same target. Each frame's `squad_targets` field
+(`bsgo_offline/squad_targets.py`) lists those buttons for the large HUD: two
+columns of five card rows, own ship first, so up to nine squadmates, matched
+against the measured button shape (real buttons score 0.8 or more, empty slots
+0.3 or less on 90 native frames from 2026-10-12). The right column's first
+button sits half under the target card and is clicked on its visible part.
+Auto-fight runs full screen at 3840 × 2160 or in the fitted 2560 × 1440 window,
+whatever the in-game HUD setting: see "Other window sizes" below.
+Auto-fight clicks the buttons in squad order and reads the target card from the
+first healthy image captured after each click; the first target with a readable
+distance within 2,500 m and no asteroid title wins and the remaining squadmates
+are not tried. Each next button is clicked only if the image judged after the
+previous click still shows it, because a click on empty space steers the ship.
+With no squad target in range (or no buttons) the pass is skipped and counted,
+then it starts over after a random 1–2 s pause. A target given up without dying
+(no damage, unreadable HP, left range) makes the next pass start at the
+squadmate after it. On the chosen target it toggles the guns (G) and rockets
+(F) on, then G and F off again, so both start fresh on each target. Every key
+and click waits a random 100–500 ms after the previous input. A stop or pause
+once the guns are on skips any further on press but still turns off each
+weapon that went on. NPCs and players are not
+distinguished, and a squadmate targeting a friendly is only left once it takes
+no damage, so use it only in a safe spot. `run_npc_fight(selector="x")` keeps
+the older loop that presses X instead. Every key and click goes through the
+guarded native dispatcher; the game
 losing focus, a refused key, F8 or a second F9 ends it. F10/F11 do nothing in
 NPC mode, and switching activity is refused while either side's action runs. With the native
 target-card reader (HP and shield ratios on any bar fill, range, asteroid
 title), Auto-fight then stays on that target: every 1–2 s it reads the HP from a
-fresh image and bursts again while the HP keeps dropping. It presses X once the
+fresh image and bursts again while the HP keeps dropping. It picks again once the
 target dies (HP 0, or the card vanishes after damage), switches, leaves range,
 takes no damage for 8 s, or its HP stays unreadable; hidden HP (`-- / --`) is
 unknown, never a number. The panel's loop shows the live HP and kill count. Under it, **This run** shows kills,
@@ -619,6 +640,14 @@ rejection reasons. `ship` contains currently usable speed, hull, and energy.
 recognition supplies its kind; other names remain unknown while readable numbers
 remain available. Missing or unreadable cards report unknown, never a fabricated
 no-selection state. Readings expire with their source image and grant no input.
+`hud_layout` says whether the in-game HUD still sits where the native 2560 × 1440
+profile reads it (`bsgo_offline/hud_layout.py`). A frame matches when the own-ship
+hull or energy ratio reads, or when the red hull bar's top edge is within 5 rows
+of `hull_box` top + 6. Three consecutive fresh frames with that bar elsewhere and
+no readable ratio report `status: "mismatch"`, `reason: "hud_layout_mismatch"`.
+The first matching frame clears it. Frames without the panel (docked, menus) stay
+`unverified`. The side panel then asks the player to restore the in-game HUD
+scale, and Auto-fight logs its skips as `hud_layout_mismatch` instead of `no_target`.
 Freshness and input authorization are separate: legacy `display_only` remains a
 compatibility flag, and these observations grant no input authority. No autonomous
 planner is attached to the current live session.
@@ -751,9 +780,11 @@ that every HUD scale is supported. Only small numeric crops are retained as
 regression fixtures; no game chat or full frame is included.
 The flight point is derived from that size rather than a fixed screen location.
 
-Other dimensions currently provide **observation only**: Enable, routine Start,
-focus handover and native input creation are blocked until their HUD accuracy is
-validated. Registration is experimental and uses the existing enlarged-HUD fonts;
+At other dimensions the startup HUD calibration (below) decides: routines with
+scaled readers (Auto-fight, the selected-asteroid scans) can be enabled and
+started once it is confirmed; the others' Start, and focus handover for all, stay
+blocked until their HUD accuracy is validated. Until the calibration confirms,
+the older region registration runs; it is experimental and uses the existing enlarged-HUD fonts;
 it does not learn new numeric glyphs. Missing, duplicate, corrupted or unsupported
 anchors keep the affected readings unknown. Moved regions, a capture gap over two seconds,
 repeated/out-of-order captures or a changed session require new agreement.
@@ -762,6 +793,98 @@ The cockpit shows dimensions and calibration status; `/api/startup` and
 region boxes and validation limits. A runtime move or resize
 still invalidates the pinned session. Retry creates a fresh session and re-reads
 the current size; it does not reuse old scene assessments or enable actions.
+
+### Other window sizes: startup HUD calibration
+
+Two setups are supported: the game **full screen at 3840 × 2160** (the most
+detail, with the panel on another monitor), and a **window fitted to
+2560 × 1440** by the panel. The game's HUD scales with the window height (on
+2026-10-26 a factor of about height / 1665), so both are read at a measured HUD
+factor: 1.2975 full screen and 0.866 windowed. At 2560 × 1440 the old native
+profile's fixed boxes still serve when the in-game HUD setting matches the one
+of 2026-10-12. Otherwise the startup calibration confirms a factor more than 2%
+from 1 and the scaled readers take over there as well, and the fixed-box
+`hud_layout` check stands down (`reason: "measured_hud_scale"`). Approach is
+refused (`approach_requires_native_hud_scale`) while the HUD is read scaled.
+A window dragged to any
+other size cannot be reproduced exactly, so the panel keeps offering **Fit game
+to 2560 × 1440** there, even once calibrated. Fitting resizes the game's client
+area exactly and moves the window to its monitor's top-left corner, leaving the
+right edge for the panel; it sends no focus change or game input. At 3229 × 1828
+(factor 1.108) the 4K font rejected some glyphs (5, 1, S, R), so own hull and the
+asteroid title went unread there.
+
+At other client sizes or HUD settings the HUD is the native large HUD scaled:
+the own ship card, squad panel and target card from the client's top-left
+corner, the speed readout from its bottom centre; at 3840 × 2160 on 2026-10-25
+by 1.2975. When the dashboard connects, the startup calibration
+(`bsgo_offline/hud_scale.py`) measures that factor: the HP (red) and energy
+(teal) bars start at fixed native points, the own card's bars give a rough
+factor and every other card's bar edges refine it (solo about 0.6%, with
+squadmates or a target about 0.1%). It is confirmed once three detections agree,
+preferring those anchored farthest from the origin, and a factor 2% away (the
+HUD setting changed) is confirmed afresh. One calibration serves the whole game
+window: the recognizers built for each routine share it and start calibrated.
+The `hud_scale` field and `game.startup_layout.calibration` (`method:
+measured_hud_scale`) report it; the side panel says **Calibrating HUD** until then.
+
+With the factor confirmed, the scaled readers publish the same routine fields as
+the native reader (`distance`, `speed`, `asteroid_selected`, `target_identity`,
+`target_portrait`, `target_max_hp`, `target_current_hp`, `hull_current`,
+`hull_max`) plus display-only ship instruments:
+
+- Text (bar ratios as `current/max` or `NN%`, range, card title) is read with a
+  font measured at 4K (`scaled-hud-font.json`, five hand-read frames), each glyph
+  resized to the one found; numbers match digits only and titles letters only
+  (O/0, S/5, I/1). The 4K rasters shrunk to the 10-row windowed glyphs put
+  strokes a row off (a 4 scored 0.2), so the font also keeps a set measured at
+  0.866 (`sets`): digits from the max half of squad ratios in 15 frames of
+  2026-10-26, labelled from the squad's known maxima, and ASTEROID from one
+  frame. On the next 15 frames 240 of 240 squad ratios read and matched their
+  bars (139 with the 4K set alone), and the target card's HP read on 27 of 30. Star specks are removed first. Three brightness thresholds
+  must agree. On 400 frames at 4K, 2,833 squad HP ratios read this way all
+  matched their bars' fill.
+- The target card registers on its own bar edge, so the solo factor's error
+  cannot shift its text; HP must agree with the bar's fill within 8%. Its title
+  is ASTEROID when eight letters are found and at least seven read in place (a
+  star may spoil one): 185 of 186 frames with a selected asteroid, 22 of 22
+  asteroids selected during a fight, no NPC card.
+- Speed is decoded segment by segment from the seven-segment readout, so every
+  digit reads without samples; each segment must be clearly on or off, so a
+  half-covered digit is unknown rather than another digit. Checked against the
+  visible values on native flight frames (0.0–33.0) and 4K flights (up to 53.6).
+- `squad_targets` resamples each slot to native size and matches the same button
+  shape, searched 6 native px around the slot. On 400 frames at 4K, buttons scored
+  0.65–0.9 (the pale ones over a pink nebula lowest) and empty slots 0.25 or less;
+  the threshold is 0.5. Click points are in client pixels.
+- The older ship-instrument and asteroid-panel searches use the detected factor
+  instead of guessing scales. At 4K a frame takes about 0.3 s while calibrating
+  and 0.17 s after.
+
+Replaying the 703 frames saved while mining at 4K through the recognizer, 695
+passed the scan routines' target check (the rest lacked one reading for a frame).
+`startup_layout.SCALED_ROUTINES` lists the routines allowed at other sizes once
+calibrated: `npc_fight`, `scan_selected`, `auto_scan_selected` (Auto-scan
+selections, F11) and `scan_nearby_unscanned` (Scan this view, F9; 16:9 clients
+of 2560 px or wider). For Scan this view:
+
+- The rock finder resamples the frame to 2560 × 1440: the 3D view scales with
+  the resolution, so rocks keep their native sizes, while the 4K HUD is drawn
+  smaller than native there and stays inside the native exclusions. Points are
+  mapped back to client pixels; nearness limits are native px times width / 2560.
+- The selected asteroid's world label (ASTEROID above its icon) and the icon's
+  scan colours are read on the frame resampled by 1 / HUD scale, so they are
+  native size for the reviewed template and colour counts
+  (`selected_scan_vision.read_selected_marker`). The translucent label is
+  sensitive to the resampling phase, so bilinear is used and 0.3% either side
+  is tried: the label was found in 697 of 699 saved 4K frames with a selected
+  asteroid, about 0.16 s each. The same reading gives Auto-scan the marker's
+  scanned state at 4K. Coloured (scanned) icons were checked only as native
+  crops redrawn at the 4K scale; live 4K scanned icons are not yet sampled.
+
+Approach (F10) still needs 2560 × 1440: its flight checks have no scaled readers
+yet. Without a confirmed factor the older region registration supplies
+experimental observation only.
 
 The desktop shortcut **BSGO Mining Control** opens the same launcher with a
 hidden shell and automatically finds or reuses this workspace's dashboard URL.

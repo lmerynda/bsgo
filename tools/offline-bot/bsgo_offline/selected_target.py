@@ -1,13 +1,16 @@
 """Read the selected-target card independently of optional asteroid automation.
 
-The measured native display profile is deliberately narrow. Other layouts and
-missing cards remain unknown; an unreadable card is never proof of no selection.
+The measured native display profile is deliberately narrow. Other client sizes
+are read at a measured HUD factor (hud_scale.py) when one is given. Other
+layouts and missing cards remain unknown; an unreadable card is never proof of
+no selection.
 """
 import json
 from pathlib import Path
 
 import numpy as np
 
+from .hud_scale import ScaledCardReader
 from .ship_telemetry import ShipTelemetryReader
 
 
@@ -84,6 +87,7 @@ class SelectedTargetReader:
         self.layout = json.loads(Path(__file__).with_name('selected-target-calibration.json').read_text())
         self.title = np.array([[pixel == '1' for pixel in row]
                                for row in self.layout['asteroid_title']], dtype=bool)
+        self.scaled = ScaledCardReader()
 
     @staticmethod
     def white(image, threshold):
@@ -146,13 +150,18 @@ class SelectedTargetReader:
                 'shield_current': shield[0] if shield else None, 'shield_max': shield[1] if shield else None,
                 'distance': distance, 'reason': None}
 
-    def read(self, image):
+    def read(self, image, scale=None):
+        """`scale`: the confirmed HUD factor, used where no profile measured this size."""
         result = dict(present=None, kind=None, current_hp=None, max_hp=None,
                       distance=None, reason='target_layout_unverified', display_only=True)
-        if image.size == NATIVE_SIZE and self.large is not None and hasattr(self.large, 'hp_complete_bank'):
+        # A measured factor other than 1 means the native boxes miss this HUD.
+        if (scale is None or scale == 1) and image.size == NATIVE_SIZE and self.large is not None \
+                and hasattr(self.large, 'hp_complete_bank'):
             return self.read_native(image)
         profiles = [p for p in self.profiles if tuple(p['frame_size']) == image.size]
         if image.size != tuple(self.layout['frame_size']) or len(profiles) != 1:
+            if scale is not None and self.scaled is not None:
+                return self.scaled.read(image, scale)
             return result
         bank = profiles[0]['bank']
         current, maximum, reason = ShipTelemetryReader._display_ratio(image, self.layout['hp_box'], bank)

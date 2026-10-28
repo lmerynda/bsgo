@@ -146,6 +146,23 @@ class ManualLeaseTests(unittest.TestCase):
             moving=ManualAssistController(directory/"moving", snapshot_provider=lambda:snapshot(speed=5), runner=lambda **kw:None)
             self.assertEqual(moving.start_action("approach_current_target")["reason"], "stationary_ship_required")
 
+    def test_approach_is_refused_while_the_hud_is_read_at_a_measured_scale(self):
+        def at_scale(status):
+            current = snapshot()
+            return replace(current, fields={**current.fields, "hud_scale": FieldValue(
+                {"scale": .8657 if status == "confirmed" else 1., "status": status}, current.acquired_at)})
+        with scratch_directory() as directory:
+            calls = []
+            scaled = ManualAssistController(directory/"scaled", snapshot_provider=lambda: at_scale("confirmed"),
+                runner=lambda *args, **kw: calls.append(args))
+            self.assertEqual(scaled.start_action("approach_current_target", request(scaled))["reason"],
+                             "approach_requires_native_hud_scale")
+            self.assertEqual(calls, [])
+            native = ManualAssistController(directory/"native", snapshot_provider=lambda: at_scale("native"),
+                runner=lambda *args, **kw: drained())
+            self.assertTrue(native.start_action("approach_current_target", request(native))["accepted"])
+            wait_finished(native)
+
     def test_portrait_flicker_keeps_the_scene_key_but_a_new_portrait_refuses_start(self):
         # Live October 12: one unchanged selected asteroid produced four portrait
         # rasters in eight seconds, so exact hashing kept invalidating ticks.

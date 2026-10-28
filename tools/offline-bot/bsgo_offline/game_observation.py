@@ -108,8 +108,24 @@ def game_state_view(snapshot, now):
     return {"schema_version": "bsgo-game-state-v1", "server_monotonic": now,
         "source": "shared_snapshot_store", "read_only": True, "input_authorized": False,
         "observation": observation, "ship": ship, "target": _game_state_target(observation, age),
+        "hud_layout": _game_state_hud_layout(observation, age),
         "status": "current" if observation and observation["healthy"]
             and 0 <= age < MAX_IMAGE_AGE_SECONDS else "unavailable"}
+
+
+def _game_state_hud_layout(observation, age):
+    """Whether the game's HUD still sits where the native profile reads it."""
+    raw = observation or {}
+    field = raw.get("fields", {}).get("hud_layout") or {}
+    value = field.get("value")
+    if (not raw or raw.get("healthy") is not True or age is None
+            or not 0 <= age < MAX_IMAGE_AGE_SECONDS or field.get("valid") is not True
+            or field.get("observed_at") != raw.get("acquired_at") or not isinstance(value, dict)):
+        return {"status": "unverified", "reason": None, "message": None}
+    return {"status": value.get("status"), "reason": value.get("reason"),
+            "message": value.get("message"),
+            "consecutive_mismatch_frames": value.get("consecutive_mismatch_frames"),
+            "required_frames": value.get("required_frames")}
 
 
 def _game_state_target(observation, age):

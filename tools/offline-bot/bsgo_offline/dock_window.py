@@ -154,25 +154,45 @@ def open_panel(url, profile_directory, placement, *, browser=None, popen=subproc
 
 
 class DockFollower:
-    """Keeps the panel snapped beside the game window while both exist."""
+    """Keeps the panel snapped beside the game window until the user moves it.
+
+    After each placement the panel's actual rectangle is remembered. If the panel
+    is later found elsewhere, the user dragged or resized it (for example onto a
+    second monitor), so it is left where it is until that window is closed; a
+    newly opened panel docks again.
+    """
     def __init__(self, *, interval=.5, win32=None, width=PANEL_WIDTH):
         self.interval, self.width = interval, width
         self.win32 = win32
         self._stop = Event()
         self._thread = None
+        self._panel = self._placed = None
+        self.released = False
         self.last = {"panel": False, "game": False, "mode": None, "rect": None}
 
     def tick(self):
         win32 = self.win32
         panel = win32.find(PANEL_TITLE)
+        if panel != self._panel:
+            self._panel, self._placed, self.released = panel, None, False
         game_rect = win32.rect(win32.find(GAME_TITLE))
+        current = win32.rect(panel) if panel else None
+        if current is not None and self._placed is not None and current != self._placed:
+            self.released = True
+        if self.released:
+            self.last = {"panel": True, "game": game_rect is not None, "mode": "undocked",
+                         "rect": list(current) if current else None}
+            return self.last
         monitors = win32.monitors()
         # Physical pixels: keep the panel's CSS width constant across display scaling.
         width = round(self.width * win32.scale(panel)) if panel else self.width
         placement = dock_placement(game_rect, monitors, width) if monitors else None
-        if panel and placement and win32.rect(panel) != (placement[0], placement[1],
+        if panel and placement and current != (placement[0], placement[1],
                 placement[0] + placement[2], placement[1] + placement[3]):
             win32.place(panel, *placement[:4])
+            current = win32.rect(panel)
+        if panel:
+            self._placed = current
         self.last = {"panel": bool(panel), "game": game_rect is not None,
                      "mode": placement[4] if placement else None,
                      "rect": list(placement[:4]) if placement else None}

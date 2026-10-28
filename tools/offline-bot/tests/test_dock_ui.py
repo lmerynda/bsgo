@@ -28,6 +28,9 @@ class DockUiTests(unittest.TestCase):
     def test_unsupported_layout_is_watching_only_without_enable(self):
         self.run_scenario("status_unsupported_layout")
 
+    def test_other_sizes_calibrate_then_run_scaled_routines(self):
+        self.run_scenario("other_sizes_calibrate_then_run_scaled_routines")
+
     def test_first_start_press_enables_a_session_pause_but_not_a_pause_switch(self):
         self.run_scenario("status_paused_and_enable")
 
@@ -69,6 +72,9 @@ class DockUiTests(unittest.TestCase):
     # Readings
     def test_unknown_readings_show_dash_not_zero(self):
         self.run_scenario("readings_unknown_show_dash")
+
+    def test_hud_scale_change_is_named_instead_of_no_target(self):
+        self.run_scenario("hud_scale_changed_is_named_not_no_target")
 
 
 if __name__ == "__main__":
