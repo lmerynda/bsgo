@@ -131,7 +131,8 @@ def read_selected_marker(image, *, selected_asteroid_verified=False, hud_scale=N
         location = locate_selected_marker(native, selected_asteroid_verified=selected_asteroid_verified,
                                           native_equivalent=scale != 1.)
         if location.box is not None:
-            classification = classify_selected_marker(native, location.box, marker_location_verified=True)
+            classification = classify_selected_marker(native, location.box, marker_location_verified=True,
+                                                      scaled_hud=scale != 1.)
             factor = image.width / native.width
             return tuple(round(value * factor) for value in location.box), classification, location.reason
         if location.reason == "selected_asteroid_unverified":
@@ -149,8 +150,12 @@ class MarkerClassification:
     resource_reason: str = "resource_color_unverified"
 
 
-def classify_selected_marker(image, box, *, marker_location_verified=False):
-    """Read a verified texture-only ROI; never search arbitrary image areas."""
+def classify_selected_marker(image, box, *, marker_location_verified=False, scaled_hud=False):
+    """Read a verified texture-only ROI; never search arbitrary image areas.
+
+    `scaled_hud`: the frame was resampled from another size, where the measured
+    live 4K colours apply as well (on native frames they would overlap Titanium).
+    """
     if marker_location_verified is not True:
         return MarkerClassification("unknown", "selected_marker_location_unverified")
     if (len(box) != 4 or any(type(v) is not int for v in box)
@@ -165,6 +170,7 @@ def classify_selected_marker(image, box, *, marker_location_verified=False):
     # bright chromatic pixels in 2,200-2,970 pixels. Keep an explicit gap.
     pixels = 0
     counts = dict.fromkeys(("Water", "Titanium", "Tylium", "empty"), 0)
+    lit = dict.fromkeys(("Water", "Titanium", "Tylium"), 0)
     chromatic = 0
     data = crop.tobytes()
     for red, green, blue in zip(data[::3], data[1::3], data[2::3]):
@@ -179,6 +185,15 @@ def classify_selected_marker(image, box, *, marker_location_verified=False):
                         "Titanium" if .605 < hue < .72 and value > .65 else
                         "Tylium" if .10 < hue < .18 and value > .55 else
                         "empty" if (hue < .025 or hue > .975) and value > .25 else None)
+            # Live 4K at Hatir the scanned rocks render darker and shifted:
+            # orange Tylium .06-.08, deep-blue Water ~.606, magenta Titanium ~.83
+            # (user-confirmed mapping). Unscanned brown rocks stay below .8 saturation.
+            if resource is None and scaled_hud and value > .3:
+                resource = ("Tylium" if .045 < hue < .095 and saturation > .8 and value > .45 else
+                            "Water" if .585 < hue < .63 and saturation > .6 else
+                            "Titanium" if .80 < hue < .87 and saturation > .5 else None)
+                if resource:
+                    lit[resource] += 1
             if resource:
                 counts[resource] += 1
             if resource or value > .65:
@@ -187,7 +202,11 @@ def classify_selected_marker(image, box, *, marker_location_verified=False):
     resource, count = max(counts.items(), key=lambda item: item[1])
     # A substantial dominant texture is required. Tiny distant red rocks,
     # health bars intruding at crop edges and mixed UI colors stay unknown.
-    if count >= 200 and count / (crop.width * crop.height) >= .20 and count / max(1, chromatic) >= .75:
+    # The 4K bands are saturated colours no unscanned rock reaches, so a smaller
+    # rock (a 3.6 km one covered 7% of the box) is enough when it dominates.
+    small = count >= 120 and lit.get(resource, 0) >= .5 * count
+    if (count >= 200 and count / (crop.width * crop.height) >= .20 or small) \
+            and count / max(1, chromatic) >= .75:
         return MarkerClassification("scanned", "measured_bright_scan_texture" if pixels >= 200 and fraction >= .20
             else "measured_resource_scan_texture", pixels, fraction,
             resource, "measured_selected_resource_color")

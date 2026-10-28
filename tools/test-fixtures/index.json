@@ -7728,6 +7728,30 @@
     2560,
     1440
    ]
+  },
+  "tools/offline-bot/tests/fixtures/selected_scan_resources/oct28-4k-scanned-strip.png": {
+   "frame": false,
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      336,
+      44
+     ],
+     "box": [
+      0,
+      0,
+      336,
+      44
+     ],
+     "sheet": "sheet-06.png"
+    }
+   ],
+   "size": [
+    336,
+    44
+   ]
   }
  }
 }

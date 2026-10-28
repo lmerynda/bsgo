@@ -66,6 +66,7 @@ def visible_rock_candidates(image):
 def _native_candidates(image):
     rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
     red, green, blue = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
+    luma = np.asarray(image.convert("L"))
     mask = ((red > 25) & (red < 180) & (red > green * 1.04) & (red < green * 1.6)
             & (green > blue * 1.05) & (green < blue * 1.9))
     mask[:200] = False
@@ -85,6 +86,19 @@ def _native_candidates(image):
             continue
         patch = rgb[top:bottom, left:right]
         if float(patch.max(axis=2).std()) < 7:
+            continue
+        # Rocks stand out from dark space; Hatir's brown nebula and planetoid
+        # surfaces do not (live 4K: rocks 26-44 inside a 5-14 ring, nebula
+        # patches within 3 of their ring).
+        pad = 6
+        outer = luma[max(0, top-pad):bottom+pad, max(0, left-pad):right+pad].astype(float)
+        outer[top-max(0, top-pad):bottom-max(0, top-pad), left-max(0, left-pad):right-max(0, left-pad)] = np.nan
+        ring, inner = float(np.nanmedian(outer)), float(np.median(luma[top:bottom, left:right]))
+        if ring > 20 or inner < ring + 8:
+            continue
+        # Player names, ship markers and their distances are saturated red ink.
+        near = rgb[max(0, top-10):bottom+10, max(0, left-10):right+10]
+        if np.count_nonzero((near[..., 0] > 120) & (near[..., 0] > 2 * near[..., 1] + 20)) > 15:
             continue
         # Click a source-mask pixel near the center, not a closed-background gap.
         ys, xs = np.where(mask[top:bottom, left:right])

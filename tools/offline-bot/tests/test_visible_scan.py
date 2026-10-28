@@ -62,8 +62,10 @@ class SceneReader:
     def __call__(self,sample):
         self.scenes[sample.acquisition_sequence]={
             'candidates':[{'x':500,'y':500,'area':100}],
-            'fingerprint':bytes([255 if sample.view_changed else 0])*14400,
-            'marker':(475,475,525,525) if sample.clicked and not sample.marker_hidden else None,
+            'fingerprint':bytes([255 if sample.view_changed else
+                                 min(255,sample.acquisition_sequence*getattr(self,'drift',0))])*14400,
+            'marker':tuple(v+getattr(self,'marker_drift',0)*sample.acquisition_sequence
+                           for v in (475,475,525,525)) if sample.clicked and not sample.marker_hidden else None,
             'scan_state':'scanned' if sample.scanned else 'unknown',
             'resource':'Water' if sample.scanned else None}
         return self.recognizer(sample)
@@ -72,7 +74,7 @@ class SceneReader:
 
 
 class VisibleScanTests(unittest.TestCase):
-    def run_pass(self,directory,source,*,cancel_click=False):
+    def run_pass(self,directory,source,*,cancel_click=False,reader=SceneReader):
         cancel=directory/'cancel'
         dispatchers=[]
         def dispatcher(backend,journal):
@@ -93,7 +95,7 @@ class VisibleScanTests(unittest.TestCase):
             profile=PROFILE,expected_window_id='42:17',frame_size=(2560,1440),
             expected_scene={'context':{'layout':PROFILE},'hull_max':5000},
             safe_scene_assessed=True,scope='synthetic',cancel_file=cancel,
-            scene_recognizer_factory=SceneReader)
+            scene_recognizer_factory=reader)
         return result,dispatchers
 
     def test_select_verify_scan_once_and_record_color(self):
@@ -134,6 +136,24 @@ class VisibleScanTests(unittest.TestCase):
             result,_=self.run_pass(directory,ChangingSource())
             self.assertEqual(result['reason'],'view_changed_restart_scan',result)
             self.assertEqual(result['visible_scan']['scan_inputs_sent'],0)
+
+    def test_slow_drift_after_the_selecting_click_still_scans(self):
+        # Live 4K: the click turned the ship ~0.7 mean per frame, past 3 against the first frame.
+        class Drifting(SceneReader):
+            drift=2
+        with scratch_directory() as directory:
+            result,_=self.run_pass(directory,SceneSource(),reader=Drifting)
+            self.assertEqual(result['state'],'recorded',result)
+            self.assertEqual(result['visible_scan']['rows'][0]['status'],'scan_color_observed')
+
+    def test_marker_followed_while_the_view_turns(self):
+        # Live 4K: the turn moved the selected marker beyond 60 px of the clicked point.
+        class Sliding(SceneReader):
+            drift=1
+            marker_drift=6
+        with scratch_directory() as directory:
+            result,_=self.run_pass(directory,SceneSource(),reader=Sliding)
+            self.assertEqual(result['visible_scan']['rows'][0]['status'],'scan_color_observed',result)
 
     def test_low_energy_stops_without_z(self):
         with scratch_directory() as directory:

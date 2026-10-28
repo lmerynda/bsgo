@@ -879,8 +879,25 @@ of 2560 px or wider). For Scan this view:
   sensitive to the resampling phase, so bilinear is used and 0.3% either side
   is tried: the label was found in 697 of 699 saved 4K frames with a selected
   asteroid, about 0.16 s each. The same reading gives Auto-scan the marker's
-  scanned state at 4K. Coloured (scanned) icons were checked only as native
-  crops redrawn at the 4K scale; live 4K scanned icons are not yet sampled.
+  scanned state at 4K.
+- Live 4K scanned rocks (Hatir, 2026-10-28) render darker and shifted from the
+  native samples: orange Tylium (hue ~.07), deep-blue Water (~.61), magenta
+  Titanium (~.83), mapping confirmed by the player. These bands apply only on
+  resampled frames (on native frames they would overlap Titanium) and need no
+  brightness floor; a dominant band then counts from 120 px, so a rock covering
+  7% of the marker box still reads. Fixture: `oct28-4k-scanned-strip.png`.
+- Rock proposals must stand out from dark space (inside ≥ ring + 8, ring ≤ 20):
+  Hatir's brown nebula and planetoid surfaces were proposed before. Anything next
+  to saturated red ink (player names, ship markers) is skipped.
+- A selecting click turns the ship slowly, even at speed 0. The view guard
+  compares each frame with the previous one (a camera move still jumps in one
+  frame), and the selected marker is followed as it slides; before, the drift
+  added up past the guard 5 s in and cancelled the pass just after Z.
+
+Live at 4K, one pass sent 31 clicks and 11 Z presses: 7 colours read, one rock
+skipped as already scanned. Each Z counted in the game's own scan quest.
+Remaining limits: proposals cannot tell scenery specks from selectable rocks or
+see range, so about a third of the clicks select nothing or a rock beyond 4 km.
 
 Approach (F10) still needs 2560 × 1440: its flight checks have no scaled readers
 yet. Without a confirmed factor the older region registration supplies

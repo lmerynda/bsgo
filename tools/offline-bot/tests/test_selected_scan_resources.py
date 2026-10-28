@@ -53,6 +53,21 @@ class SelectedScanResourceTests(unittest.TestCase):
                 fields["asteroid_selected"] = FieldValue(True, at - 1)
                 self.assertIsNone(reader(sample).fields["selected_scan_resource"].value)
 
+    def test_live_4k_colours_read_on_resampled_frames_only(self):
+        # Live 4K at Hatir, resampled to native size; mapping confirmed by the user:
+        # orange Tylium, magenta Titanium, deep blue Water. The last is an unscanned brown rock.
+        expected = ("Tylium", "Tylium", "Titanium", "Titanium", "Water", None)
+        with Image.open(FIXTURES / "selected_scan_resources" / "oct28-4k-scanned-strip.png") as strip:
+            for index, resource in enumerate(expected):
+                with self.subTest(index=index):
+                    box = (56 * index, 0, 56 * index + 56, 44)
+                    reading = classify_selected_marker(strip, box, marker_location_verified=True, scaled_hud=True)
+                    self.assertEqual(reading.resource, resource)
+                    self.assertEqual(reading.scan_state, "scanned" if resource else "unknown")
+            # The darker 4K colours would collide with native Titanium, so native frames ignore them.
+            native = classify_selected_marker(strip, (112, 0, 168, 44), marker_location_verified=True)
+            self.assertIsNone(native.resource)
+
     def test_cursor_gray_small_and_mixed_color_textures_remain_unknown(self):
         for number in (36, 37, 38):
             with Image.open(FIXTURES / "selected_scan_markers" / f"scan{number}-unscanned.png") as image:

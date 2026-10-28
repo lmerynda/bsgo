@@ -23,9 +23,16 @@ def nearby(point, other, radius=55):
     return (point['x']-other['x'])**2 + (point['y']-other['y'])**2 <= radius**2
 
 
-def marker_matches(scene, candidate):
+def marker_matches(scene, candidate, follow=False):
+    """`follow`: move the candidate onto the matched marker, so a view turning
+    slowly after the selecting click keeps matching from frame to frame."""
     box = scene.get('marker')
-    return bool(box and nearby(candidate, {'x': (box[0]+box[2])/2, 'y': (box[1]+box[3])/2}, 60))
+    centre = box and {'x': (box[0]+box[2])/2, 'y': (box[1]+box[3])/2}
+    if not (box and nearby(candidate, centre, 60)):
+        return False
+    if follow:
+        candidate.update(x=round(centre['x']), y=round(centre['y']))
+    return True
 
 
 def hud_scale(result):
@@ -110,14 +117,20 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
         return scene
 
     def next_image(deadline):
-        nonlocal sequence
+        nonlocal sequence, fingerprint
         while time.monotonic() < deadline:
             if canceled():
                 raise RuntimeError('cancel_requested')
             snapshot = store.wait_for_sequence(sequence, .05)
             if snapshot:
                 sequence = snapshot.sequence
-                return snapshot, current(snapshot)
+                scene = current(snapshot)
+                # Compare frame to frame: a selecting click turns the ship slowly
+                # (live 4K: ~0.7 mean per frame, past 3 against the first frame
+                # within 5 s), while a camera move still jumps in one frame.
+                if fingerprint is not None:
+                    fingerprint = scene['fingerprint']
+                return snapshot, scene
             if worker.end_reason:
                 raise RuntimeError('recognition_ended:'+worker.end_reason)
         raise RuntimeError('fresh_image_timeout')
@@ -205,7 +218,7 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
             while time.monotonic() < deadline:
                 snapshot, scene = next_image(deadline+2)
                 reading, reason = target_reading(snapshot,time.monotonic(),for_scan=True)
-                if snapshot.acquired_at <= clicked_at or reason or not marker_matches(scene,candidate):
+                if snapshot.acquired_at <= clicked_at or reason or not marker_matches(scene,candidate,follow=True):
                     first = None
                     continue
                 if first and same_target(first,reading) and abs(first['distance']-reading['distance']) <= 5:
@@ -235,7 +248,7 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                 while time.monotonic() < deadline:
                     snapshot, scene = next_image(deadline+2)
                     reading, reason = target_reading(snapshot,time.monotonic(),for_scan=True)
-                    if reason or not marker_matches(scene,candidate):
+                    if reason or not marker_matches(scene,candidate,follow=True):
                         # Scan animations can temporarily occlude the label.
                         # No further input is requested while it is unreadable.
                         continue
