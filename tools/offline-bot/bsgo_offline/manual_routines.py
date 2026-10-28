@@ -144,6 +144,24 @@ class GuardedManualRoutines:
                 profile=self.profile, frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope,
                 observe=self.snapshot_provider, expected_target=expected_target)
             return {**result, "manual_assist": True, "routine": name}
+        if name == "scan_field":
+            from .field_scan import run_field_scan
+            from .visible_scan_probe import run_visible_scan_pass
+            on_progress(output / "moves")
+            moving = {"on": False}
+            def move_dispatcher(backend, journal):
+                # Stop/pause still let the PageDown that ends a move through.
+                return self.dispatcher_factory(DeliveryGatedBackend(backend,
+                    lambda: may_deliver() or moving["on"], on_delivery), journal)
+            def scan_view(path):
+                return run_visible_scan_pass(path, source_factory=lambda: self.source_factory(.5),
+                    recognizer_factory=self.recognizer_factory, dispatcher_factory=dispatcher,
+                    profile=self.profile, expected_window_id=self.window_id, frame_size=self.frame_size,
+                    expected_scene=expected_target, configuration=self.configuration, scope=self.scope,
+                    safe_scene_assessed=assessment.get('safe_stopped_scene') is True, cancel_file=cancel_file)
+            return run_field_scan(output, pass_runner=scan_view, dispatcher_factory=move_dispatcher,
+                observe=self.snapshot_provider, configuration=self.configuration, profile=self.profile,
+                frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope, moving_state=moving)
         if name == "scan_nearby_unscanned":
             from .visible_scan_probe import run_visible_scan_pass
             on_progress(output)

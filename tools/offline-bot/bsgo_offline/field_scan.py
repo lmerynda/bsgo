@@ -1,0 +1,198 @@
+"""Scan field: scan this view, move a little, scan the new view; repeat until stopped.
+
+Each cycle runs the bounded visible pass (visible_scan_probe), then one short
+move: PageUp (full throttle) for `move_seconds` (4 s reached only ~9 m/s and
+barely changed the view live, hence 10), PageDown, and two fresh images
+reading speed 0 before the next pass. The pass's selecting clicks turn the ship
+toward rocks, so the move tends to go into the field. Hull loss at any point
+ends the run; PageDown is always allowed through, also after a stop request.
+It reads the dashboard's live observations for the move, like Auto-fight.
+"""
+from collections import Counter
+from pathlib import Path
+import time
+
+from .artifacts import plain
+from .diagnostics import DiagnosticRun, _write_json
+from .input import RecordingInputBackend
+
+# Pass outcomes after which the run cannot go on (anything else: move and rescan).
+FATAL = ("cancel_requested", "fresh_stationary_full_hull_scene_required", "energy_reserve_unverified_or_low",
+         "input_not_delivered", "input_delivery_timeout")
+
+
+def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configuration, profile, frame_size,
+                   cancel_file, scope="native", cycles=None, move_seconds=10., stop_timeout=30.,
+                   delivery_timeout=1.5, moving_state=None):
+    """`moving_state["on"]` is True from PageUp until the stop is seen, so the
+    caller's stop/pause gate still lets the stop key through (as Auto-fight's G)."""
+    if scope not in ("native", "synthetic"):
+        raise ValueError("scope")
+    if type(move_seconds) not in (int, float) or not .5 <= move_seconds <= 15:
+        raise ValueError("move_seconds")
+    if cycles is not None and (type(cycles) is not int or cycles < 1):
+        raise ValueError("cycles")
+    output, cancel_path = Path(output), Path(cancel_file).resolve()
+    diagnostic = DiagnosticRun(output / "moves", mode=scope + "_field_scan",
+        configuration={**configuration, "move_seconds": move_seconds, "stop_timeout": stop_timeout,
+                       "cycles": cycles, "cancel_file": str(cancel_path)}, frame_capacity=1, max_frames=1)
+    backend = RecordingInputBackend(session_id="field-scan-" + diagnostic.journal.run_id,
+        layout_id=profile, width=frame_size[0], height=frame_size[1], journal=diagnostic.journal)
+    totals = Counter()
+    result = {"state": "blocked", "reason": "not_started", "cycles": 0, "moves": 0, "passes": [],
+              "resources": {}, "final_stop_observed": True, "loop": None,
+              "unverified": ["scan_effect", "resource_quantity", "flight_corridor"]}
+    shutdown, error, dispatcher = {}, None, None
+    hull_max = [None]
+    moving_state = moving_state if moving_state is not None else {}
+    moving_state["on"] = False
+
+    def canceled():
+        try:
+            return cancel_path.exists()
+        except OSError:
+            return True
+
+    def field(snapshot, name):
+        value = snapshot.fields.get(name) if snapshot is not None else None
+        return value.value if value and value.valid and value.observed_at == snapshot.acquired_at else None
+
+    def latest():
+        try:
+            snapshot = observe()
+        except Exception:
+            return None
+        return snapshot if snapshot is not None and snapshot.healthy else None
+
+    def hull_full(snapshot):
+        hull, maximum = field(snapshot, "hull_current"), field(snapshot, "hull_max")
+        return type(hull) in (int, float) and hull > 0 and hull == maximum == hull_max[0]
+
+    # Thrust only on a fresh full-hull image; the stop key is cleanup and always goes.
+    backend.set_delivery_contract(lambda record: record.key == "PageDown" or (
+        record.key == "PageUp" and not canceled() and hull_full(latest())))
+
+    def publish(step, **extra):
+        result["loop"] = {"step": step, "cycle": result["cycles"], "moves": result["moves"],
+                          "clicks": totals["clicks"], "scans": totals["scans"],
+                          "resources": dict(result["resources"]), **extra}
+        diagnostic.update_execution(phase=step, loop=plain(result["loop"]),
+            progress=f"{result['cycles']} views scanned, {result['moves']} moves",
+            processing="scanning a view, then moving a little", waiting_for=step,
+            expected_next_step="stop with F8 or the panel")
+
+    def press(key):
+        down, up = backend.press_key(key, reason="field_scan_" + key.lower())
+        deadline = time.monotonic() + delivery_timeout
+        while time.monotonic() < deadline:
+            done = {row.request_sequence: row for row in dispatcher.deliveries()}
+            if dispatcher.error:
+                raise RuntimeError(dispatcher.error)
+            if down.sequence in done and up.sequence in done:
+                if done[down.sequence].outcome != "injected":
+                    raise RuntimeError(f"{key}_not_delivered: {done[down.sequence].outcome}")
+                return done[up.sequence].at
+            time.sleep(.01)
+        raise RuntimeError(key + "_delivery_timeout")
+
+    def stopped_after(at):
+        """Two fresh images after `at` that read speed 0; False on timeout or hull loss."""
+        deadline, seen, zero = time.monotonic() + stop_timeout, None, 0
+        while time.monotonic() < deadline:
+            snapshot = latest()
+            if snapshot is not None and snapshot.acquired_at > at and snapshot.sequence != seen:
+                seen = snapshot.sequence
+                zero = zero + 1 if field(snapshot, "speed") == 0 else 0
+                if zero >= 2:
+                    return True
+            time.sleep(.1)
+        return False
+
+    def move():
+        snapshot = latest()
+        if field(snapshot, "speed") != 0 or not hull_full(snapshot):
+            raise RuntimeError("stopped_full_hull_image_required_before_move")
+        result["final_stop_observed"] = False
+        publish("moving")
+        moving_state["on"] = True
+        press("PageUp")
+        result["moves"] += 1
+        until, reason = time.monotonic() + move_seconds, None
+        while time.monotonic() < until:
+            if canceled():
+                reason = "cancel_requested"
+                break
+            current = latest()
+            if current is not None and field(current, "hull_current") is not None and not hull_full(current):
+                reason = "hull_loss_during_move"
+                break
+            time.sleep(.1)
+        publish("stopping")
+        stop_at = press("PageDown")
+        if not stopped_after(stop_at):
+            raise RuntimeError("stop_not_observed")
+        result["final_stop_observed"] = True
+        moving_state["on"] = False
+        if reason:
+            raise RuntimeError(reason)
+
+    try:
+        diagnostic.attach(worker=None, store=None, coordinator=None, backend=backend)
+        start = latest()
+        hull_max[0] = field(start, "hull_max")
+        if field(start, "speed") != 0 or not hull_full(start):
+            raise RuntimeError("stopped_full_hull_image_required")
+        while not canceled() and (cycles is None or result["cycles"] < cycles):
+            publish("scanning")
+            outcome = pass_runner(output / f"view-{result['cycles'] + 1:03d}")
+            result["cycles"] += 1
+            scan = outcome.get("visible_scan") or {}
+            totals.update(clicks=scan.get("clicks_sent") or 0, scans=scan.get("scan_inputs_sent") or 0)
+            for row in scan.get("rows", ()):
+                if row.get("status") == "scan_color_observed" and row.get("resource"):
+                    result["resources"][row["resource"]] = result["resources"].get(row["resource"], 0) + 1
+            result["passes"].append({"reason": outcome.get("reason"), "clicks": scan.get("clicks_sent"),
+                                     "scans": scan.get("scan_inputs_sent")})
+            if outcome.get("reason") == "cancel_requested" and canceled():
+                break  # the player's stop: a normal end, not a failure
+            if outcome.get("reason") in FATAL or not all((outcome.get("shutdown") or {True: True}).values()):
+                raise RuntimeError("pass_ended: " + str(outcome.get("reason")))
+            if canceled() or cycles is not None and result["cycles"] >= cycles:
+                break
+            if dispatcher is None:
+                dispatcher = dispatcher_factory(backend, diagnostic.journal)
+                diagnostic.attach_dispatcher(dispatcher)
+                dispatcher.start()
+            move()
+            time.sleep(1.)  # let the view settle before the next pass's baseline
+        result.update(state="recorded", reason="stopped" if canceled() else "cycle_limit_reached")
+    except Exception as exc:
+        error = f"{type(exc).__name__}: {exc}"
+        result.update(state="blocked", reason=error)
+    finally:
+        if dispatcher:
+            if not result["final_stop_observed"]:
+                try:
+                    press("PageDown")  # never leave the ship flying
+                except Exception:
+                    pass
+            try:
+                shutdown["dispatcher"] = dispatcher.stop(2)
+            except Exception as exc:
+                shutdown["dispatcher"] = False
+                error = error or f"dispatcher_stop_failure: {type(exc).__name__}: {exc}"
+        else:
+            shutdown["dispatcher"] = True
+        try:
+            backend.cancel(reason="field_scan_finished")
+            backend.flush_journal()
+        except Exception as exc:
+            error = error or f"input_cancel_failure: {type(exc).__name__}: {exc}"
+        shutdown["input_idle"] = not backend.pending_requests and not backend.held_keys
+        shutdown["recognition"] = shutdown["source"] = True  # each pass owns and closes its own
+    result.update(clicks=totals["clicks"], scans=totals["scans"], cancel_requested=canceled())
+    report = diagnostic.close(shutdown=shutdown, result=result, error=error)
+    report["result"] = plain(result)
+    _write_json(diagnostic.directory / "report.json", report)
+    return {**result, "run_id": diagnostic.journal.run_id, "shutdown": shutdown,
+            "complete_diagnostics": report["complete_diagnostics"]}

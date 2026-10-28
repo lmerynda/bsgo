@@ -10,6 +10,7 @@ UNITS = {"distance": "m", "speed": "m/s", "hull_current": "hp", "hull_max": "hp"
          "target_current_hp": "hp", "target_max_hp": "hp"}
 ASSESSMENTS = {"scan_selected": ["safe_stopped_scene"],
                "auto_scan_selected": ["safe_stopped_scene"],
+               "scan_field": ["safe_stopped_scene"],
                "approach_current_target": ["clear_corridor", "aligned_heading",
                                            "safe_stopped_scene", "flight_point"]}
 DISPLAY_FIELDS = ("distance", "speed", "asteroid_selected", "target_identity",

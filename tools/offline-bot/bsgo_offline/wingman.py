@@ -88,7 +88,8 @@ class Wingman:
             enabled = self.enable()
             if not enabled.get("accepted"): return enabled
             a = self.get("/api/manual-actions")
-        context = a.get("visible_assessment_context" if routine == "scan_nearby_unscanned" else "assessment_context") or {}
+        context = a.get("visible_assessment_context" if routine in ("scan_nearby_unscanned", "scan_field")
+                        else "assessment_context") or {}
         now = a.get("server_monotonic")
         if not context.get("token") or not isinstance(now, (int, float)) or now >= context.get("expires_at", 0):
             return {"accepted": False, "reason": "no_fresh_still_scene_token"}
@@ -137,7 +138,7 @@ def main(argv=None):
     elif args.command == "pause": out = w.post("/api/startup", {"action": "pause_manual_actions"})
     elif args.command == "enable": out = w.enable()
     elif args.command == "shot": out = w.shot(args.path, args.crop)
-    elif args.command == "stop": out = w.stop(args.routine)
+    elif args.command == "stop": out = {k: v for k, v in w.stop(args.routine).items() if k != "state"}
     else:
         out = w.start(args.routine)
         deadline = time.monotonic()+args.wait

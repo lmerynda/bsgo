@@ -19,7 +19,11 @@ ROUTINES = {"scan_nearby_unscanned": ("toggle", "selection_and_scanner"),
             "scan_selected": ("once", "scanner"),
             "approach_current_target": ("once", "navigation"),
             # Experimental: squad-target/G loop gated on the target card; see npc_fight.py.
-            "npc_fight": ("toggle", "targeting_and_weapons")}
+            "npc_fight": ("toggle", "targeting_and_weapons"),
+            # Scan this view, move a little, repeat; see field_scan.py.
+            "scan_field": ("toggle", "selection_scanner_and_navigation")}
+# Routines armed by a still-scene token rather than a selected target.
+VISIBLE_SCANS = ("scan_nearby_unscanned", "scan_field")
 TARGET_FIELDS = ("speed", "distance", "asteroid_selected", "target_identity",
                  "target_portrait", "target_max_hp", "hull_current", "hull_max")
 
@@ -373,7 +377,7 @@ class ManualAssistController:
                                       else "npc_fight_not_available")
                 waiting = None
                 active = owner == name
-            elif name == "scan_nearby_unscanned":
+            elif name in VISIBLE_SCANS:
                 capable = getattr(self.runner, "supports_visible_scan", False)
                 try:
                     scene = scan_scene_reading(self.snapshot_provider(), self.clock(), allow_selected=True)
@@ -401,7 +405,7 @@ class ManualAssistController:
                 active = owner == name
             item = last.get(name, {})
             routines[name] = {"kind": kind, "input_scope": scope,
-                "available": self.runner is not None and (name != "scan_nearby_unscanned" or getattr(self.runner, "supports_visible_scan", False))
+                "available": self.runner is not None and (name not in VISIBLE_SCANS or getattr(self.runner, "supports_visible_scan", False))
                     and (name != "npc_fight" or getattr(self.runner, "supports_npc_fight", False))
                     and (name != "auto_scan_selected" or self.selection_track_provider is not None), "ready": blocked is None,
                 "start_allowed": not pause and not closed and self.runner is not None
@@ -472,8 +476,8 @@ class ManualAssistController:
             return {"accepted": False, "reason": "invalid_action_request", "state": self.actions_snapshot()}
         if name == "npc_fight":
             return self._start_npc_fight()
-        observation, reading, reason, token = self._current(for_scan=name in ('scan_selected','auto_scan_selected','scan_nearby_unscanned'),
-            for_visible=name=='scan_nearby_unscanned')
+        observation, reading, reason, token = self._current(for_scan=name in ('scan_selected','auto_scan_selected',*VISIBLE_SCANS),
+            for_visible=name in VISIBLE_SCANS)
         rejection = self._pause_reason()
         if name == "approach_current_target" and self._scaled_hud():
             # Approach's flight checks have native readers only.
@@ -490,9 +494,9 @@ class ManualAssistController:
             if self.runner is None:
                 rejection = rejection or "controller_not_attached"
             issued = next((row for row in self._tokens if row["token"]["token"] == request.get("assessment_token")), None)
-        if name != "scan_nearby_unscanned" or getattr(self.runner, "supports_visible_scan", False):
+        if name not in VISIBLE_SCANS or getattr(self.runner, "supports_visible_scan", False):
             scene_watch = name == "auto_scan_selected" and token and token.get("scan_scope") == "stopped_scene"
-            if name == "scan_nearby_unscanned":
+            if name in VISIBLE_SCANS:
                 reading = scan_scene_reading(self.snapshot_provider(), self.clock(), allow_selected=True)
                 scene_watch = reading is not None
             rejection = rejection or (None if scene_watch else reason)
@@ -594,7 +598,7 @@ class ManualAssistController:
                     raise RuntimeError("action_canceled_before_input")
                 if job['name'] == 'npc_fight':
                     pass  # image-blind by design; foreground and pause are still required below
-                elif job['name'] == 'scan_nearby_unscanned':
+                elif job['name'] in VISIBLE_SCANS:
                     current = scan_scene_reading(self.snapshot_provider(), self.clock(), allow_selected=True)
                     if not current or current['context'] != job['pin']['context']:
                         raise RuntimeError('requested_stopped_scene_changed')
@@ -652,7 +656,7 @@ class ManualAssistController:
             # An exception after an input acknowledgment cannot certify drain.
             if error and job["input_acknowledged"]:
                 clean = False
-            if (job["name"] == "approach_current_target" and job["input_acknowledged"]
+            if (job["name"] in ("approach_current_target", "scan_field") and job["input_acknowledged"]
                     and result.get("final_stop_observed") is not True):
                 clean = False
                 error = error or "navigation_stop_not_observed; ownership retained"
@@ -741,7 +745,7 @@ class ManualAssistController:
                 self._toggle.stop()
                 self._toggle_stop.set()
             job = self._job
-            if name == "scan_nearby_unscanned" and (not job or job["name"] != name):
+            if name in VISIBLE_SCANS and (not job or job["name"] != name):
                 job = None
             if job and job["name"] != name:
                 rejected = True

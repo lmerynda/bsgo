@@ -115,6 +115,7 @@
       <button class="key" id="k-scan_view"><span class="label">Scan this view</span><kbd>F9</kbd><small></small></button>
       <button class="key" id="k-approach"><span class="label">Approach target</span><kbd>F10</kbd><small></small></button>
       <button class="key" id="k-auto_scan"><span class="label">Auto-scan selections</span><kbd>F11</kbd><small></small></button>
+      <button class="key" id="k-scan_field"><span class="label">Scan field</span><small></small></button>
     </div>
     <div class="notice" id="notice" role="status"></div>
   </section>
@@ -170,8 +171,10 @@
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const ROUTINE={scan_view:'scan_nearby_unscanned',approach:'approach_current_target',auto_scan:'auto_scan_selected'};
-const LABEL={npc_fight:'Auto-fight',scan_nearby_unscanned:'Scanning this view',approach_current_target:'Approaching target',auto_scan_selected:'Auto-scan on',scan_selected:'Scanning target'};
+const ROUTINE={scan_view:'scan_nearby_unscanned',approach:'approach_current_target',auto_scan:'auto_scan_selected',scan_field:'scan_field'};
+// Scan this view and Scan field are armed by a still view, the others by the selected target.
+const VISIBLE=['scan_nearby_unscanned','scan_field'];
+const LABEL={npc_fight:'Auto-fight',scan_nearby_unscanned:'Scanning this view',approach_current_target:'Approaching target',auto_scan_selected:'Auto-scan on',scan_selected:'Scanning target',scan_field:'Scanning the field'};
 const WORDS={
   game_connection_not_attached:'The game is not connected.',controller_not_attached:'The game is not connected.',
   game_client_dimensions_not_control_validated:'Actions need the game at 2560 × 1440.',
@@ -253,6 +256,12 @@ function sizeBlock(name){
   if(!calibrated()) return {ok:false,why:'Calibrating the HUD. Keep your ship card visible.'};
   return null;
 }
+function fieldLine(){
+  const loop=routines().scan_field?.loop; if(!loop) return 'Starting · press again to stop';
+  const step={scanning:'Scanning view',moving:'Moving',stopping:'Stopping'}[loop.step]||'Running';
+  const found=Object.entries(loop.resources||{}).map(([k,v])=>`${k} ${v}`).join(', ');
+  return `${step} ${loop.cycle+(loop.step==='scanning'?1:0)} · ${loop.scans} scans${found?' · '+found:''}`;
+}
 function readiness(action){
   const name=ROUTINE[action], r=routines()[name]||{}, active=activeRoutine();
   if(active===name) return {ok:true,running:true};
@@ -263,7 +272,7 @@ function readiness(action){
   if(actions?.actual_mode!=='manual' || actions?.mode_pending) return {ok:false,why:human('manual_mode_required')};
   if(active) return {ok:false,why:`${LABEL[active]||'Another action'} is running.`};
   if(r.available!==true) return {ok:false,why:human(r.reason)||'Not available.'};
-  const kind=name==='scan_nearby_unscanned'?'visible':'target';
+  const kind=VISIBLE.includes(name)?'visible':'target';
   if(name==='approach_current_target'){
     // An approach moves the ship: the path and heading stay your call.
     if(!$('c-safe').checked) return {ok:false,why:'Tick the approach checks first.'};
@@ -307,7 +316,7 @@ async function trigger(action,source){
     finally { inFlight=false; refresh(); } return; }
   const prefix=source==='hotkey'?$('k-'+action).querySelector('kbd').textContent+': ':'';
   if(!ready.ok){ notice(prefix+ready.why); return; }
-  const kind=name==='scan_nearby_unscanned'?'visible':'target';
+  const kind=VISIBLE.includes(name)?'visible':'target';
   // For scanning, your press is the still-scene confirmation; approach keeps its ticks.
   const supervisor_assessment=name==='approach_current_target'
     ? {clear_corridor:true,aligned_heading:true,safe_stopped_scene:true,flight_point:true}
@@ -479,9 +488,9 @@ function render(){
     const el=$('k-'+action), r=readiness(action), name=ROUTINE[action];
     el.classList.toggle('running',!!r.running); el.classList.toggle('ready',!!r.ok && !r.running);
     el.disabled=inFlight; el.setAttribute('aria-disabled',String(!r.ok));
-    el.querySelector('.label').textContent=r.running?({scan_view:'Stop scanning',approach:'Stop approach',auto_scan:'Turn auto-scan off'})[action]:
-      ({scan_view:'Scan this view',approach:'Approach target',auto_scan:'Auto-scan selections'})[action];
-    el.querySelector('small').textContent=r.running?'Running · press again to stop':r.ok?'Ready':r.why;
+    el.querySelector('.label').textContent=r.running?({scan_view:'Stop scanning',approach:'Stop approach',auto_scan:'Turn auto-scan off',scan_field:'Stop field scan'})[action]:
+      ({scan_view:'Scan this view',approach:'Approach target',auto_scan:'Auto-scan selections',scan_field:'Scan field'})[action];
+    el.querySelector('small').textContent=r.running?(action==='scan_field'?fieldLine():'Running · press again to stop'):r.ok?(action==='scan_field'?'Ready · scans, moves a little, scans again':'Ready'):r.why;
   }
   const canAct=connected() && layout?.control_supported!==false && ctl.enabled===true;
   const npcMode=mode==='npc';

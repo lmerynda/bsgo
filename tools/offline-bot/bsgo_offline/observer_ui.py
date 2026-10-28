@@ -25,7 +25,7 @@ HTML = Path(__file__).with_name("observer.html")
 DOCK_HTML = Path(__file__).with_name("dock.html")
 MAX_JSON_BYTES = 8 * 1024 * 1024
 MANUAL_ROUTINES = ("scan_nearby_unscanned", "auto_scan_selected", "scan_selected",
-                   "approach_current_target", "npc_fight")
+                   "approach_current_target", "npc_fight", "scan_field")
 
 
 class _DashboardHTTPServer(ThreadingHTTPServer):
@@ -51,7 +51,7 @@ class UnattachedManualActions:
     """Honest action status when the observer has no native routine owner."""
 
     def actions_snapshot(self):
-        routines = {name: {"kind": "toggle" if name in ("scan_nearby_unscanned", "auto_scan_selected") else "once",
+        routines = {name: {"kind": "toggle" if name in ("scan_nearby_unscanned", "auto_scan_selected", "scan_field") else "once",
                            "available": False, "ready": False,
                            "reason": "controller_not_attached", "active": False,
                            "state": "unavailable", "phase": None, "processing": None,
