@@ -19,6 +19,9 @@ class DockUiTests(unittest.TestCase):
         self.assertIn(f"ok {name}", result.stdout)
 
     # Status line and state action
+    def test_mining_needs_a_resource_and_sends_the_chosen_ones(self):
+        self.run_scenario("mining_needs_a_resource_and_sends_the_chosen_ones")
+
     def test_not_connected_offers_find_game_window(self):
         self.run_scenario("status_not_connected")
 

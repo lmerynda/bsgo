@@ -1,0 +1,222 @@
+"""Auto-mine: pick scanned rocks of enabled resources, approach, mine with G, G off after."""
+import itertools
+from threading import Lock
+import time
+import unittest
+from unittest.mock import patch
+
+from PIL import Image
+
+from bsgo_offline.mining import run_mining
+from bsgo_offline.state import FieldValue, Snapshot
+from test_npc_fight import KeyDispatcher
+from test_trace import scratch_directory
+
+
+class Field:
+    """Rocks at screen points; a click on one selects it, anywhere else steers.
+
+    Ranges are scaled down (tens of metres) so the flight takes a second: the ship
+    flies at 20 m/s after PageUp and stops at PageDown; G mines 2000 HP/s.
+    """
+    def __init__(self, rocks):
+        self.rocks = {point: dict(rock, point=point) for point, rock in rocks.items()}
+        self.dispatcher, self.selected, self.hull = None, None, 5005
+        self.speed, self.firing, self.clock = 0., False, time.monotonic()
+        self.sequence, self.lock, self.steers = itertools.count(1), Lock(), 0
+
+    def on_click(self, point):
+        rock = self.rocks.get(tuple(point))
+        if rock and rock["hp"] > 0:
+            self.selected = rock
+        else:
+            self.steers += 1
+
+    def observe(self):
+        with self.lock:
+            now = time.monotonic()
+            dt, self.clock = now - self.clock, now
+            keys = self.dispatcher.keys if self.dispatcher else []
+            throttle = [key for key in keys if key in ("PageUp", "PageDown")]
+            self.speed = 20. if throttle and throttle[-1] == "PageUp" else 0.
+            firing = keys.count("G") % 2 == 1
+            rock = self.selected
+            if rock:
+                rock["distance"] = max(1., rock["distance"] - self.speed * dt)
+                if firing and rock["distance"] <= rock.get("reach", 1e9):
+                    rock["hp"] -= 2000 * dt
+                if rock["hp"] <= 0:
+                    self.selected = rock = None
+            values = {"speed": self.speed, "hull_current": self.hull, "hull_max": 5005,
+                      "ship_telemetry": {"energy_current": 900, "energy_max": 977},
+                      "asteroid_selected": rock is not None}
+            if rock:
+                values.update(distance=round(rock["distance"]), target_identity=rock["identity"],
+                              target_current_hp=max(0, round(rock["hp"])), target_max_hp=5000,
+                              selected_scan_resource=rock.get("resource"), selection_track_id=1)
+            sequence = next(self.sequence)
+            return Snapshot(sequence, 1, sequence, now, now, "test", (2560, 1440),
+                            {key: FieldValue(value, now) for key, value in values.items()}, window_id="42:17")
+
+
+def rows(field, resources=None):
+    return [{"x": p[0], "y": p[1], "area": 500, "resource": r["resource"], "box": [p[0], p[1], p[0]+20, p[1]+20]}
+            for p, r in field.rocks.items() if r["hp"] > 0 and (resources is None or r["resource"] in resources)]
+
+
+class MiningTests(unittest.TestCase):
+    def run_mining(self, directory, field, *, resources=("Tylium",), scans=None, **kwargs):
+        passes = []
+        def scan(path):
+            passes.append(path)
+            return scans() if scans else {"reason": "visible_pass_complete"}
+        def dispatcher(backend, journal):
+            field.dispatcher = KeyDispatcher(backend, on_click=field.on_click)
+            return field.dispatcher
+        with patch("bsgo_offline.mining.scanned_rocks", side_effect=lambda image, wanted: rows(field, wanted)):
+            result = run_mining(directory / "run", resources=resources, dispatcher_factory=dispatcher,
+                observe=field.observe, frame=lambda: Image.new("RGB", (2560, 1440)), pass_runner=scan,
+                configuration={}, profile="test", frame_size=(2560, 1440), cancel_file=directory / "cancel",
+                scope="synthetic", fire_from=120, fire_on=100, stop_at=70, max_target_distance=250,
+                stall_seconds=1, turn_seconds=.05, deceleration=10, roam_distance=170, **kwargs)
+        return result, passes
+
+    def test_a_rock_in_range_is_mined_in_place_and_g_goes_off_after(self):
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 900,
+                                        "resource": "Tylium"}})
+            result, passes = self.run_mining(directory, field, roam_moves=0)
+            keys = [key for key in field.dispatcher.keys if key != "click"]
+            self.assertEqual(keys, ["G", "G"])  # no thrust: within 1.2 km (scaled) it just fires
+            self.assertEqual(result["mined"], {"Tylium": 1})
+            self.assertEqual(result["reason"], "no_targets_in_reach")
+            self.assertFalse(result["weapons_left_on"])
+            self.assertTrue(all(result["shutdown"].values()))
+
+    def test_a_far_rock_is_approached_firing_from_1k_and_stopped_short(self):
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 200, "hp": 1500,
+                                        "resource": "Tylium", "reach": 100}})
+            result, _ = self.run_mining(directory, field, targets=1)
+            keys = [key for key in field.dispatcher.keys if key != "click"]
+            self.assertEqual(keys[:3], ["PageUp", "G", "PageDown"])  # G on while still closing in
+            self.assertEqual(keys[-1], "G")
+            self.assertGreaterEqual(field.steers, 1, "a click beside the rock steers")
+            entry = result["targets"][0]
+            self.assertEqual((entry["approach"], entry["outcome"]), ("in_range", "mined"))
+            self.assertTrue(result["final_stop_observed"])
+
+    def test_only_enabled_resources_and_a_readable_other_colour_is_skipped(self):
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 900, "resource": "Water"},
+                           (900, 500): {"identity": "asteroid:hp:4000", "distance": 110, "hp": 900, "resource": "Tylium"}})
+            result, _ = self.run_mining(directory, field, resources=("Water",))
+            self.assertEqual(result["mined"], {"Water": 1})
+            self.assertGreater(field.rocks[(900, 500)]["hp"], 0, "Tylium left alone")
+
+    def test_hp_not_falling_gives_the_target_up_with_g_off(self):
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 900,
+                                        "resource": "Tylium", "reach": 50}})
+            result, _ = self.run_mining(directory, field)
+            self.assertEqual(result["targets"][0]["outcome"], "hp_not_falling")
+            self.assertEqual([key for key in field.dispatcher.keys if key == "G"], ["G", "G"])
+            self.assertFalse(result["weapons_left_on"])
+
+    def test_a_hull_below_half_turns_the_weapons_off_and_ends(self):
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 1e9,
+                                        "resource": "Tylium"}})
+            original = field.observe
+            def hit():
+                snapshot = original()
+                if field.dispatcher and field.dispatcher.keys.count("G"):
+                    field.hull = 2400
+                return snapshot
+            field.observe = hit
+            result, _ = self.run_mining(directory, field)
+            self.assertIn("hull_below_half_while_mining", result["reason"])
+            self.assertEqual(field.dispatcher.keys.count("G"), 2)
+            self.assertFalse(result["weapons_left_on"])
+
+    def test_a_stop_while_mining_still_turns_g_off(self):
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 1e9,
+                                        "resource": "Tylium"}})
+            original = field.observe
+            def stop_once_firing():
+                if field.dispatcher and field.dispatcher.keys.count("G") == 1:
+                    (directory / "cancel").touch()
+                return original()
+            field.observe = stop_once_firing
+            result, _ = self.run_mining(directory, field)
+            self.assertEqual(field.dispatcher.keys.count("G"), 2)
+            self.assertTrue(result["cancel_requested"])
+            self.assertFalse(result["weapons_left_on"])
+
+
+class MiningRoamTests(unittest.TestCase):
+    run_mining = MiningTests.run_mining
+
+    def test_nothing_in_reach_flies_toward_the_rocks_and_mines_what_it_finds(self):
+        with scratch_directory() as directory:
+            field = Field({})
+            arrivals = {"count": 0}
+            def scan():
+                # The second view, after one move, has a scanned Tylium rock in range.
+                if field.dispatcher and "PageUp" in field.dispatcher.keys and not field.rocks:
+                    field.rocks[(500, 500)] = {"identity": "asteroid:hp:5000", "distance": 110, "hp": 900,
+                                               "resource": "Tylium", "point": (500, 500)}
+                return {"reason": "visible_pass_complete"}
+            result, passes = self.run_mining(directory, field, scans=scan, targets=1, roam_moves=2)
+            keys = [key for key in field.dispatcher.keys if key != "click"]
+            self.assertEqual(keys, ["PageUp", "PageDown", "G", "G"])
+            self.assertEqual((result["moves"], result["mined"]), (1, {"Tylium": 1}))
+            self.assertTrue(result["final_stop_observed"])
+
+    def test_roams_toward_the_nearest_rock_the_pass_measured(self):
+        with scratch_directory() as directory:
+            field = Field({})
+            far = {"visible_scan": {"rows": [
+                {"point": [900, 400], "status": "outside_scanner_range", "distance": 5200},
+                {"point": [300, 700], "status": "outside_scanner_range", "distance": 4300}]},
+                "reason": "visible_pass_complete"}
+            result, _ = self.run_mining(directory, field, scans=lambda: far, roam_moves=1)
+            heading = result["roams"][0]["heading"]
+            self.assertEqual((heading["kind"], heading["x"], heading["y"]), ("nearest_measured_rock", 300, 700))
+            self.assertEqual(field.steers, 1, "a click beside it, not on it")
+
+    def test_empty_moves_in_a_row_end_the_run(self):
+        with scratch_directory() as directory:
+            field = Field({})
+            result, passes = self.run_mining(directory, field, roam_moves=2)
+            self.assertEqual((result["reason"], result["moves"], len(passes)), ("no_targets_in_reach", 2, 3))
+            self.assertTrue(result["final_stop_observed"])
+
+
+class MiningControllerTests(unittest.TestCase):
+    def test_start_needs_the_still_scene_token_and_at_least_one_resource(self):
+        from bsgo_offline.manual_assist import ManualAssistController
+        from test_manual_assist import request, drained, snapshot
+        from test_manual_scan_toggle import wait_for
+        with scratch_directory() as directory:
+            row, calls = snapshot(), []
+            def runner(name, **kwargs):
+                calls.append((name, kwargs["assessment"].get("resources")))
+                return drained()
+            runner.supports_visible_scan = True
+            controller = ManualAssistController(directory, snapshot_provider=lambda: row,
+                                                runner=runner, clock=lambda: row.acquired_at + .1)
+            body = request(controller)
+            body["assessment_token"] = controller.actions_snapshot()["visible_assessment_context"]["token"]
+            for chosen in (None, [], ["Gold"]):
+                refused = controller.start_action("auto_mine", {**body, "resources": chosen})
+                self.assertEqual(refused["reason"], "mining_resources_required")
+            self.assertTrue(controller.start_action("auto_mine", {**body, "resources": ["Water", "Water"]})["accepted"])
+            wait_for(lambda: calls)
+            self.assertEqual(calls, [("auto_mine", ["Water"])])
+            self.assertTrue(controller.close())
+
+
+if __name__ == "__main__":
+    unittest.main()

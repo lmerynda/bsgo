@@ -110,6 +110,48 @@ def _native_candidates(image):
     return sorted(candidates, key=lambda row: -row["area"])[:64]
 
 
+# Scanned-rock colours on frames resampled from 4K (selected_scan_vision's live
+# bands), as PIL HSV bytes: hue range, minimum saturation, minimum value.
+SCANNED_BANDS = {"Tylium": ((11, 25), 204, 115), "Water": ((149, 161), 153, 77),
+                 "Titanium": ((204, 222), 128, 77)}
+
+
+def scanned_rocks(image, resources=None, *, minimum_area=60):
+    """Scanned rocks of the given resources in the flight view, largest first.
+
+    Rows are {"x", "y", "box", "area", "resource"} in image pixels; area is in
+    native px. A colour blob is a rock to click, not proof of its resource:
+    selecting it and reading the marker confirms that.
+    """
+    view, factor = native_view(image)
+    if view is None:
+        return []
+    hsv = np.asarray(view.convert("HSV"), dtype=np.int16)
+    hue, saturation, value = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    rows = []
+    for resource, ((low, high), min_s, min_v) in SCANNED_BANDS.items():
+        if resources is not None and resource not in resources:
+            continue
+        mask = (hue >= low) & (hue <= high) & (saturation >= min_s) & (value >= min_v)
+        mask[:200] = False
+        mask[925:] = False
+        mask[800:, :690] = False
+        mask[:, 2010:] = False
+        mask[625:925, 1080:1460] = False
+        closed = Image.fromarray(mask.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.MinFilter(3))
+        for left, top, right, bottom, area in _components(np.asarray(closed) > 0):
+            if area < minimum_area or right - left > 160 or bottom - top > 160:
+                continue
+            ys, xs = np.where(mask[top:bottom, left:right])
+            if len(xs) < minimum_area // 2:
+                continue
+            index = np.argmin((xs-xs.mean())**2 + (ys-ys.mean())**2)
+            x, y = left + int(xs[index]), top + int(ys[index])
+            rows.append({"x": round(x * factor), "y": round(y * factor), "area": int(area), "resource": resource,
+                         "box": [round(v * factor) for v in (left, top, right, bottom)]})
+    return sorted(rows, key=lambda row: -row["area"])
+
+
 def dense_heading(image, *, radius=350, minimum=3):
     """An empty-space point inside the densest cluster of brown rocks, or None.
 

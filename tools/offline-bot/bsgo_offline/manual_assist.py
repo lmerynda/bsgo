@@ -21,7 +21,9 @@ ROUTINES = {"scan_nearby_unscanned": ("toggle", "selection_and_scanner"),
             # Experimental: squad-target/G loop gated on the target card; see npc_fight.py.
             "npc_fight": ("toggle", "targeting_and_weapons"),
             # Scan this view, move a little, repeat; see field_scan.py.
-            "scan_field": ("toggle", "selection_scanner_and_navigation")}
+            "scan_field": ("toggle", "selection_scanner_and_navigation"),
+            # Mine scanned asteroids of the chosen resources; see mining.py.
+            "auto_mine": ("toggle", "selection_navigation_and_weapons")}
 # Scanning and mining run while the hull regenerates; below half they stop.
 HULL_FLOOR = .5
 
@@ -31,7 +33,8 @@ def hull_ok(current, maximum):
 
 
 # Routines armed by a still-scene token rather than a selected target.
-VISIBLE_SCANS = ("scan_nearby_unscanned", "scan_field")
+VISIBLE_SCANS = ("scan_nearby_unscanned", "scan_field", "auto_mine")
+MINING_RESOURCES = ("Tylium", "Water", "Titanium")
 TARGET_FIELDS = ("speed", "distance", "asteroid_selected", "target_identity",
                  "target_portrait", "target_max_hp", "hull_current", "hull_max")
 
@@ -517,6 +520,14 @@ class ManualAssistController:
             required = ("clear_corridor", "aligned_heading", "safe_stopped_scene", "flight_point") if name == "approach_current_target" else ("safe_stopped_scene",)
             if not isinstance(assessment, dict) or any(assessment.get(key) is not True for key in required):
                 rejection = rejection or "fresh_supervisor_assessments_required"
+            if name == "auto_mine":
+                # The player's resource toggles ride along with the scene assessment.
+                chosen = request.get("resources")
+                if (not isinstance(chosen, list) or not chosen
+                        or any(item not in MINING_RESOURCES for item in chosen)):
+                    rejection = rejection or "mining_resources_required"
+                elif isinstance(assessment, dict):
+                    assessment = {**assessment, "resources": list(dict.fromkeys(chosen))}
             if name == "scan_selected" and reading and reading["distance"] > 4000:
                 rejection = rejection or "selected_target_outside_scanner_range"
         else:
@@ -663,7 +674,7 @@ class ManualAssistController:
             # An exception after an input acknowledgment cannot certify drain.
             if error and job["input_acknowledged"]:
                 clean = False
-            if (job["name"] in ("approach_current_target", "scan_field") and job["input_acknowledged"]
+            if (job["name"] in ("approach_current_target", "scan_field", "auto_mine") and job["input_acknowledged"]
                     and result.get("final_stop_observed") is not True):
                 clean = False
                 error = error or "navigation_stop_not_observed; ownership retained"

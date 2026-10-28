@@ -50,6 +50,9 @@
   .check { display: flex; gap: 10px; align-items: center; min-height: 36px; padding: 4px 8px; border-radius: 8px; cursor: pointer; }
   .check:hover { background: var(--s1); }
   .check input { width: 18px; height: 18px; accent-color: var(--ok); margin: 0; }
+  .minepick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 2px 4px; color: var(--t2); font-size: 13px; }
+  .minepick label { display: flex; gap: 6px; align-items: center; color: var(--t1); cursor: pointer; }
+  .minepick input { width: 16px; height: 16px; accent-color: var(--ok); margin: 0; }
   .check.sub { padding-left: 22px; font-size: 13px; color: var(--t2); }
   .note { color: var(--t2); font-size: 12px; margin: 6px 0 0; }
 
@@ -116,6 +119,12 @@
       <button class="key" id="k-approach"><span class="label">Approach target</span><kbd>F10</kbd><small></small></button>
       <button class="key" id="k-auto_scan"><span class="label">Auto-scan selections</span><kbd>F11</kbd><small></small></button>
       <button class="key" id="k-scan_field"><span class="label">Scan field</span><small></small></button>
+      <div class="minepick" id="minepick">Mine:
+        <label><input type="checkbox" id="r-Tylium">Tylium</label>
+        <label><input type="checkbox" id="r-Water">Water</label>
+        <label><input type="checkbox" id="r-Titanium">Titanium</label>
+      </div>
+      <button class="key" id="k-auto_mine"><span class="label">Auto-mine</span><small></small></button>
     </div>
     <div class="notice" id="notice" role="status"></div>
   </section>
@@ -171,10 +180,16 @@
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const ROUTINE={scan_view:'scan_nearby_unscanned',approach:'approach_current_target',auto_scan:'auto_scan_selected',scan_field:'scan_field'};
+const ROUTINE={scan_view:'scan_nearby_unscanned',approach:'approach_current_target',auto_scan:'auto_scan_selected',scan_field:'scan_field',auto_mine:'auto_mine'};
 // Scan this view and Scan field are armed by a still view, the others by the selected target.
-const VISIBLE=['scan_nearby_unscanned','scan_field'];
-const LABEL={npc_fight:'Auto-fight',scan_nearby_unscanned:'Scanning this view',approach_current_target:'Approaching target',auto_scan_selected:'Auto-scan on',scan_selected:'Scanning target',scan_field:'Scanning the field'};
+const VISIBLE=['scan_nearby_unscanned','scan_field','auto_mine'];
+// Which resources Auto-mine takes; remembered in this browser only.
+const MINE=['Tylium','Water','Titanium'];
+function mineChoice(){ return MINE.filter(r=>$('r-'+r).checked); }
+function loadMineChoice(){ let saved=null; try { saved=JSON.parse(localStorage.getItem('wingman-mine')||'null'); } catch {}
+  for(const r of MINE) $('r-'+r).checked=Array.isArray(saved)?saved.includes(r):r==='Tylium'; }
+function saveMineChoice(){ try { localStorage.setItem('wingman-mine',JSON.stringify(mineChoice())); } catch {} }
+const LABEL={npc_fight:'Auto-fight',scan_nearby_unscanned:'Scanning this view',approach_current_target:'Approaching target',auto_scan_selected:'Auto-scan on',scan_selected:'Scanning target',scan_field:'Scanning the field',auto_mine:'Mining'};
 const WORDS={
   game_connection_not_attached:'The game is not connected.',controller_not_attached:'The game is not connected.',
   game_client_dimensions_not_control_validated:'Actions need the game at 2560 × 1440.',
@@ -262,9 +277,17 @@ function fieldLine(){
   const found=Object.entries(loop.resources||{}).map(([k,v])=>`${k} ${v}`).join(', ');
   return `${step} ${loop.cycle+(loop.step==='scanning'?1:0)} · ${loop.scans} scans${found?' · '+found:''}`;
 }
+function mineLine(){
+  const loop=routines().auto_mine?.loop; if(!loop) return 'Starting · press again to stop';
+  const step={choosing:'Choosing an asteroid',approaching:'Approaching',mining:'Mining',recharging:'Recharging energy',scanning:'Scanning for more',roaming:'Moving toward rocks'}[loop.step]||'Running';
+  const where=loop.distance?` · ${fmt(loop.distance)} m`:loop.travelled_m?` · ${fmt(loop.travelled_m)} m flown`:'';
+  const done=Object.entries(loop.mined||{}).map(([k,v])=>`${k} ${v}`).join(', ');
+  return `${step}${where} · ${done||'none mined yet'}`;
+}
 function readiness(action){
   const name=ROUTINE[action], r=routines()[name]||{}, active=activeRoutine();
   if(active===name) return {ok:true,running:true};
+  if(name==='auto_mine' && !mineChoice().length) return {ok:false,why:'Pick at least one resource to mine.'};
   if(!connected()) return {ok:false,why:'Waiting for the game.'};
   const blocked=sizeBlock(name); if(blocked) return blocked;
   const paused=control().enabled!==true || actions?.paused!==false;
@@ -330,7 +353,8 @@ async function trigger(action,source){
     }
     const bound=name==='approach_current_target'?checks[kind]:freshToken(kind);
     if(!bound){ notice(prefix+'Waiting for a still view. Stop the ship.'); return; }
-    const d=await post('/api/manual-actions',{action:'start',routine:name,request:{assessment_token:bound.token,supervisor_assessment}});
+    const request={assessment_token:bound.token,supervisor_assessment,...(name==='auto_mine'?{resources:mineChoice()}:{})};
+    const d=await post('/api/manual-actions',{action:'start',routine:name,request});
     if(d.accepted) lastActive=name;
     notice(d.accepted?`${LABEL[name]}.`:human(d.reason||d.error));
   } catch { notice('Start request did not get an answer. Use F8 if anything may be moving.'); }
@@ -488,14 +512,16 @@ function render(){
     const el=$('k-'+action), r=readiness(action), name=ROUTINE[action];
     el.classList.toggle('running',!!r.running); el.classList.toggle('ready',!!r.ok && !r.running);
     el.disabled=inFlight; el.setAttribute('aria-disabled',String(!r.ok));
-    el.querySelector('.label').textContent=r.running?({scan_view:'Stop scanning',approach:'Stop approach',auto_scan:'Turn auto-scan off',scan_field:'Stop field scan'})[action]:
-      ({scan_view:'Scan this view',approach:'Approach target',auto_scan:'Auto-scan selections',scan_field:'Scan field'})[action];
-    el.querySelector('small').textContent=r.running?(action==='scan_field'?fieldLine():'Running · press again to stop'):r.ok?(action==='scan_field'?'Ready · scans, moves a little, scans again':'Ready'):r.why;
+    el.querySelector('.label').textContent=r.running?({scan_view:'Stop scanning',approach:'Stop approach',auto_scan:'Turn auto-scan off',scan_field:'Stop field scan',auto_mine:'Stop mining'})[action]:
+      ({scan_view:'Scan this view',approach:'Approach target',auto_scan:'Auto-scan selections',scan_field:'Scan field',auto_mine:'Auto-mine'})[action];
+    el.querySelector('small').textContent=r.running?(action==='scan_field'?fieldLine():action==='auto_mine'?mineLine():'Running · press again to stop')
+      :r.ok?({scan_field:'Ready · scans, moves a little, scans again',auto_mine:`Ready · ${mineChoice().join(', ')}`}[action]||'Ready'):r.why;
   }
   const canAct=connected() && layout?.control_supported!==false && ctl.enabled===true;
   const npcMode=mode==='npc';
   $('checksec').hidden=npcMode || !connected() || layout?.control_supported===false || !!active;
   for(const action of Object.keys(ROUTINE)) $('k-'+action).hidden=npcMode;
+  $('minepick').hidden=npcMode;
   $('findsec').hidden=npcMode; $('npcsec').hidden=!npcMode;
   $('m-mining').setAttribute('aria-pressed',String(!npcMode)); $('m-npc').setAttribute('aria-pressed',String(npcMode));
   // Never switch away from a running mining routine; stop it first.
@@ -564,6 +590,8 @@ $('k-pause').addEventListener('click',()=>pause());
 for(const action of Object.keys(ROUTINE)) $('k-'+action).addEventListener('click',()=>trigger(action,'button'));
 $('stateaction').addEventListener('click',stateAction);
 $('fitlink').addEventListener('click',()=>stateAction('fit'));
+loadMineChoice();
+for(const r of MINE) $('r-'+r).addEventListener('change',()=>{ saveMineChoice(); render(); });
 $('c-safe').addEventListener('change',e=>{ if(e.target.checked) bindCheck(); else clearChecks(); render(); });
 for(const id of ['c-corridor','c-heading','c-point']) $(id).addEventListener('change',render);
 $('full').addEventListener('click',()=>window.open('/','wingman-dashboard'));

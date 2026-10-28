@@ -1,0 +1,437 @@
+"""Auto-mine: mine scanned asteroids of the chosen resources, then scan for more.
+
+Per target: find scanned rocks of an enabled resource by their scan colour
+(visible_scan_vision.scanned_rocks), click one and confirm on the HUD that it is
+an asteroid, of an enabled resource when the marker colour reads. Within
+`fire_from` (1.2 km) the ship stays and fires. Farther out (up to
+`max_target_distance`) a click on dark space beside the rock steers toward it
+while keeping it selected, PageUp gives full throttle, G goes on at `fire_on`
+(1 km) while still moving, and PageDown comes when the range minus the coast
+(v^2 / 2a with a = 2.75 m/s^2, measured live: ~160 m from 30 m/s) reaches
+`stop_at` (700 m), to end 600-800 m out.
+Mining is watched by the target's HP; when the asteroid is gone G goes off
+(G is a toggle that stays on after a kill), and HP not falling for
+`stall_seconds` gives the target up. Energy is let recover between targets.
+With no target left, one visible scan pass looks for respawned rocks; still
+none and the ship flies up to `roam_distance` toward the densest rocks
+(dense_heading, as Scan field) and looks again; `roam_moves` empty moves in a
+row end the run. A hull below half ends it at once; mining goes on while the
+hull regenerates. G off and PageDown are always
+allowed through, also after a stop request.
+"""
+from collections import Counter
+from pathlib import Path
+import time
+
+from .artifacts import plain
+from .diagnostics import DiagnosticRun, _write_json
+from .input import RecordingInputBackend
+from .manual_assist import hull_ok
+from .visible_scan_vision import dense_heading, scanned_rocks
+
+RESOURCES = ("Tylium", "Water", "Titanium")
+
+
+def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_runner, configuration,
+               profile, frame_size, cancel_file, scope="native", targets=None, fire_from=1200.,
+               fire_on=1000., stop_at=700., max_target_distance=2500., stall_seconds=12.,
+               approach_seconds=120., energy_ready=.8, energy_wait=60., stop_timeout=30.,
+               turn_seconds=1., deceleration=2.75, roam_distance=1000., roam_moves=5,
+               focused=None, focus_wait=300., delivery_timeout=1.5, weapons_state=None, moving_state=None):
+    """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
+    gate to keep letting G off / PageDown through (as Auto-fight's guns)."""
+    resources = tuple(name for name in RESOURCES if name in (resources or ()))
+    if scope not in ("native", "synthetic"):
+        raise ValueError("scope")
+    if not resources:
+        raise ValueError("resources")
+    if not 0 < stop_at < fire_on <= fire_from < max_target_distance:
+        raise ValueError("ranges")
+    output, cancel_path = Path(output), Path(cancel_file).resolve()
+    diagnostic = DiagnosticRun(output / "mining", mode=scope + "_mining",
+        configuration={**configuration, "resources": list(resources), "fire_from": fire_from, "fire_on": fire_on,
+                       "stop_at": stop_at, "max_target_distance": max_target_distance,
+                       "stall_seconds": stall_seconds, "cancel_file": str(cancel_path)},
+        frame_capacity=1, max_frames=1)
+    backend = RecordingInputBackend(session_id="mining-" + diagnostic.journal.run_id,
+        layout_id=profile, width=frame_size[0], height=frame_size[1], journal=diagnostic.journal)
+    weapons_state = weapons_state if weapons_state is not None else {}
+    moving_state = moving_state if moving_state is not None else {}
+    weapons_state["on"] = moving_state["on"] = False
+    mined, skipped = Counter(), Counter()
+    result = {"state": "blocked", "reason": "not_started", "resources_enabled": list(resources),
+              "mined": {}, "targets": [], "skipped": {}, "scans": 0, "moves": 0, "loop": None,
+              "final_stop_observed": True, "weapons_left_on": False,
+              "unverified": ["yield", "cargo", "flight_corridor"]}
+    shutdown, error, dispatcher = {}, None, None
+    tried = []  # identities given up in this run
+    nearest_far = [None]  # the closest out-of-range rock the last pass measured
+
+    def canceled():
+        try:
+            return cancel_path.exists()
+        except OSError:
+            return True
+
+    def field(snapshot, name):
+        value = snapshot.fields.get(name) if snapshot is not None else None
+        return value.value if value and value.valid and value.observed_at == snapshot.acquired_at else None
+
+    def latest():
+        try:
+            snapshot = observe()
+        except Exception:
+            return None
+        return snapshot if snapshot is not None and snapshot.healthy else None
+
+    def fresh(after, timeout=2.):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            snapshot = latest()
+            if snapshot is not None and snapshot.acquired_at > after:
+                return snapshot
+            time.sleep(.05)
+        return None
+
+    def hull_ok_now(snapshot):
+        """At least half the hull, as a share of the maximum (it regenerates while
+        working, and an improved hull only changes the maximum)."""
+        hull, maximum = field(snapshot, "hull_current"), field(snapshot, "hull_max")
+        return type(hull) in (int, float) and type(maximum) in (int, float) and hull_ok(hull, maximum)
+
+    def hull_lost(snapshot):
+        return field(snapshot, "hull_current") is not None and not hull_ok_now(snapshot)
+
+    def energy(snapshot):
+        telemetry = field(snapshot, "ship_telemetry")
+        if not isinstance(telemetry, dict) and not hasattr(telemetry, "get"):
+            return None
+        current, maximum = telemetry.get("energy_current"), telemetry.get("energy_max")
+        return current / maximum if type(current) in (int, float) and type(maximum) in (int, float) and maximum else None
+
+    # Clicks, thrust and G on need a fresh image with at least half the hull; G off and PageDown always go.
+    def allowed(record):
+        if record.key == "PageDown" or (record.key == "G" and weapons_state["on"]):
+            return True
+        return (record.kind == "mouse_click" or record.key in ("G", "PageUp")) and not canceled() \
+            and hull_ok_now(latest())
+    backend.set_delivery_contract(allowed)
+
+    def publish(step, **extra):
+        result["loop"] = {"step": step, "mined": dict(mined), "targets": len(result["targets"]),
+                          "scans": result["scans"], **extra}
+        diagnostic.update_execution(phase=step, loop=plain(result["loop"]),
+            progress=f"{sum(mined.values())} asteroids mined", processing="mining scanned asteroids",
+            waiting_for=step, expected_next_step="stop with F8 or the panel")
+
+    def delivered(first, last, label):
+        deadline = time.monotonic() + delivery_timeout
+        while time.monotonic() < deadline:
+            done = {row.request_sequence: row for row in dispatcher.deliveries()}
+            if dispatcher.error:
+                raise RuntimeError(dispatcher.error)
+            if first.sequence in done and last.sequence in done:
+                if done[first.sequence].outcome != "injected":
+                    raise RuntimeError(f"{label}_not_delivered: {done[first.sequence].outcome}")
+                return done[last.sequence].at
+            time.sleep(.01)
+        raise RuntimeError(label + "_delivery_timeout")
+
+    def wait_focus():
+        """Captures and inputs need the game in front: wait for it rather than fail
+        (clicking into another window, such as a chat, takes the focus away)."""
+        if focused is None or focused():
+            return
+        until = time.monotonic() + focus_wait
+        while time.monotonic() < until and not canceled():
+            publish("waiting_for_game_focus")
+            time.sleep(.5)
+            if focused():
+                time.sleep(.5)  # let the window settle in front before capturing
+                return
+        if not canceled():
+            raise RuntimeError("game_window_not_in_front")
+
+    def press(key):
+        if not (key == "PageDown" or key == "G" and weapons_state["on"]):
+            wait_focus()  # cleanup keys go at once; the dispatcher still checks focus
+        down, up = backend.press_key(key, reason="mining_" + key.lower())
+        return delivered(down, up, key)
+
+    def click(x, y, reason):
+        wait_focus()
+        record = backend.click_mouse(x, y, reason=reason)
+        return delivered(record, record, reason)
+
+    def weapons(on):
+        if weapons_state["on"] != on:
+            # The flag changes only once G is delivered: while it is still on, the
+            # gates let the off press through even after a stop or a hull below half.
+            press("G")
+            weapons_state["on"] = on
+
+    def stop_ship():
+        if not moving_state["on"]:
+            return
+        at = press("PageDown")
+        deadline, zero = time.monotonic() + stop_timeout, 0
+        while time.monotonic() < deadline:
+            snapshot = fresh(at)
+            if snapshot is not None:
+                at = snapshot.acquired_at
+                zero = zero + 1 if field(snapshot, "speed") == 0 else 0
+                if zero >= 2:
+                    moving_state["on"] = False
+                    result["final_stop_observed"] = True
+                    return
+        raise RuntimeError("stop_not_observed")
+
+    def selected(snapshot):
+        if field(snapshot, "asteroid_selected") is not True:
+            return None
+        identity, distance = field(snapshot, "target_identity"), field(snapshot, "distance")
+        if not isinstance(identity, str) or type(distance) not in (int, float):
+            return None
+        return {"identity": identity, "distance": distance, "hp": field(snapshot, "target_current_hp"),
+                "resource": field(snapshot, "selected_scan_resource"),
+                "scan_state": field(snapshot, "selected_marker_scan_state"),
+                "track": field(snapshot, "selection_track_id")}
+
+    def capture():
+        wait_focus()
+        try:
+            return frame()
+        except Exception:
+            wait_focus()  # focus left during the capture: once more when it is back
+            return frame()
+
+    def pick_target():
+        """Click scanned rocks of enabled resources until one verifies; None when none does."""
+        image = capture()
+        rows = scanned_rocks(image, resources) if image is not None else []
+        for row in rows[:8]:
+            if canceled():
+                return None
+            at = click(row["x"], row["y"], "mining_select")
+            snapshot = fresh(at + .3)
+            target = selected(snapshot)
+            if target is None or target["identity"] in tried:
+                continue
+            # A readable marker colour must agree; an unreadable one keeps the clicked colour.
+            if target["resource"] is not None and target["resource"] not in resources:
+                tried.append(target["identity"])
+                skipped["other_resource"] += 1
+                continue
+            if target["distance"] > max_target_distance:
+                skipped["too_far"] += 1
+                continue
+            return {**target, "resource": target["resource"] or row["resource"], "point": [row["x"], row["y"]]}
+        return None
+
+    def approach(target):
+        """Steer and fly until `stop_at` (plus the coast) is reached; G on at `fire_on`."""
+        steer_beside(capture(), target["point"])
+        time.sleep(turn_seconds)
+        moving_state["on"] = True
+        result["final_stop_observed"] = False
+        last = press("PageUp")
+        best, best_at = target["distance"], time.monotonic()
+        deadline = time.monotonic() + approach_seconds
+        while time.monotonic() < deadline:
+            if canceled():
+                return "stopped"
+            snapshot = fresh(last)
+            if snapshot is None:
+                continue
+            last = snapshot.acquired_at
+            if hull_lost(snapshot):
+                raise RuntimeError("hull_below_half_during_approach")
+            now = selected(snapshot)
+            if now is None or now["identity"] != target["identity"]:
+                return "target_lost"
+            speed = field(snapshot, "speed") or 0
+            if now["distance"] <= fire_on:
+                weapons(True)
+            if now["distance"] - speed * speed / (2 * deceleration) <= stop_at:
+                return "in_range"
+            if now["distance"] < best - 5:
+                best, best_at = now["distance"], time.monotonic()
+            elif time.monotonic() - best_at > 8:
+                return "not_closing"  # flying past or around it
+            publish("approaching", distance=now["distance"])
+        return "approach_timeout"
+
+    def mine(target):
+        weapons(True)
+        hp, hp_at, last = target["hp"], time.monotonic(), time.monotonic()
+        while True:
+            if canceled():
+                return "stopped"
+            snapshot = fresh(last)
+            if snapshot is None:
+                continue
+            last = snapshot.acquired_at
+            if hull_lost(snapshot):
+                raise RuntimeError("hull_below_half_while_mining")
+            now = selected(snapshot)
+            if now is None or now["identity"] != target["identity"]:
+                return "mined" if field(snapshot, "asteroid_selected") is False else "target_lost"
+            if type(now["hp"]) in (int, float) and (hp is None or now["hp"] < hp):
+                hp, hp_at = now["hp"], time.monotonic()
+            elif time.monotonic() - hp_at > stall_seconds:
+                return "hp_not_falling"
+            publish("mining", distance=now["distance"], hp=hp, resource=target["resource"])
+
+    def steer_beside(image, point):
+        """Click dark space beside a rock: that steers toward it and keeps the selection."""
+        if image is None:
+            return False
+        luma = image.convert("L")
+        for dx, dy in ((0, -110), (110, 0), (-110, 0), (0, 110), (80, -80), (-80, -80)):
+            x, y = point[0] + dx, point[1] + dy
+            if not (8 <= x < image.width - 8 and 8 <= y < image.height - 8):
+                continue
+            histogram = luma.crop((x - 8, y - 8, x + 8, y + 8)).histogram()
+            if sum(count * level for level, count in enumerate(histogram)) / 256 < 25:
+                click(x, y, "mining_steer")
+                return True
+        return False
+
+    def roam():
+        """Fly up to `roam_distance` toward the nearest rock the last pass measured
+        beyond scanner range, else toward the densest rocks; distance from the HUD speed."""
+        image = capture()
+        heading = None
+        if nearest_far[0] is not None:
+            heading = {"x": nearest_far[0]["point"][0], "y": nearest_far[0]["point"][1],
+                       "distance": nearest_far[0]["distance"], "kind": "nearest_measured_rock"}
+            if not steer_beside(image, nearest_far[0]["point"]):
+                heading = None
+        if heading is None:
+            heading = dense_heading(image) if image is not None else None
+            if heading:
+                heading = {**heading, "kind": "densest_rocks"}
+                click(heading["x"], heading["y"], "mining_roam_heading")
+        nearest_far[0] = None  # measured from the old spot; the next pass measures anew
+        if heading:
+            time.sleep(turn_seconds)
+        moving_state["on"] = True
+        result["final_stop_observed"] = False
+        last, travelled, speed = press("PageUp"), 0., 0.
+        result["moves"] += 1
+        deadline = time.monotonic() + approach_seconds
+        while time.monotonic() < deadline and travelled < roam_distance - 150:
+            if canceled():
+                break
+            snapshot = fresh(last)
+            if snapshot is None:
+                continue
+            if hull_lost(snapshot):
+                raise RuntimeError("hull_below_half_while_moving")
+            reading = field(snapshot, "speed")
+            speed = reading if type(reading) in (int, float) and reading >= 0 else speed
+            travelled += speed * (snapshot.acquired_at - last)
+            last = snapshot.acquired_at
+            publish("roaming", travelled_m=round(travelled), heading=heading)
+        stop_ship()
+        result.setdefault("roams", []).append({"heading": heading, "travelled_m": round(travelled)})
+
+    def wait_energy():
+        until = time.monotonic() + energy_wait
+        while time.monotonic() < until and not canceled():
+            level = energy(latest())
+            if level is None or level >= energy_ready:
+                return
+            publish("recharging", energy=round(level, 2))
+            time.sleep(.5)
+
+    try:
+        diagnostic.attach(worker=None, store=None, coordinator=None, backend=backend)
+        start = latest()
+        if field(start, "speed") != 0 or not hull_ok_now(start):
+            raise RuntimeError("stopped_ship_with_half_hull_required")
+        dispatcher = dispatcher_factory(backend, diagnostic.journal)
+        diagnostic.attach_dispatcher(dispatcher)
+        dispatcher.start()
+        rescanned, empty_moves = False, 0
+        while not canceled() and (targets is None or len(result["targets"]) < targets):
+            wait_energy()
+            publish("choosing")
+            target = pick_target()
+            if target is None:
+                if rescanned:
+                    if empty_moves >= roam_moves:
+                        result.update(state="recorded", reason="no_targets_in_reach")
+                        break
+                    roam()
+                    empty_moves += 1
+                    rescanned = False
+                    continue
+                publish("scanning")
+                wait_focus()
+                outcome = pass_runner(output / f"scan-{result['scans'] + 1:03d}")
+                result["scans"] += 1
+                if "not foreground" in str(outcome.get("reason")) and not canceled():
+                    continue  # the pass lost the game's focus: wait for it and scan again
+                far = [row for row in (outcome.get("visible_scan") or {}).get("rows", ())
+                       if row.get("status") == "outside_scanner_range" and row.get("distance")]
+                nearest_far[0] = min(far, key=lambda row: row["distance"]) if far else None
+                rescanned = True
+                if outcome.get("reason") == "cancel_requested":
+                    break
+                continue
+            rescanned, empty_moves = False, 0
+            entry = {"identity": target["identity"], "resource": target["resource"],
+                     "distance": target["distance"], "hp": target["hp"]}
+            result["targets"].append(entry)
+            if target["distance"] > fire_from:
+                publish("approaching", distance=target["distance"])
+                entry["approach"] = approach(target)
+                stop_ship()
+                if entry["approach"] not in ("in_range",):
+                    weapons(False)
+                    tried.append(target["identity"])
+                    skipped[entry["approach"]] += 1
+                    continue
+            entry["outcome"] = mine(target)
+            weapons(False)
+            if entry["outcome"] == "mined":
+                mined[target["resource"]] += 1
+            else:
+                tried.append(target["identity"])
+                skipped[entry["outcome"]] += 1
+        else:
+            result.update(state="recorded", reason="stopped" if canceled() else "target_limit_reached")
+        if result["reason"] == "not_started":
+            result.update(state="recorded", reason="stopped")
+    except Exception as exc:
+        error = f"{type(exc).__name__}: {exc}"
+        result.update(state="blocked", reason=error)
+    finally:
+        if dispatcher:
+            for cleanup in (lambda: weapons(False), stop_ship):
+                try:
+                    cleanup()
+                except Exception as exc:
+                    error = error or f"cleanup_failure: {type(exc).__name__}: {exc}"
+            try:
+                shutdown["dispatcher"] = dispatcher.stop(2)
+            except Exception as exc:
+                shutdown["dispatcher"] = False
+                error = error or f"dispatcher_stop_failure: {type(exc).__name__}: {exc}"
+        else:
+            shutdown["dispatcher"] = True
+        try:
+            backend.cancel(reason="mining_finished")
+            backend.flush_journal()
+        except Exception as exc:
+            error = error or f"input_cancel_failure: {type(exc).__name__}: {exc}"
+        shutdown["input_idle"] = not backend.pending_requests and not backend.held_keys
+        shutdown["recognition"] = shutdown["source"] = True  # passes own and close their own
+    result.update(mined=dict(mined), skipped=dict(skipped), weapons_left_on=weapons_state["on"],
+                  final_stop_observed=not moving_state["on"], cancel_requested=canceled())
+    report = diagnostic.close(shutdown=shutdown, result=result, error=error)
+    report["result"] = plain(result)
+    _write_json(diagnostic.directory / "report.json", report)
+    return {**result, "run_id": diagnostic.journal.run_id, "shutdown": shutdown,
+            "complete_diagnostics": report["complete_diagnostics"]}

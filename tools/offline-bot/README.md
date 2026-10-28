@@ -1031,6 +1031,29 @@ of ~860 m toward clusters of 17 and 23 rocks gave 27 (21 in the second view).
 Every Z was counted by the game's scan quest. It does not see obstacles or know
 where the field ends, so watch it.
 
+**Auto-mine** (`auto_mine`, panel button under the Mine: Tylium / Water /
+Titanium toggles, remembered per browser; CLI `start auto_mine --resources
+Tylium`) mines scanned asteroids of the chosen resources (`mining.py`). It finds
+scanned rocks by their scan colour (`visible_scan_vision.scanned_rocks`), clicks
+one and checks the HUD: an asteroid, of a chosen resource when the marker colour
+reads. Within 1.2 km the ship stays and fires (G). Up to 2.5 km it clicks dark
+space beside the rock (that steers and keeps the selection), throttles up, turns
+G on at 1 km and presses PageDown when range minus the coast (v^2 / 5.5 m) is
+700 m, to end 600-800 m out. HP is watched: when the asteroid is gone G goes off
+(G stays on after a kill), and HP not falling for 12 s gives the target up.
+Energy recovers to 80% between targets. With nothing in reach it runs one scan
+pass, then flies up to 1 km toward the nearest rock that pass measured (else the
+densest rocks), at most five empty moves in a row. Half the hull or less ends
+it; G off and PageDown get through after a stop. When the game is not in front
+it waits for it, up to 5 minutes.
+
+Status: the pieces were checked live by hand at 4K (a selected Tylium rock at
+959 m mined 5414 HP to 0 in ~15 s, also at 1152 m; energy 977 to 139 over two
+rocks, back in ~30 s; the steering click keeps the selection). The routine's
+first live run scanned and roamed toward a rock 4 km out while closer asteroids
+were around, then stopped when the player took the game's focus. Not yet
+proven: a full live mining cycle; trying every rock in view before roaming.
+
 The human-selected auto-scan toggle (F11) is the scan aid while the player
 flies. Enabling it requires a fresh stopped-scene assessment, once; it can be
 enabled before an asteroid is selected when a fresh healthy image verifies no

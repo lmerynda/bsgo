@@ -80,7 +80,7 @@ class Wingman:
         time.sleep(.5)
         return user32.GetForegroundWindow() == hwnd
 
-    def start(self, routine):
+    def start(self, routine, resources=None):
         if not self.focus():
             return {"accepted": False, "reason": "game_window_not_foreground"}
         a = self.get("/api/manual-actions")
@@ -88,7 +88,7 @@ class Wingman:
             enabled = self.enable()
             if not enabled.get("accepted"): return enabled
             a = self.get("/api/manual-actions")
-        context = a.get("visible_assessment_context" if routine in ("scan_nearby_unscanned", "scan_field")
+        context = a.get("visible_assessment_context" if routine in ("scan_nearby_unscanned", "scan_field", "auto_mine")
                         else "assessment_context") or {}
         now = a.get("server_monotonic")
         if not context.get("token") or not isinstance(now, (int, float)) or now >= context.get("expires_at", 0):
@@ -96,6 +96,7 @@ class Wingman:
         request = {"assessment_token": context["token"],
                    "supervisor_assessment": {k: True for k in ASSESSMENT.get(routine, ("safe_stopped_scene",))}}
         if routine == "npc_fight": request = {}
+        if resources: request["resources"] = list(resources)
         return self.post("/api/manual-actions", {"action": "start", "routine": routine, "request": request})
 
     def stop(self, routine):
@@ -130,6 +131,8 @@ def main(argv=None):
         c = sub.add_parser(name); c.add_argument("routine")
     sub.choices["start"].add_argument("--wait", type=float, default=0,
                                       help="seconds to wait for the routine to finish")
+    sub.choices["start"].add_argument("--resources", nargs="+", choices=("Tylium", "Water", "Titanium"),
+                                      help="auto_mine: which resources to mine")
     args = p.parse_args(argv)
     w = Wingman(args.port)
     if args.command == "status": out = w.status()
@@ -140,7 +143,7 @@ def main(argv=None):
     elif args.command == "shot": out = w.shot(args.path, args.crop)
     elif args.command == "stop": out = {k: v for k, v in w.stop(args.routine).items() if k != "state"}
     else:
-        out = w.start(args.routine)
+        out = w.start(args.routine, args.resources)
         deadline = time.monotonic()+args.wait
         while out.get("accepted") and time.monotonic() < deadline:
             time.sleep(.5)

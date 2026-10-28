@@ -144,34 +144,47 @@ class GuardedManualRoutines:
                 profile=self.profile, frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope,
                 observe=self.snapshot_provider, expected_target=expected_target)
             return {**result, "manual_assist": True, "routine": name}
+        def scan_view(path):
+            from .visible_scan_probe import run_visible_scan_pass
+            return run_visible_scan_pass(path, source_factory=lambda: self.source_factory(.5),
+                recognizer_factory=self.recognizer_factory, dispatcher_factory=dispatcher,
+                profile=self.profile, expected_window_id=self.window_id, frame_size=self.frame_size,
+                expected_scene=expected_target, configuration=self.configuration, scope=self.scope,
+                safe_scene_assessed=assessment.get('safe_stopped_scene') is True, cancel_file=cancel_file)
+        def frame():
+            # One fresh capture (headings, scanned rocks); a pass's own source is closed by now.
+            from threading import Event
+            source = self.source_factory(.5)
+            try:
+                sample = source.next_sample(Event())
+                return sample.to_image() if sample is not None else None
+            finally:
+                source.close()
         if name == "scan_field":
             from .field_scan import run_field_scan
-            from .visible_scan_probe import run_visible_scan_pass
             on_progress(output / "moves")
             moving = {"on": False}
             def move_dispatcher(backend, journal):
                 # Stop/pause still let the PageDown that ends a move through.
                 return self.dispatcher_factory(DeliveryGatedBackend(backend,
                     lambda: may_deliver() or moving["on"], on_delivery), journal)
-            def scan_view(path):
-                return run_visible_scan_pass(path, source_factory=lambda: self.source_factory(.5),
-                    recognizer_factory=self.recognizer_factory, dispatcher_factory=dispatcher,
-                    profile=self.profile, expected_window_id=self.window_id, frame_size=self.frame_size,
-                    expected_scene=expected_target, configuration=self.configuration, scope=self.scope,
-                    safe_scene_assessed=assessment.get('safe_stopped_scene') is True, cancel_file=cancel_file)
-            def frame():
-                # One fresh capture for the heading: the pass's own source is closed by now.
-                from threading import Event
-                source = self.source_factory(.5)
-                try:
-                    sample = source.next_sample(Event())
-                    return sample.to_image() if sample is not None else None
-                finally:
-                    source.close()
             return run_field_scan(output, pass_runner=scan_view, dispatcher_factory=move_dispatcher,
                 observe=self.snapshot_provider, configuration=self.configuration, profile=self.profile,
                 frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope, moving_state=moving,
                 frame=frame)
+        if name == "auto_mine":
+            from .mining import run_mining
+            on_progress(output / "mining")
+            weapons, moving = {"on": False}, {"on": False}
+            def mining_dispatcher(backend, journal):
+                # Stop/pause still let G off and the PageDown that ends an approach through.
+                return self.dispatcher_factory(DeliveryGatedBackend(backend,
+                    lambda: may_deliver() or weapons["on"] or moving["on"], on_delivery), journal)
+            return run_mining(output, resources=assessment.get("resources") or (), dispatcher_factory=mining_dispatcher,
+                observe=self.snapshot_provider, frame=frame, pass_runner=scan_view,
+                configuration=self.configuration, profile=self.profile, frame_size=self.frame_size,
+                cancel_file=cancel_file, scope=self.scope, weapons_state=weapons, moving_state=moving,
+                focused=self._game_in_front if self.scope == "native" else None)
         if name == "scan_nearby_unscanned":
             from .visible_scan_probe import run_visible_scan_pass
             on_progress(output)
@@ -242,6 +255,14 @@ class GuardedManualRoutines:
             sample_interval=5., baseline_seconds=12., stop_seconds=35., brake_at=800.)
         legs.append(slow)
         return self._result(legs, slow["state"], slow["reason"])
+
+    def _game_in_front(self):
+        """Whether the game window (window_id "pid:hwnd") is the foreground window."""
+        import ctypes
+        try:
+            return ctypes.windll.user32.GetForegroundWindow() == int(str(self.window_id).split(":")[1])
+        except (AttributeError, IndexError, ValueError, OSError):
+            return False
 
     @staticmethod
     def _result(legs, state, reason):

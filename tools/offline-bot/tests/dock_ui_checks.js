@@ -23,7 +23,7 @@ const text=v=>({textContent:String(v)});
 const elements={};
 function el(id){return elements[id]||=new Element('div',id);}
 // Build the static children the script queries inside each key button.
-for(const [action,key] of [['scan_view','F9'],['approach','F10'],['auto_scan','F11'],['npc_fight','F9'],['scan_field','']]){
+for(const [action,key] of [['scan_view','F9'],['approach','F10'],['auto_scan','F11'],['npc_fight','F9'],['scan_field',''],['auto_mine','']]){
   const b=el('k-'+action),label=new Element('span'),kbd=new Element('kbd'),small=new Element('small');
   label.className='label';kbd.own=key;b.children=[label,kbd,small];}
 {const b=el('k-pause'),label=new Element('span'),kbd=new Element('kbd');label.className='label';kbd.own='F8';b.children=[label,kbd];}
@@ -74,6 +74,19 @@ const readyActions=(extra={})=>({actual_mode:'manual',mode_pending:false,paused:
 async function boot(startup,actions){S.startup=startup;S.actions=actions;vm.runInContext(script,ctx);await flush();}
 
 const scenarios={
+  async mining_needs_a_resource_and_sends_the_chosen_ones(){
+    // The fake page has no storage, so Tylium is the default choice.
+    await boot(connected(),readyActions({routines:{...readyActions().routines,auto_mine:{...idleRoutine}}}));
+    assert.equal(el('r-Tylium').checked,true);
+    el('r-Tylium').checked=false;el('r-Tylium').fire('change');await poll();
+    assert.equal(small('auto_mine'),'Pick at least one resource to mine.');
+    tick('r-Water');await poll();
+    assert.equal(small('auto_mine'),'Ready · Water');
+    posts.length=0;await click('k-auto_mine');
+    const start=posts.find(row=>row.body.action==='start');
+    assert.deepEqual(start.body.request.resources,['Water']);
+    assert.equal(start.body.routine,'auto_mine');
+  },
   async status_not_connected(){
     await boot({phase:'not_connected',retry_available:true,reason:'game_connection_not_attached',action_control:{enabled:false}},{routines:{}});
     let s=status();assert.equal(s.title,'Waiting for game');assert.equal(s.act,'Find game window');assert.equal(s.line,'The game is not connected.');
