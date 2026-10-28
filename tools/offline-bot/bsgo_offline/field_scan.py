@@ -1,12 +1,15 @@
 """Scan field: scan this view, move a little, scan the new view; repeat until stopped.
 
-Each cycle runs the bounded visible pass (visible_scan_probe), then one short
-move: PageUp (full throttle) for `move_seconds` (4 s reached only ~9 m/s and
-barely changed the view live, hence 10), PageDown, and two fresh images
-reading speed 0 before the next pass. The pass's selecting clicks turn the ship
-toward rocks, so the move tends to go into the field. Hull loss at any point
-ends the run; PageDown is always allowed through, also after a stop request.
-It reads the dashboard's live observations for the move, like Auto-fight.
+Each cycle runs the bounded visible pass (visible_scan_probe), then one move of
+at most `max_distance` m toward the next dense spot: a left click on empty space
+inside the densest cluster of brown (unscanned or out-of-range) rocks steers
+the ship there (visible_scan_vision.dense_heading), PageUp gives full throttle,
+and the distance is added up from the HUD speed on each fresh image; PageDown
+comes `brake_margin` m early for the coast, then two fresh images must read
+speed 0 before the next pass. Without a dense spot the ship flies on as it
+faces. Hull loss at any point ends the run; PageDown is always allowed through,
+also after a stop request. It reads the dashboard's live observations, like
+Auto-fight, and one fresh frame per move from `frame` for the heading.
 """
 from collections import Counter
 from pathlib import Path
@@ -15,6 +18,7 @@ import time
 from .artifacts import plain
 from .diagnostics import DiagnosticRun, _write_json
 from .input import RecordingInputBackend
+from .visible_scan_vision import dense_heading
 
 # Pass outcomes after which the run cannot go on (anything else: move and rescan).
 FATAL = ("cancel_requested", "fresh_stationary_full_hull_scene_required", "energy_reserve_unverified_or_low",
@@ -22,24 +26,26 @@ FATAL = ("cancel_requested", "fresh_stationary_full_hull_scene_required", "energ
 
 
 def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configuration, profile, frame_size,
-                   cancel_file, scope="native", cycles=None, move_seconds=10., stop_timeout=30.,
+                   cancel_file, scope="native", cycles=None, frame=None, max_distance=1000.,
+                   brake_margin=150., max_move_seconds=60., stop_timeout=30., turn_seconds=1.5,
                    delivery_timeout=1.5, moving_state=None):
     """`moving_state["on"]` is True from PageUp until the stop is seen, so the
     caller's stop/pause gate still lets the stop key through (as Auto-fight's G)."""
     if scope not in ("native", "synthetic"):
         raise ValueError("scope")
-    if type(move_seconds) not in (int, float) or not .5 <= move_seconds <= 15:
-        raise ValueError("move_seconds")
+    if type(max_distance) not in (int, float) or not 0 < brake_margin < max_distance <= 1000:
+        raise ValueError("max_distance")
     if cycles is not None and (type(cycles) is not int or cycles < 1):
         raise ValueError("cycles")
     output, cancel_path = Path(output), Path(cancel_file).resolve()
     diagnostic = DiagnosticRun(output / "moves", mode=scope + "_field_scan",
-        configuration={**configuration, "move_seconds": move_seconds, "stop_timeout": stop_timeout,
+        configuration={**configuration, "max_distance": max_distance, "brake_margin": brake_margin,
+                       "max_move_seconds": max_move_seconds, "stop_timeout": stop_timeout,
                        "cycles": cycles, "cancel_file": str(cancel_path)}, frame_capacity=1, max_frames=1)
     backend = RecordingInputBackend(session_id="field-scan-" + diagnostic.journal.run_id,
         layout_id=profile, width=frame_size[0], height=frame_size[1], journal=diagnostic.journal)
     totals = Counter()
-    result = {"state": "blocked", "reason": "not_started", "cycles": 0, "moves": 0, "passes": [],
+    result = {"state": "blocked", "reason": "not_started", "cycles": 0, "moves": 0, "passes": [], "legs": [],
               "resources": {}, "final_stop_observed": True, "loop": None,
               "unverified": ["scan_effect", "resource_quantity", "flight_corridor"]}
     shutdown, error, dispatcher = {}, None, None
@@ -68,9 +74,9 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
         hull, maximum = field(snapshot, "hull_current"), field(snapshot, "hull_max")
         return type(hull) in (int, float) and hull > 0 and hull == maximum == hull_max[0]
 
-    # Thrust only on a fresh full-hull image; the stop key is cleanup and always goes.
+    # Steer and thrust only on a fresh full-hull image; the stop key is cleanup and always goes.
     backend.set_delivery_contract(lambda record: record.key == "PageDown" or (
-        record.key == "PageUp" and not canceled() and hull_full(latest())))
+        (record.key == "PageUp" or record.kind == "mouse_click") and not canceled() and hull_full(latest())))
 
     def publish(step, **extra):
         result["loop"] = {"step": step, "cycle": result["cycles"], "moves": result["moves"],
@@ -81,19 +87,22 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
             processing="scanning a view, then moving a little", waiting_for=step,
             expected_next_step="stop with F8 or the panel")
 
-    def press(key):
-        down, up = backend.press_key(key, reason="field_scan_" + key.lower())
+    def delivered(first, last, label):
         deadline = time.monotonic() + delivery_timeout
         while time.monotonic() < deadline:
             done = {row.request_sequence: row for row in dispatcher.deliveries()}
             if dispatcher.error:
                 raise RuntimeError(dispatcher.error)
-            if down.sequence in done and up.sequence in done:
-                if done[down.sequence].outcome != "injected":
-                    raise RuntimeError(f"{key}_not_delivered: {done[down.sequence].outcome}")
-                return done[up.sequence].at
+            if first.sequence in done and last.sequence in done:
+                if done[first.sequence].outcome != "injected":
+                    raise RuntimeError(f"{label}_not_delivered: {done[first.sequence].outcome}")
+                return done[last.sequence].at
             time.sleep(.01)
-        raise RuntimeError(key + "_delivery_timeout")
+        raise RuntimeError(label + "_delivery_timeout")
+
+    def press(key):
+        down, up = backend.press_key(key, reason="field_scan_" + key.lower())
+        return delivered(down, up, key)
 
     def stopped_after(at):
         """Two fresh images after `at` that read speed 0; False on timeout or hull loss."""
@@ -108,29 +117,54 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
             time.sleep(.1)
         return False
 
+    def heading():
+        """Where the next dense spot is, from one fresh frame; None flies on as the ship faces."""
+        if frame is None:
+            return None
+        try:
+            image = frame()
+        except Exception:
+            return None
+        return dense_heading(image) if image is not None else None
+
     def move():
         snapshot = latest()
         if field(snapshot, "speed") != 0 or not hull_full(snapshot):
             raise RuntimeError("stopped_full_hull_image_required_before_move")
+        leg = {"heading": heading(), "travelled_m": 0.}
+        result["legs"].append(leg)
         result["final_stop_observed"] = False
-        publish("moving")
+        publish("steering" if leg["heading"] else "moving", heading=leg["heading"])
         moving_state["on"] = True
-        press("PageUp")
+        if leg["heading"]:
+            pace = backend.click_mouse(leg["heading"]["x"], leg["heading"]["y"], reason="field_scan_heading")
+            delivered(pace, pace, "heading_click")
+            time.sleep(turn_seconds)  # let the turn start before thrust
+        publish("moving", heading=leg["heading"])
+        last_at = press("PageUp")
         result["moves"] += 1
-        until, reason = time.monotonic() + move_seconds, None
-        while time.monotonic() < until:
+        # Add up the distance from each fresh speed reading; brake early enough to coast in.
+        until, reason, seen, speed = time.monotonic() + max_move_seconds, None, None, 0.
+        while time.monotonic() < until and leg["travelled_m"] < max_distance - brake_margin:
             if canceled():
                 reason = "cancel_requested"
                 break
             current = latest()
-            if current is not None and field(current, "hull_current") is not None and not hull_full(current):
-                reason = "hull_loss_during_move"
-                break
+            if current is not None and current.sequence != seen and current.acquired_at > last_at:
+                seen = current.sequence
+                if field(current, "hull_current") is not None and not hull_full(current):
+                    reason = "hull_loss_during_move"
+                    break
+                reading = field(current, "speed")
+                speed = reading if type(reading) in (int, float) and reading >= 0 else speed
+                leg["travelled_m"] += speed * (current.acquired_at - last_at)
+                last_at = current.acquired_at
             time.sleep(.1)
-        publish("stopping")
+        publish("stopping", heading=leg["heading"], travelled_m=round(leg["travelled_m"]))
         stop_at = press("PageDown")
         if not stopped_after(stop_at):
             raise RuntimeError("stop_not_observed")
+        leg["travelled_m"] = round(leg["travelled_m"])
         result["final_stop_observed"] = True
         moving_state["on"] = False
         if reason:

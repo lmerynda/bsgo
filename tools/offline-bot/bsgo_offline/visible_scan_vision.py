@@ -110,6 +110,46 @@ def _native_candidates(image):
     return sorted(candidates, key=lambda row: -row["area"])[:64]
 
 
+def dense_heading(image, *, radius=350, minimum=3):
+    """An empty-space point inside the densest cluster of brown rocks, or None.
+
+    Scanned rocks are coloured and never proposed, so brown proposals are the
+    unscanned (or out-of-range) ones. A left click on empty space steers the
+    ship toward it, so the point keeps clear of every proposal's box and sits on
+    dark pixels; a click on a rock would select it instead. Returns
+    {"x", "y", "rocks"} in image pixels; radius is native px.
+    """
+    rows = visible_rock_candidates(image)
+    if len(rows) < minimum:
+        return None
+    unit = image.width / 2560
+    reach = (radius * unit) ** 2
+    def members(row):
+        return [other for other in rows if (other["x"]-row["x"])**2 + (other["y"]-row["y"])**2 <= reach]
+    cluster = max((members(row) for row in rows), key=len)
+    if len(cluster) < minimum:
+        return None
+    cx = sum(row["x"] for row in cluster) / len(cluster)
+    cy = sum(row["y"] for row in cluster) / len(cluster)
+    luma = np.asarray(image.convert("L"))
+    pad, half = round(30 * unit), round(6 * unit)
+    def clear(x, y):
+        if not (half <= x < image.width-half and half <= y < image.height-half):
+            return False
+        if any(box[0]-pad <= x <= box[2]+pad and box[1]-pad <= y <= box[3]+pad
+               for box in (row["box"] for row in rows)):
+            return False
+        return float(luma[y-half:y+half, x-half:x+half].mean()) < 25
+    # Nearest clear point to the centroid, searched on rings of growing radius.
+    for ring in range(0, round(200 * unit), max(1, round(10 * unit))):
+        for step in range(max(1, ring // 4)):
+            angle = 2 * np.pi * step / max(1, ring // 4)
+            x, y = round(cx + ring * np.cos(angle)), round(cy + ring * np.sin(angle))
+            if clear(x, y):
+                return {"x": x, "y": y, "rocks": len(cluster)}
+    return None
+
+
 def view_fingerprint(image):
     """Coarse stationary-view guard; dynamic HUD and our ship are excluded."""
     image, _ = native_view(image)

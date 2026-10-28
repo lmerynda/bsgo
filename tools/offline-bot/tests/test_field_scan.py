@@ -48,7 +48,8 @@ class FieldScanTests(unittest.TestCase):
             return ship.dispatcher
         result = run_field_scan(directory / "run", pass_runner=scan_view, dispatcher_factory=dispatcher,
             observe=ship.observe, configuration={}, profile="test", frame_size=(2560, 1440),
-            cancel_file=directory / "cancel", scope="synthetic", move_seconds=.5, stop_timeout=1.5, **kwargs)
+            cancel_file=directory / "cancel", scope="synthetic", max_distance=30, brake_margin=5, turn_seconds=.05,
+            stop_timeout=1.5, **kwargs)
         return result, calls
 
     def test_scans_moves_and_scans_the_next_view(self):
@@ -59,8 +60,22 @@ class FieldScanTests(unittest.TestCase):
             self.assertEqual(ship.dispatcher.keys, ["PageUp", "PageDown"])
             self.assertEqual((result["state"], result["reason"]), ("recorded", "cycle_limit_reached"))
             self.assertEqual((result["moves"], result["scans"], result["resources"]), (1, 4, {"Tylium": 2}))
+            # No frame: no heading, the ship flies on as it faces, braking 5 m before 30 m.
+            self.assertIsNone(result["legs"][0]["heading"])
+            self.assertTrue(20 <= result["legs"][0]["travelled_m"] <= 30, result["legs"])
             self.assertTrue(result["final_stop_observed"])
             self.assertTrue(all(result["shutdown"].values()))
+
+    def test_steers_toward_the_dense_spot_before_thrust(self):
+        from unittest.mock import patch
+        from PIL import Image
+        with scratch_directory() as directory, patch("bsgo_offline.field_scan.dense_heading",
+                return_value={"x": 1700, "y": 600, "rocks": 9}) as heading:
+            ship = Ship()
+            result, _ = self.run_field(directory, ship, cycles=2, frame=lambda: Image.new("RGB", (2560, 1440)))
+            heading.assert_called_once()
+            self.assertEqual(ship.dispatcher.keys, ["click", "PageUp", "PageDown"])
+            self.assertEqual(result["legs"][0]["heading"]["rocks"], 9)
 
     def test_hull_loss_while_moving_stops_and_ends(self):
         with scratch_directory() as directory:

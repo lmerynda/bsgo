@@ -159,9 +159,19 @@ class GuardedManualRoutines:
                     profile=self.profile, expected_window_id=self.window_id, frame_size=self.frame_size,
                     expected_scene=expected_target, configuration=self.configuration, scope=self.scope,
                     safe_scene_assessed=assessment.get('safe_stopped_scene') is True, cancel_file=cancel_file)
+            def frame():
+                # One fresh capture for the heading: the pass's own source is closed by now.
+                from threading import Event
+                source = self.source_factory(.5)
+                try:
+                    sample = source.next_sample(Event())
+                    return sample.to_image() if sample is not None else None
+                finally:
+                    source.close()
             return run_field_scan(output, pass_runner=scan_view, dispatcher_factory=move_dispatcher,
                 observe=self.snapshot_provider, configuration=self.configuration, profile=self.profile,
-                frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope, moving_state=moving)
+                frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope, moving_state=moving,
+                frame=frame)
         if name == "scan_nearby_unscanned":
             from .visible_scan_probe import run_visible_scan_pass
             on_progress(output)

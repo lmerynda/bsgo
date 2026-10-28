@@ -1003,17 +1003,23 @@ pass when its native runner is attached; complete nearby/radar discovery stays
 unavailable. Input delivery alone does not verify a resource classification.
 
 **Scan field** (`scan_field`, panel button, no hotkey yet) repeats: scan this
-view, move a little, scan the new view (`field_scan.py`). A move is PageUp (full
-throttle) for 10 s, then PageDown and two fresh images reading speed 0 before the
-next pass; the selecting clicks have turned the ship toward rocks, so moves tend
-to go into the field. It is armed like Scan this view (stopped, full hull, the
-press confirms the scene) and runs until stopped. Hull loss ends it at once; the
-stop key also goes through after a stop request or pause, and a run whose final
-stop was not seen keeps ownership so nothing else starts while the ship may be
-moving. Live at 4K two runs scanned 3 views each: 13 and 7 Z presses, all
-counted by the game. 4 s moves barely changed the view (1 new scan in the second
-view); 10 s moves reached ~25 m/s and gave 5. It does not steer, avoid obstacles
-or know where the field ends, so watch it.
+view, move at most 1 km toward the next dense spot, scan the new view
+(`field_scan.py`). Scanned rocks are coloured and never proposed, so the densest
+cluster of brown proposals marks unscanned or out-of-range rocks
+(`visible_scan_vision.dense_heading`). A left click on dark empty space inside it
+steers the ship there (a click on a rock would select it), then PageUp gives full
+throttle. The distance is added up from the HUD speed on each fresh image and
+PageDown comes 150 m early for the coast; two fresh images must read speed 0
+before the next pass. Without a dense spot the ship flies on as it faces. It is
+armed like Scan this view (stopped, full hull, the press confirms the scene) and
+runs until stopped. Hull loss ends it at once; the stop key also goes through
+after a stop request or pause, and a run whose final stop was not seen keeps
+ownership so nothing else starts while the ship may be moving.
+
+Live at 4K: blind 10 s moves gave 13 and 7 scans in three views; steered moves
+of ~860 m toward clusters of 17 and 23 rocks gave 27 (21 in the second view).
+Every Z was counted by the game's scan quest. It does not see obstacles or know
+where the field ends, so watch it.
 
 The human-selected auto-scan toggle (F11) is the scan aid while the player
 flies. Enabling it requires a fresh stopped-scene assessment, once; it can be

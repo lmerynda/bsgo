@@ -258,7 +258,7 @@ function sizeBlock(name){
 }
 function fieldLine(){
   const loop=routines().scan_field?.loop; if(!loop) return 'Starting · press again to stop';
-  const step={scanning:'Scanning view',moving:'Moving',stopping:'Stopping'}[loop.step]||'Running';
+  const step={scanning:'Scanning view',steering:'Turning to the next dense spot · view',moving:'Moving · view',stopping:'Stopping · view'}[loop.step]||'Running';
   const found=Object.entries(loop.resources||{}).map(([k,v])=>`${k} ${v}`).join(', ');
   return `${step} ${loop.cycle+(loop.step==='scanning'?1:0)} · ${loop.scans} scans${found?' · '+found:''}`;
 }

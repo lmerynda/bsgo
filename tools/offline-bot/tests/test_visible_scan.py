@@ -208,6 +208,21 @@ class VisibleVisionTests(unittest.TestCase):
             image.paste(patch,point)
         return image
 
+    def test_heading_points_at_empty_space_inside_the_densest_cluster(self):
+        from bsgo_offline.visible_scan_vision import dense_heading
+        image=Image.new('RGB',(2560,1440))
+        rgb=np.zeros((40,40,3),np.uint8); rgb[:]=(110,90,70); rgb[::2]=(70,56,44)
+        patch=Image.fromarray(rgb)
+        cluster=[(1500,400),(1600,420),(1560,520),(1660,540),(1720,450)]
+        for point in cluster+[(400,700)]:
+            image.paste(patch,point)
+        heading=dense_heading(image)
+        self.assertEqual(heading['rocks'],5)
+        self.assertTrue(1500<=heading['x']<=1760 and 400<=heading['y']<=580,heading)
+        # On empty space: a click there steers instead of selecting a rock.
+        self.assertFalse(any(x-30<=heading['x']<=x+70 and y-30<=heading['y']<=y+70 for x,y in cluster))
+        self.assertIsNone(dense_heading(Image.new('RGB',(2560,1440))))
+
     def test_texture_proposals_exclude_hud_own_ship_and_other_geometry(self):
         image=self.image()
         rows=visible_rock_candidates(image)
