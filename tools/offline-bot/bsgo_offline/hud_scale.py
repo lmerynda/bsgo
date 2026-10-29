@@ -320,6 +320,26 @@ def bar_fill(image, box):
     return round(float(columns[-1] + 1) / filled.size, 3)
 
 
+def inside_bar(image, box):
+    """`box` narrowed to the bar it holds text on, or unchanged when no bar is found.
+
+    Bar pixels are coloured (the fill) or dark (the empty part); its digits are
+    white. Live, a bright asteroid behind the target card put white rock inside
+    the text boxes, which voided two of the three thresholds."""
+    rgb = np.asarray(image.crop(box).convert("RGB")).astype(np.int16)
+    high, low = rgb.max(2), rgb.min(2)
+    interior = (high - low > 50) | (high < 70)
+    rows = np.flatnonzero(interior.mean(1) >= .5)
+    if len(rows) < 4:
+        return box
+    columns = np.flatnonzero(interior[rows[0]:rows[-1] + 1].mean(0) >= .4)
+    if len(columns) < 4:
+        return box
+    # Sideways only: the digits fill most of the bar's height, so a box cut to the
+    # bar's rows touches them; above and below the bar the box was clear.
+    return (box[0] + int(columns[0]), box[1], box[0] + int(columns[-1]) + 1, box[3])
+
+
 def shifted(box, scale, dx):
     left, top, right, bottom = scaled(box, scale)
     return (left + dx, top, right + dx, bottom)
@@ -362,14 +382,20 @@ class ScaledCardReader:
                 agree += sum(char == want for char, want in zip(chars, "ASTEROID")) >= 7
         return agree >= 2
 
+    def bar_text(self, image, box, scale):
+        """Text on a card bar: in the box narrowed to the bar first (bright scenery
+        beside the bar), else in the box as measured."""
+        narrowed = inside_bar(image, box)
+        return (self.font.text(image, narrowed, scale) if narrowed != box else None) or self.font.text(image, box, scale)
+
     def read(self, image, scale):
         result = dict(present=None, kind=None, current_hp=None, max_hp=None, shield_current=None,
                       shield_max=None, distance=None, hp_unit=None, hp_fill=None,
                       reason="selected_target_card_unverified", display_only=True,
                       profile="scaled-target-card", hud_scale=scale)
         dx = self.offset(image, scale)
-        hp = ratio(self.font.text(image, shifted(CARD_HP_TEXT, scale, dx), scale))
-        shield = ratio(self.font.text(image, shifted(CARD_SHIELD_TEXT, scale, dx), scale))
+        hp, shield = (ratio(self.bar_text(image, shifted(box, scale, dx), scale))
+                      for box in (CARD_HP_TEXT, CARD_SHIELD_TEXT))
         fill = bar_fill(image, shifted(CARD_BAR, scale, dx))
         if hp and fill is not None and abs(fill - hp[0] / hp[1]) > BAR_AGREEMENT:
             hp = None   # the text and the bar disagree: a misread or a stale overlay

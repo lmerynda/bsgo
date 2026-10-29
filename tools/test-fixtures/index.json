@@ -5356,6 +5356,30 @@
     1440
    ]
   },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct29-4k-card-over-asteroid.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      3420,
+      700,
+      300
+     ],
+     "box": [
+      1100,
+      0,
+      1800,
+      300
+     ],
+     "sheet": "sheet-07.png"
+    }
+   ],
+   "size": [
+    3840,
+    2160
+   ]
+  },
   "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-drone-markers.png": {
    "frame": true,
    "parts": [

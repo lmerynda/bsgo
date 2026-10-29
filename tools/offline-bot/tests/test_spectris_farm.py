@@ -69,7 +69,8 @@ class Scene:
             now = time.monotonic()
             target = self.selected
             card = ({"present": True, "kind": None, "current_hp": round(target["hp"]), "max_hp": target["max_hp"],
-                     "distance": target.get("distance", 2500)} if target else {"present": None})
+                     "distance": None if target.get("range_unread") else target.get("distance", 2500)}
+                    if target else {"present": None})
             values = {"hull_current": self.hull, "hull_max": 5005, "selected_target": card,
                       "hud_scale": {"scale": 1.0}}
             sequence = next(self.sequence)
@@ -95,14 +96,19 @@ class SpectrisFarmTests(unittest.TestCase):
             scene.dispatcher = KeyDispatcher(backend, on_click=scene.on_click)
             return scene.dispatcher
         cancel = directory / "cancel"
-        def frame():
+        def check():
             if stop_when and stop_when(scene) or time.monotonic() > deadline:
                 cancel.write_text("stop")
+        def frame():
+            check()
             return Image.new("RGB", (2650, 1883))
+        def observe():
+            check()  # a state that captures nothing still ends on time
+            return scene.observe()
         deadline = time.monotonic() + timeout
         with patch("bsgo_offline.spectris_farm.hostile_markers", side_effect=scene.markers), \
                 patch("bsgo_offline.spectris_farm.slot_states", side_effect=scene.slot_states):
-            return run_spectris_farm(directory / "run", dispatcher_factory=dispatcher, observe=scene.observe,
+            return run_spectris_farm(directory / "run", dispatcher_factory=dispatcher, observe=observe,
                 frame=frame, configuration={}, profile="test", frame_size=(2650, 1883), cancel_file=cancel,
                 scope="synthetic", **{"look_interval": .1, "relook": .2, "poll": .1, "settle": .05, "stall_seconds": 1., **kwargs})
 
@@ -179,6 +185,19 @@ class SpectrisFarmTests(unittest.TestCase):
             self.assertEqual(keys, ["F"])
             self.assertLessEqual(drone["hp"], 0)
             self.assertEqual(result["counts"]["drones"], 1)
+
+    def test_an_unread_card_range_falls_back_to_the_marker_label(self):
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 2400, "range_unread": True}})
+            result = self.farm(directory, scene, platforms=False, stop_when=lambda s: s.targets[(1500, 1100)]["hp"] <= 0)
+            self.assertEqual(result["counts"]["drones"], 1)
+
+    def test_a_damaged_hull_starts_nothing_new_until_it_regenerates(self):
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 2400}}, hull=3500)
+            result = self.farm(directory, scene, platforms=False, timeout=1.)
+            self.assertEqual(scene.dispatcher.keys, [])
+            self.assertIn("hull_recovering", [d["kind"] for d in result["loop"]["decisions"]])
 
     def test_nothing_beyond_rocket_range_is_clicked(self):
         with scratch_directory() as directory:

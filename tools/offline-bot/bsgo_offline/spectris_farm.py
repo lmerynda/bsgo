@@ -44,7 +44,7 @@ class SpectrisFarm(Program):
 
     def __init__(self, *, platform_hp=PLATFORM_HP, drone_max_hp=1000, platforms=True, drones=True, clicks_per_look=8,
                  look_interval=5., relook=8., poll=2., stall_seconds=120., settle=.4, follow=40, same_platform=80,
-                 rocket_range=2680.):
+                 rocket_range=2680., hull_rest=.8, misclick=200):
         super().__init__()
         if not (platforms or drones):
             raise ValueError("targets")
@@ -64,6 +64,7 @@ class SpectrisFarm(Program):
         # Live, the spot's pair was at 2295 and 2532 m and
         # a third platform at 3409 m lit the right slots gold too: gold is the arc, not the range.
         self.rocket_range = rocket_range
+        self.hull_rest, self.misclick = hull_rest, misclick
         self.engaged = {}        # side -> "platform" | "drone" while its slots fire at it
         self.drone = None        # the drone being watched: {"side", "best", "drop_at", ...}
         self.counts = {"platforms": 0, "drones": 0, "clicks": 0, "stalled": 0}
@@ -149,6 +150,12 @@ class SpectrisFarm(Program):
     def state_look(self, ship):
         if not self.hull_check(ship):
             return None
+        hull, maximum = ship.field(ship.latest(), "hull_current"), ship.field(ship.latest(), "hull_max")
+        if type(hull) in (int, float) and type(maximum) in (int, float) and maximum and hull < self.hull_rest * maximum:
+            # Live, a drone rammed the ship from 2.6 km down to 49 m and took 1170 hull: start
+            # nothing new until the hull has regenerated.
+            self.decide("hull_recovering", hull=hull, maximum=maximum)
+            return "waiting"
         image, scale, sides = self.view(ship)
         self.settle_engaged(sides)
         free = [side for side in SIDES if not sides[side]["active"]]
@@ -179,6 +186,15 @@ class SpectrisFarm(Program):
             if picked is None:
                 continue
             clicked, card, sides = picked
+            label = clicked.get("distance") if type(clicked.get("distance")) is int and clicked["distance"] >= 1000 else None
+            if label and type(card.get("distance")) is int and abs(card["distance"] - label) > self.misclick:
+                # The click selected something else (live: a label of 2260 opened a card at 3400 m).
+                self.inspected.append({"label": label, "kind": "misclick", "distance": card["distance"]})
+                continue
+            if card.get("distance") is None and label:
+                # The card's range sits on scenery (live: a bright asteroid behind it); the marker's
+                # four-digit label is the same range.
+                card = {**card, "distance": clicked["distance"]}
             kind = self.kind(card)
             arc = [side for side in SIDES if sides[side]["in_arc"]]
             self.inspected.append({"label": clicked["distance"], "kind": kind, "max_hp": card.get("max_hp"),
@@ -283,6 +299,6 @@ class SpectrisFarm(Program):
 def run_spectris_farm(output, **kwargs):
     options = {key: kwargs.pop(key) for key in ("platform_hp", "drone_max_hp", "platforms", "drones", "clicks_per_look",
                                                  "look_interval", "relook", "poll", "stall_seconds", "settle", "follow",
-                                                 "same_platform", "rocket_range")
+                                                 "same_platform", "rocket_range", "hull_rest", "misclick")
                if key in kwargs}
     return run_program(SpectrisFarm(**options), output, **kwargs)

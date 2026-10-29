@@ -223,6 +223,12 @@ class WindowedHudTests(unittest.TestCase):
                                   "shield_max": 200, "distance": 2617})
         self.assertIsNone(ScaledHudReader().read(image("oct29-windowed-no-target.png"), 1.136)["card"]["present"])
 
+    def test_card_hp_reads_with_a_bright_asteroid_behind_the_card(self):
+        # White rock beside the bars voided two of the three thresholds; the range below the
+        # portrait sits on the rock and stays unread.
+        card = ScaledHudReader().read(image("oct29-4k-card-over-asteroid.png"), 1.2972)["card"]
+        self.assertEqual((card["present"], card["current_hp"], card["max_hp"]), (True, 825, 825))
+
     def test_asteroid_title_reads_at_the_windowed_size(self):
         frame = image("oct26-windowed-asteroid.png")
         raw = ScaledHudReader().read(frame, detect_scale(frame)[0])
