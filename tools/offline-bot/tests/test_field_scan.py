@@ -31,7 +31,14 @@ def view(resource="Tylium"):
 
 
 class FieldScanTests(unittest.TestCase):
-    def run_field(self, directory, ship, *, passes=None, during_move=None, **kwargs):
+    def run_field(self, directory, ship, *, passes=None, during_move=None, heading=True, **kwargs):
+        from unittest.mock import patch
+        from PIL import Image
+        if heading and "frame" not in kwargs:
+            # A dense spot to steer toward; without one the run ends rather than flying blind.
+            with patch("bsgo_offline.field_scan.dense_heading", return_value={"x": 1700, "y": 600, "rocks": 5}):
+                return self.run_field(directory, ship, passes=passes, during_move=during_move, heading=False,
+                                      frame=lambda: Image.new("RGB", (2560, 1440)), **kwargs)
         calls = []
         def scan_view(path):
             calls.append(path)
@@ -57,14 +64,34 @@ class FieldScanTests(unittest.TestCase):
             ship = Ship()
             result, calls = self.run_field(directory, ship, cycles=2)
             self.assertEqual(len(calls), 2)
-            self.assertEqual(ship.dispatcher.keys, ["PageUp", "PageDown"])
+            self.assertEqual([k for k in ship.dispatcher.keys if k != "click"], ["PageUp", "PageDown"])
             self.assertEqual((result["state"], result["reason"]), ("recorded", "cycle_limit_reached"))
             self.assertEqual((result["moves"], result["scans"], result["resources"]), (1, 4, {"Tylium": 2}))
-            # No frame: no heading, the ship flies on as it faces, braking 5 m before 30 m.
-            self.assertIsNone(result["legs"][0]["heading"])
+            # Braking 5 m before 30 m.
             self.assertTrue(20 <= result["legs"][0]["travelled_m"] <= 30, result["legs"])
             self.assertTrue(result["final_stop_observed"])
             self.assertTrue(all(result["shutdown"].values()))
+
+    def test_a_pass_cut_short_at_once_is_scanned_again_before_any_move(self):
+        # Live in Calibaan: the first pass ended at once and the ship moved off unscanned.
+        with scratch_directory() as directory:
+            ship, reasons = Ship(), iter(["view_changed_restart_scan", "visible_pass_complete"])
+            def passes():
+                outcome = view()
+                outcome["reason"] = next(reasons, "visible_pass_complete")
+                return outcome
+            result, calls = self.run_field(directory, ship, passes=passes, cycles=2)
+            self.assertEqual(len(calls), 2)
+            self.assertIsNone(ship.dispatcher, "no input before a pass completed")
+
+    def test_with_nothing_dense_to_steer_toward_it_ends_instead_of_flying_blind(self):
+        from PIL import Image
+        with scratch_directory() as directory:
+            ship = Ship()
+            result, _ = self.run_field(directory, ship, heading=False, frame=lambda: Image.new("RGB", (2560, 1440)))
+            self.assertEqual((result["state"], result["reason"]), ("recorded", "no_dense_rocks_to_move_toward"))
+            self.assertEqual(ship.dispatcher.keys, [])
+            self.assertEqual(result["moves"], 0)
 
     def test_steers_toward_the_dense_spot_before_thrust(self):
         from unittest.mock import patch
@@ -81,7 +108,7 @@ class FieldScanTests(unittest.TestCase):
         with scratch_directory() as directory:
             ship = Ship()
             result, calls = self.run_field(directory, ship, during_move=lambda: setattr(ship, "hull", 2400))
-            self.assertEqual(ship.dispatcher.keys, ["PageUp", "PageDown"])
+            self.assertEqual([k for k in ship.dispatcher.keys if k != "click"], ["PageUp", "PageDown"])
             self.assertIn("hull_below_half_while_moving", result["reason"])
             self.assertTrue(result["final_stop_observed"])
             self.assertEqual(len(calls), 1)
@@ -90,7 +117,7 @@ class FieldScanTests(unittest.TestCase):
         with scratch_directory() as directory:
             ship = Ship()
             result, _ = self.run_field(directory, ship, during_move=lambda: (directory / "cancel").touch())
-            self.assertEqual(ship.dispatcher.keys, ["PageUp", "PageDown"])
+            self.assertEqual([k for k in ship.dispatcher.keys if k != "click"], ["PageUp", "PageDown"])
             self.assertTrue(result["final_stop_observed"])
             self.assertTrue(result["cancel_requested"])
 

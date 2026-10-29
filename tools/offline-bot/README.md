@@ -1049,7 +1049,11 @@ cluster of rock proposals marks unscanned or out-of-range rocks
 steers the ship there (a click on a rock would select it), then PageUp gives full
 throttle. The distance is added up from the HUD speed on each fresh image and
 PageDown comes 150 m early for the coast; two fresh images must read speed 0
-before the next pass. Without a dense spot the ship flies on as it faces. It is
+before the next pass. Without a dense spot to steer toward the run ends: live,
+it flew on as it faced from the middle of an unscanned field. A pass cut short
+by a view change, or refused for want of a readable still scene, is run again
+(up to 3 times) before any move, and keys wait for the game to be in front, the
+stop key even after a stop (the player typing elsewhere faulted a move). It is
 armed like Scan this view (stopped, full hull, the press confirms the scene) and
 runs until stopped. Hull loss ends it at once; the stop key also goes through
 after a stop request or pause, and a run whose final stop was not seen keeps

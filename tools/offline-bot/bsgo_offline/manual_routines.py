@@ -171,7 +171,7 @@ class GuardedManualRoutines:
             return run_field_scan(output, pass_runner=scan_view, dispatcher_factory=move_dispatcher,
                 observe=self.snapshot_provider, configuration=self.configuration, profile=self.profile,
                 frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope, moving_state=moving,
-                frame=frame)
+                frame=frame, focused=self._game_in_front if self.scope == "native" else None)
         if name == "auto_mine":
             from .mining import run_mining
             on_progress(output / "mining")

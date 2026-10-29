@@ -26,10 +26,17 @@ FATAL = ("cancel_requested", "fresh_stopped_scene_with_half_hull_required", "ene
          "input_not_delivered", "input_delivery_timeout")
 
 
+RETRY = ("view_changed_restart_scan", "fresh_stopped_scene_with_half_hull_required")
+
+
+class NoHeading(Exception):
+    """Nothing dense to steer toward: end the run instead of flying blind."""
+
+
 def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configuration, profile, frame_size,
                    cancel_file, scope="native", cycles=None, frame=None, max_distance=1000.,
                    brake_margin=150., max_move_seconds=60., stop_timeout=30., turn_seconds=1.5,
-                   delivery_timeout=1.5, moving_state=None):
+                   delivery_timeout=1.5, moving_state=None, focused=None, focus_wait=300.):
     """`moving_state["on"]` is True from PageUp until the stop is seen, so the
     caller's stop/pause gate still lets the stop key through (as Auto-fight's G)."""
     if scope not in ("native", "synthetic"):
@@ -102,7 +109,24 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
             time.sleep(.01)
         raise RuntimeError(label + "_delivery_timeout")
 
+    def wait_focus(cleanup=False):
+        """Keys need the game in front (the dispatcher refuses them, fatally,
+        otherwise): wait for it. Live, the player typed in another window while
+        a move ran and the stop key was refused. The stop key waits through a stop."""
+        if focused is None or focused():
+            return
+        until = time.monotonic() + focus_wait
+        while time.monotonic() < until and (cleanup or not canceled()):
+            publish("waiting_for_game_focus")
+            time.sleep(.5)
+            if focused():
+                time.sleep(.5)
+                return
+        if not canceled() and not cleanup:
+            raise RuntimeError("game_window_not_in_front")
+
     def press(key):
+        wait_focus(cleanup=key == "PageDown")
         down, up = backend.press_key(key, reason="field_scan_" + key.lower())
         return delivered(down, up, key)
 
@@ -134,14 +158,18 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
         if field(snapshot, "speed") != 0 or not hull_ok_now(snapshot):
             raise RuntimeError("stopped_ship_image_required_before_move")
         leg = {"heading": heading(), "travelled_m": 0.}
+        if not leg["heading"]:
+            # Live: with no heading the ship flew on as it faced, in the middle of
+            # a field it had not scanned. No blind moves.
+            raise NoHeading("no_dense_rocks_to_move_toward")
         result["legs"].append(leg)
         result["final_stop_observed"] = False
         publish("steering" if leg["heading"] else "moving", heading=leg["heading"])
         moving_state["on"] = True
-        if leg["heading"]:
-            pace = backend.click_mouse(leg["heading"]["x"], leg["heading"]["y"], reason="field_scan_heading")
-            delivered(pace, pace, "heading_click")
-            time.sleep(turn_seconds)  # let the turn start before thrust
+        wait_focus()
+        pace = backend.click_mouse(leg["heading"]["x"], leg["heading"]["y"], reason="field_scan_heading")
+        delivered(pace, pace, "heading_click")
+        time.sleep(turn_seconds)  # let the turn start before thrust
         publish("moving", heading=leg["heading"])
         last_at = press("PageUp")
         result["moves"] += 1
@@ -177,6 +205,7 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
         start = latest()
         if field(start, "speed") != 0 or not hull_ok_now(start):
             raise RuntimeError("stopped_ship_with_half_hull_required")
+        restarts = 0
         while not canceled() and (cycles is None or result["cycles"] < cycles):
             publish("scanning")
             outcome = pass_runner(output / f"view-{result['cycles'] + 1:03d}")
@@ -190,6 +219,14 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
                                      "scans": scan.get("scan_inputs_sent")})
             if outcome.get("reason") == "cancel_requested" and canceled():
                 break  # the player's stop: a normal end, not a failure
+            if (outcome.get("reason") in RETRY or "not foreground" in str(outcome.get("reason")))                     and restarts < 3 and not canceled():
+                # Live: the first pass ended at once (the view still settling after
+                # the panel click) and the run moved off without scanning the view.
+                restarts += 1
+                wait_focus()
+                time.sleep(1.5)
+                continue
+            restarts = 0
             if outcome.get("reason") in FATAL or not all((outcome.get("shutdown") or {True: True}).values()):
                 raise RuntimeError("pass_ended: " + str(outcome.get("reason")))
             if canceled() or cycles is not None and result["cycles"] >= cycles:
@@ -201,6 +238,8 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
             move()
             time.sleep(1.)  # let the view settle before the next pass's baseline
         result.update(state="recorded", reason="stopped" if canceled() else "cycle_limit_reached")
+    except NoHeading as exc:
+        result.update(state="recorded", reason=str(exc))
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
         result.update(state="blocked", reason=error)
@@ -208,7 +247,7 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
         if dispatcher:
             if not result["final_stop_observed"]:
                 try:
-                    press("PageDown")  # never leave the ship flying
+                    press("PageDown")  # never leave the ship flying (it waits for the game to be in front)
                 except Exception:
                     pass
             try:
