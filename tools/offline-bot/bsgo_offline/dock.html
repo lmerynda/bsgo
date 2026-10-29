@@ -485,7 +485,7 @@ const GRAPHS={
     {step:'look',label:'Look',hint:L=>`Click markers in view: a platform (${fmt(L.platform_hp??1250)} HP) in a free side's arc gets that side's rockets`},
     {step:'firing',label:'Fire',hint:()=>'Rockets 1-3 at the left platform, 6-8 at the right; wait until one dies',
       live:l=>Object.keys(l.engaged||{}).join(' + ')||'—'},
-    {step:'drone',label:'Drone',hint:L=>`Rockets at one drone under ${fmt(L.drone_max_hp??1000)} HP within ${fmt(L.rocket_range??3000)} m`,live:l=>`HP ${fmt(l.hp)}`,
+    {step:'drone',label:'Drone',hint:L=>`Rockets at one drone under ${fmt(L.drone_max_hp??1000)} HP within ${fmt(L.rocket_range??2680)} m`,live:l=>`HP ${fmt(l.hp)}`,
       exit:{kind:'drone_stalled',text:'↩ stalled'}},
     {step:'waiting',label:'Wait',hint:()=>'Nothing to shoot: look again in a few seconds'}],
     goal:(l,L)=>({look:'Find a platform for each free side',

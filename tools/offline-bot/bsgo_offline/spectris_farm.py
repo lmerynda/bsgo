@@ -44,7 +44,7 @@ class SpectrisFarm(Program):
 
     def __init__(self, *, platform_hp=PLATFORM_HP, drone_max_hp=1000, platforms=True, drones=True, clicks_per_look=8,
                  look_interval=5., relook=8., poll=2., stall_seconds=120., settle=.4, follow=40, same_platform=80,
-                 rocket_range=3000.):
+                 rocket_range=2680.):
         super().__init__()
         if not (platforms or drones):
             raise ValueError("targets")
@@ -59,7 +59,9 @@ class SpectrisFarm(Program):
         self.known = {}
         self.same_platform = same_platform  # metres: a platform this far from a known one is another
         self.down = set()        # sides whose platform died and has not been seen alive since
-        # Nothing beyond it is clicked or fired at. Live, the spot's pair was at 2295 and 2532 m and
+        # Nothing beyond it is clicked or fired at. The rockets' tooltip (Type F1(M) 'Hounder' Heavy
+        # Missile Battery, 2026-10-29): range 200 - 2688.89 m, 85 m/s, reload 9 s, arc 180 degrees.
+        # Live, the spot's pair was at 2295 and 2532 m and
         # a third platform at 3409 m lit the right slots gold too: gold is the arc, not the range.
         self.rocket_range = rocket_range
         self.engaged = {}        # side -> "platform" | "drone" while its slots fire at it
