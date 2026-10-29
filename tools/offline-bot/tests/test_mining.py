@@ -119,7 +119,7 @@ class MiningTests(unittest.TestCase):
             keys = [key for key in field.dispatcher.keys if key != "click"]
             self.assertEqual(keys[:3], ["PageUp", "G", "PageDown"])  # G on while still closing in
             self.assertEqual(keys[-1], "G")
-            self.assertGreaterEqual(field.steers, 1, "a click beside the rock steers")
+            self.assertIn(((500, 500), "right"), field.dispatcher.buttons, "a right-click on the rock turns to it")
             entry = result["targets"][0]
             self.assertEqual((entry["approach"], entry["outcome"]), ("in_range", "mined"))
             self.assertTrue(result["final_stop_observed"])
@@ -139,8 +139,8 @@ class MiningTests(unittest.TestCase):
             entry = result["targets"][0]
             self.assertEqual((entry["approach"], entry["outcome"]), ("in_range", "mined"))
 
-    def test_the_steering_click_goes_just_outside_the_rock_and_a_near_pass_is_mined(self):
-        # Live: a click 110 px off passed a rock 1217 m out at 1135 m, and it was dropped.
+    def test_a_near_pass_is_mined_where_the_ship_stops(self):
+        # Live: a rock 1217 m out was passed at 1135 m, and it was dropped.
         with scratch_directory() as directory:
             field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 140, "hp": 1500,
                                         "resource": "Tylium", "reach": 200, "closest": 125}})
@@ -155,7 +155,6 @@ class MiningTests(unittest.TestCase):
                 return snapshot
             field.on_click, field.observe = record, floor
             result, _ = self.run_mining(directory, field, targets=1)
-            self.assertIn((500, 476), clicks, "above the 20 px box, 14 px clear")
             entry = result["targets"][0]
             self.assertEqual((entry["approach"], entry["outcome"]), ("in_range", "mined"))
 

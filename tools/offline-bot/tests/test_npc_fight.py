@@ -24,7 +24,7 @@ class KeyDispatcher:
     def __init__(self, backend, *, fail_on=None, on_click=None):
         self.backend, self.fail_on, self.on_click = backend, fail_on, on_click
         self.stop_event, self.lock = Event(), Lock()
-        self.rows, self.keys, self.held = [], [], set()
+        self.rows, self.keys, self.held, self.buttons = [], [], set(), []
         self.error = None
 
     def start(self):
@@ -46,6 +46,7 @@ class KeyDispatcher:
                 outcome = "injected" if permitted else "skipped_dependency"
                 if permitted and record.kind == "mouse_click":
                     self.keys.append("click")
+                    self.buttons.append(((record.x, record.y), record.button))
                     if self.on_click:
                         self.on_click((record.x, record.y))
                 elif permitted and record.kind == "key_down":

@@ -28,6 +28,7 @@ from .diagnostics import DiagnosticRun, _write_json
 from .input import RecordingInputBackend
 from .manual_assist import hull_ok
 from .combat_log import read_last_yield
+from .selected_scan_vision import read_selected_marker
 from .visible_scan_vision import dense_heading, scanned_rocks
 
 RESOURCES = ("Tylium", "Water", "Titanium")
@@ -179,10 +180,10 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             return delivered(down, up, key)
         return send() if cleanup else retried(send)
 
-    def click(x, y, reason):
+    def click(x, y, reason, button="left"):
         def send():
             wait_focus()
-            record = backend.click_mouse(x, y, reason=reason)
+            record = backend.click_mouse(x, y, button=button, reason=reason)
             return delivered(record, record, reason)
         return retried(send)
 
@@ -267,15 +268,36 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         """Time since the target was last read; one unreadable frame is not a loss."""
         return gone_since if gone_since is not None else snapshot.acquired_at
 
+    def on_screen(target):
+        """Where the selected rock is now: its selection brackets. The camera follows
+        the selected target, so the place the rock was picked at goes stale."""
+        image = capture()
+        scale = field(latest(), "hud_scale")
+        scale = scale.get("scale") if hasattr(scale, "get") else None
+        try:
+            box, _, _ = read_selected_marker(image, selected_asteroid_verified=True, hud_scale=scale)
+        except Exception:
+            box = None
+        return [(box[0] + box[2]) // 2, (box[1] + box[3]) // 2] if box else None
+
+    def face(target):
+        """Right-click the rock: the ship turns toward it. Live, a left click on dark
+        space beside it set a heading that flew past (the player saw 1350 m, then
+        1500 m, and turned the ship by right-clicking the asteroid)."""
+        point = on_screen(target) or target["point"]
+        return click(point[0], point[1], "mining_face", button="right")
+
     def approach(target):
-        """Steer and fly until `stop_at` (plus the coast) is reached; G on at `fire_on`."""
-        if steer_beside(capture(), target["point"], target.get("box")) and not reselect(target):
+        """Turn to the rock and fly until `stop_at` (plus the coast) is reached; G on
+        at `fire_on`. Not closing for 3 s, it right-clicks the rock again."""
+        face(target)
+        if not reselect(target):
             return "target_lost"
         time.sleep(turn_seconds)
         moving_state["on"] = True
         result["final_stop_observed"] = False
         last = press("PageUp")
-        best, best_at = target["distance"], time.monotonic()
+        best, best_at, aimed_at = target["distance"], time.monotonic(), time.monotonic()
         deadline, gone = time.monotonic() + approach_seconds, None
         while time.monotonic() < deadline:
             if canceled():
@@ -301,7 +323,10 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 return "in_range"
             if now["distance"] < best - 5:
                 best, best_at = now["distance"], time.monotonic()
-            elif time.monotonic() - best_at > 8:
+            elif time.monotonic() - best_at > 3 and time.monotonic() - aimed_at > 4:
+                face(target)
+                aimed_at = time.monotonic()
+            if time.monotonic() - best_at > 12:
                 # Flying past or around it. Live: a rock 1217 m out was passed at
                 # 1135 m and dropped; that close, mine it where the ship stops.
                 return "in_range" if best <= fire_from + 100 else "not_closing"
