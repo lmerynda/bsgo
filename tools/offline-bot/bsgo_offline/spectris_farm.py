@@ -18,13 +18,13 @@ States:
 - firing: platforms burning; look again when one dies, or every `relook`
   seconds while a side is free (its platform may be respawning).
 - drone: both platforms down (or platforms not chosen): a drone under
-  `drone_max_hp` within rocket range gets the keys of a free side whose arc it
-  is in, on the very click that inspected it. Watched on its card until its
+  `drone_max_hp` within rocket range is fired at on the very click that
+  inspected it: F (all six rockets) when no slot is busy, else a free side's keys. Watched on its card until its
   slots stop (it died). HP not dropping for `stall_seconds` (rockets take
   ~10 s to fly 2.7 km and drones dodge) is noted once; the side stays busy.
 - waiting: nothing to shoot: look again after `look_interval`.
 
-Never pressed: F, guns, and any slot key at the end. A slot key with no live
+Never pressed: guns, F while any rocket slot fires, and any slot key at the end. A slot key with no live
 target would start firing at whatever is selected, so firing slots are left to
 stop on their own as their targets die. A hull below half ends the run.
 """
@@ -204,15 +204,23 @@ class SpectrisFarm(Program):
                     and any(side in free for side in arc) and (card.get("distance") or 1e9) <= self.rocket_range):
                 # It is selected by this very click: fire now. A second click would be refused,
                 # as the selected target's icon sits in its bracket (live: "drone lost" every time).
-                return self.fire_drone(ship, next(side for side in arc if side in free), card)
+                return self.fire_drone(ship, next(side for side in arc if side in free), card, sides)
         self.next_look = time.monotonic() + self.relook
         if self.engaged:
             return "firing"
         self.decide("nothing_to_fire", markers=len(markers), tried=tried)
         return "waiting"
 
-    def fire_drone(self, ship, side, card):
-        self.fire(ship, side, "drone")
+    def fire_drone(self, ship, side, card, sides):
+        """With no rocket slot busy, F locks all six on the drone: whichever side it
+        passes fires (live, a drone crossed from left to right and the right never
+        fired). Otherwise the free side's keys, as for a platform."""
+        if not any(state["active"] for state in sides.values()):
+            ship.press("F", reason="spectris_drone_all")
+            self.engaged.update(dict.fromkeys(SIDES, "drone"))
+            side = "all"
+        else:
+            self.fire(ship, side, "drone")
         self.drone = {"side": side, "max_hp": card["max_hp"], "best": card.get("current_hp"),
                       "drop_at": time.monotonic()}
         self.decide("drone_fired", side=side, hp=card.get("current_hp"), max_hp=card["max_hp"],
@@ -240,8 +248,10 @@ class SpectrisFarm(Program):
         snapshot = ship.latest()
         _, _, sides = self.view(ship)
         drone, now = self.drone, time.monotonic()
-        if not sides[drone["side"]]["active"]:
-            self.engaged.pop(drone["side"], None)
+        watched = SIDES if drone["side"] == "all" else (drone["side"],)
+        if not any(sides[side]["active"] for side in watched):
+            for side in watched:
+                self.engaged.pop(side, None)
             self.counts["drones"] += 1
             self.decide("drone_down", side=drone["side"])
             self.drone = None

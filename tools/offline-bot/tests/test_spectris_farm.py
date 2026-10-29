@@ -42,14 +42,21 @@ class Scene:
         dt, self.clock = now - self.clock, now
         keys = self.dispatcher.keys if self.dispatcher else []
         for key in keys[self.seen_keys:]:
-            if key in SIDE_OF_SLOT:
+            if key == "F" and self.selected:
+                # Fire All Missiles: every rocket slot locks on the selected target.
+                for slot in SIDE_OF_SLOT:
+                    self.slots[slot] = self.selected
+            elif key in SIDE_OF_SLOT:
                 if key in self.slots:
                     del self.slots[key]
                 elif self.selected and self.selected["side"] == SIDE_OF_SLOT[key]:
                     self.slots[key] = self.selected
         self.seen_keys = len(keys)
         for key, target in list(self.slots.items()):
-            target["hp"] -= target.get("dps", 600.) * dt / 3
+            if target.get("crosses_at") and now >= target["crosses_at"]:
+                target["side"] = "right"
+            if target["side"] == SIDE_OF_SLOT[key]:  # a slot hits only what is on its side
+                target["hp"] -= target.get("dps", 600.) * dt / 3
             if target["hp"] <= 0:
                 target["hp"] = 0
                 del self.slots[key]
@@ -130,7 +137,7 @@ class SpectrisFarmTests(unittest.TestCase):
             scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "dps": 0.}})
             result = self.farm(directory, scene, timeout=2.5, platforms=False)
             keys = [key for key in scene.dispatcher.keys if key != "click"]
-            self.assertEqual(keys, ["6", "7", "8"], "on once; never pressed again")
+            self.assertEqual(keys, ["F"], "on once; never pressed again")
             self.assertEqual(result["counts"]["stalled"], 1)
 
     def test_only_the_spots_own_two_platforms_are_fired_at(self):
@@ -159,6 +166,18 @@ class SpectrisFarmTests(unittest.TestCase):
                            (1500, 1100): {"max_hp": 800, "side": "right", "distance": 2100}})
             result = self.farm(directory, scene, platforms=False, stop_when=lambda s: s.targets[(1500, 1100)]["hp"] <= 0)
             self.assertEqual(scene.targets[(900, 1300)]["hp"], 1250)
+            self.assertEqual(result["counts"]["drones"], 1)
+
+    def test_a_drone_gets_all_rockets_with_f_and_dies_after_crossing_sides(self):
+        with scratch_directory() as directory:
+            drone = {"max_hp": 800, "side": "left", "distance": 2400, "dps": 300.}
+            scene = Scene({(1500, 1100): drone})
+            drone = scene.targets[(1500, 1100)]
+            drone["crosses_at"] = time.monotonic() + .8
+            result = self.farm(directory, scene, platforms=False, stop_when=lambda s: drone["hp"] <= 0, timeout=6.)
+            keys = [key for key in scene.dispatcher.keys if key != "click"]
+            self.assertEqual(keys, ["F"])
+            self.assertLessEqual(drone["hp"], 0)
             self.assertEqual(result["counts"]["drones"], 1)
 
     def test_nothing_beyond_rocket_range_is_clicked(self):
