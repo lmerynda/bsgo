@@ -127,15 +127,18 @@ class VisibleScanTests(unittest.TestCase):
             self.assertEqual(result['visible_scan']['scan_inputs_sent'],0)
             self.assertTrue(all(result['shutdown'].values()))
 
-    def test_view_change_stops_before_scan(self):
+    def test_a_view_turned_by_the_click_gives_that_rock_up_and_the_pass_goes_on(self):
+        # Live: clicks on unselectable debris steered the ship; each turn ended the pass.
         class ChangingSource(SceneSource):
             def next_sample(self,stop):
                 if self.clicked: self.view_changed=True
                 return super().next_sample(stop)
         with scratch_directory() as directory:
             result,_=self.run_pass(directory,ChangingSource())
-            self.assertEqual(result['reason'],'view_changed_restart_scan',result)
+            self.assertEqual(result['reason'],'visible_pass_complete',result)
             self.assertEqual(result['visible_scan']['scan_inputs_sent'],0)
+            self.assertEqual(result['visible_scan']['view_settles'],1)
+            self.assertEqual(result['visible_scan']['rows'][0]['status'],'view_turned_by_click')
 
     def test_slow_drift_after_the_selecting_click_still_scans(self):
         # Live 4K: the click turned the ship ~0.7 mean per frame, past 3 against the first frame.

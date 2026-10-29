@@ -230,6 +230,14 @@ class MiningRoamTests(unittest.TestCase):
             self.assertEqual((len(passes), result["moves"]), (2, 0))
             self.assertEqual(result["reason"], "no_targets_in_reach")
 
+    def test_a_refused_pass_is_retried_not_taken_as_an_empty_view(self):
+        with scratch_directory() as directory:
+            field = Field({})
+            reasons = iter(["fresh_stopped_scene_with_half_hull_required", "visible_pass_complete"])
+            result, passes = self.run_mining(directory, field, roam_moves=0,
+                                             scans=lambda: {"reason": next(reasons)})
+            self.assertEqual((len(passes), result["moves"]), (2, 0))
+
     def test_empty_moves_in_a_row_end_the_run(self):
         with scratch_directory() as directory:
             field = Field({})

@@ -922,6 +922,12 @@ of 2560 px or wider). For Scan this view:
   compares each frame with the previous one (a camera move still jumps in one
   frame), and the selected marker is followed as it slides; before, the drift
   added up past the guard 5 s in and cancelled the pass just after Z.
+- A click on something that does not select (debris, empty space) steers the
+  ship and turns the view. When the view changes while a click is being checked,
+  that rock is given up with no Z, the pass waits for two still frames, reads the
+  settled view's rocks and goes on (at most 8 times a pass). A camera move at any
+  other moment still ends the pass. Live in Vidofnir, 6 of 7 clicks hit debris
+  and each turn had ended the pass.
 
 Live at 4K, one pass sent 31 clicks and 11 Z presses: 7 colours read, one rock
 skipped as already scanned. Each Z counted in the game's own scan quest.
@@ -1050,7 +1056,8 @@ G on at 1 km and presses PageDown when range minus the coast (v^2 / 5.5 m) is
 700 m, to end 600-800 m out. HP is watched: when the asteroid is gone G goes off
 (G stays on after a kill), and HP not falling for 12 s gives the target up.
 Energy recovers to 80% between targets. With nothing in reach it runs one scan
-pass (again, up to 3 times, when something moving through the view cut it short), then flies up to 1 km toward the nearest rock that pass measured (else the
+pass (again, up to 3 times, when something moving through the view cut it short
+or the pass was refused for want of a readable still scene), then flies up to 1 km toward the nearest rock that pass measured (else the
 densest rocks), at most five empty moves in a row. Half the hull or less ends
 it; G off and PageDown get through after a stop. When the game is not in front
 it waits for it, up to 5 minutes; G off and PageDown wait too, even after a stop

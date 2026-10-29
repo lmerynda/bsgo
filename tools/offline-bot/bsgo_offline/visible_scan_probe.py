@@ -17,6 +17,10 @@ from .state import SnapshotStore
 from .visible_scan_vision import visible_rock_candidates, view_fingerprint, same_view
 
 
+class ViewChanged(RuntimeError):
+    """The view moved between frames (camera move, or a click that steered)."""
+
+
 def nearby(point, other, radius=55):
     """Within `radius` native px; larger 16:9 frames scale it by the point's `unit`."""
     radius *= point.get('unit', 1.)
@@ -105,7 +109,7 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
     store = SnapshotStore()
     source = worker = backend = dispatcher = None
     rows, attempted, far = [], [], []
-    progress = {'rows':rows, 'clicks_sent':0, 'scan_inputs_sent':0, 'scope':'current_stopped_view'}
+    progress = {'rows':rows, 'clicks_sent':0, 'scan_inputs_sent':0, 'view_settles':0, 'scope':'current_stopped_view'}
     result = {'state':'blocked', 'reason':'not_started', 'visible_scan':progress, 'mining_ready':False}
     shutdown = {}
     context = fingerprint = candidate = pin = None
@@ -127,8 +131,28 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                 or expected_scene['context']['layout'] != snapshot.layout):
             raise RuntimeError('fresh_stopped_scene_with_half_hull_required')
         if fingerprint is not None and not same_view(fingerprint, scene['fingerprint']):
-            raise RuntimeError('view_changed_restart_scan')
+            raise ViewChanged('view_changed_restart_scan')
         return scene
+
+    def settle():
+        """After a click turned the view: wait for still frames, then re-read the rocks."""
+        nonlocal fingerprint, sequence
+        previous, still, deadline = None, 0, time.monotonic()+6
+        while time.monotonic() < deadline:
+            if canceled():
+                raise RuntimeError('cancel_requested')
+            snapshot = store.wait_for_sequence(sequence, .05)
+            if not snapshot:
+                continue
+            sequence = snapshot.sequence
+            fingerprint = None  # no view guard while the view settles
+            scene = current(snapshot)
+            still = still + 1 if previous is not None and same_view(previous, scene['fingerprint']) else 0
+            previous = scene['fingerprint']
+            if still >= 2:
+                fingerprint = scene['fingerprint']
+                return snapshot, scene
+        raise RuntimeError('view_did_not_settle')
 
     def next_image(deadline):
         nonlocal sequence, fingerprint
@@ -229,16 +253,28 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
             clicked_at = delivered([click],time.monotonic()+2)
             progress['clicks_sent'] += 1
             deadline, first, pin = time.monotonic()+4, None, None
-            while time.monotonic() < deadline:
-                snapshot, scene = next_image(deadline+2)
-                reading, reason = target_reading(snapshot,time.monotonic(),for_scan=True)
-                if snapshot.acquired_at <= clicked_at or reason or not marker_matches(scene,candidate,follow=True):
-                    first = None
-                    continue
-                if first and same_target(first,reading) and abs(first['distance']-reading['distance']) <= 5:
-                    pin = reading
-                    break
-                first = reading
+            try:
+                while time.monotonic() < deadline:
+                    snapshot, scene = next_image(deadline+2)
+                    reading, reason = target_reading(snapshot,time.monotonic(),for_scan=True)
+                    if snapshot.acquired_at <= clicked_at or reason or not marker_matches(scene,candidate,follow=True):
+                        first = None
+                        continue
+                    if first and same_target(first,reading) and abs(first['distance']-reading['distance']) <= 5:
+                        pin = reading
+                        break
+                    first = reading
+            except ViewChanged:
+                # Live: a click on unselectable debris steers the ship and turned the
+                # view, which ended the pass. Give that rock up, let the view settle
+                # and go on with the rocks the settled view shows.
+                if progress['view_settles'] >= 8:
+                    raise
+                progress['view_settles'] += 1
+                row['status'] = 'view_turned_by_click'
+                publish('settling')
+                snapshot, scene = settle()
+                continue
             if pin is None:
                 row['status']='selection_unverified'
             elif pin['distance'] > 4000:

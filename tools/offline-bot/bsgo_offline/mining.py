@@ -376,9 +376,13 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 result["scans"] += 1
                 if "not foreground" in str(outcome.get("reason")) and not canceled():
                     continue  # the pass lost the game's focus: wait for it and scan again
-                if outcome.get("reason") == "view_changed_restart_scan" and restarts < 3 and not canceled():
-                    # Live: a passing ship ended the pass after one rock and the run roamed away.
+                if outcome.get("reason") in ("view_changed_restart_scan", "fresh_stopped_scene_with_half_hull_required") \
+                        and restarts < 3 and not canceled():
+                    # Live: a passing ship ended the pass after one rock, and a pass that
+                    # could not read a still scene was refused; both times the run roamed
+                    # away from rocks it had not scanned.
                     restarts += 1
+                    time.sleep(1.)
                     continue
                 restarts = 0
                 far = [row for row in (outcome.get("visible_scan") or {}).get("rows", ())
