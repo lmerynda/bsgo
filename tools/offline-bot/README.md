@@ -915,7 +915,10 @@ of 2560 px or wider). For Scan this view:
   by 12+ in brightness, either way, from a 49 px box average: lit rocks on dark
   space and dark rocks in front of a bright planet or pale nebula, which are
   smooth. A rock always has shadowed pixels (darkest tenth at most 40); planet
-  cloud patches do not. Proposals near saturated ink of any colour (names, quest and sector
+  cloud patches do not. Small rocks (from 8 px) in front of a bright planet show
+  planet in their box but have a shadowed and a lit side (darkest twentieth 25+
+  below the box average, brightest 8+ above); cloud patches are darker only.
+  Proposals near saturated ink of any colour (names, quest and sector
   text) are skipped. Like brown ones, they are at most 105 px: live, the largest
   proposal was a planetoid, clicked first, and selecting it swung the view. Spots
   inside a large bright textured body (over 36% of the 8 px blocks within 64 px;

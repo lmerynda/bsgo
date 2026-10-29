@@ -115,13 +115,22 @@ def _contrast_candidates(image, *, delta=12, radius=24):
         width, height = right-left, bottom-top
         # As the brown path: planetoids are bigger than 105 px (live, the largest
         # proposal was one, clicked first; selecting it swung the view).
-        if not (14 <= width <= 105 and 12 <= height <= 105 and area >= 110
+        if not (8 <= width <= 105 and 8 <= height <= 105 and area >= 40
                 and area / (width * height) >= .3 and max(width, height) <= 3.5 * min(width, height)):
             continue
         inside = luma[top:bottom, left:right]
-        # Rocks always have shadowed pixels; planet clouds do not (live: the
-        # darkest tenth of rocks 12-35, of cloud patches 45-69).
-        if float(inside.std()) < 6 or np.percentile(inside, 10) > 40:
+        if float(inside.std()) < 6:
+            continue
+        # Rocks have shadowed pixels; planet clouds do not (live: the darkest
+        # tenth of rocks 12-35, of cloud patches 45-69). Small rocks in front of
+        # a bright planet show the planet in their box (darkest tenth 44-71) but
+        # have a shadowed and a lit side: darkest twentieth 25+ below the box
+        # average, brightest twentieth 8+ above; clouds are 4 above at most.
+        level = float(np.median(around[top:bottom, left:right]))
+        lit_and_shadowed = (max(width, height) <= 40 and level - np.percentile(inside, 5) >= 25
+                            and np.percentile(inside, 95) - level >= 8)
+        large = width >= 14 and height >= 12 and area >= 110  # smaller dots: mostly stars
+        if not (lit_and_shadowed or large and np.percentile(inside, 10) <= 40):
             continue
         # Crater spots on a planetoid sit inside a large bright textured body
         # (live: 37-48% of the 8 px blocks within 64 px; rocks at most 35%).

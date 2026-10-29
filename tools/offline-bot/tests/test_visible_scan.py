@@ -261,6 +261,18 @@ class VisibleVisionTests(unittest.TestCase):
         found=sorted((row['x']//100,row['y']//100) for row in rows)
         self.assertEqual(found,[(5,5),(15,4)],rows)
 
+    def test_small_rocks_in_front_of_a_planet_but_not_its_clouds(self):
+        # Live 4K Vidofnir: 10-25 px rocks before the planet; the box shows planet too.
+        image=Image.new('RGB',(2560,1440),(8,9,12))
+        image.paste((80,88,110),(1200,250,2000,900))  # bright planet
+        image.paste((60,66,84),(1300,300,1330,318))  # a cloud patch: darker only
+        rock=np.full((18,18,3),(80,88,110),np.uint8)
+        rock[3:15,3:15]=(30,32,40)  # shadowed body
+        rock[3:7,3:15]=(130,134,150)  # lit rim
+        image.paste(Image.fromarray(rock),(1600,600))
+        found=[(row['x']//100,row['y']//100) for row in visible_rock_candidates(image)]
+        self.assertEqual(found,[(16,6)])
+
     def test_planetoids_and_their_crater_spots_are_not_proposed(self):
         # Live: the largest proposal was a planetoid; selecting it swung the view.
         rng=np.random.default_rng(3)
