@@ -97,7 +97,8 @@ class VisibleSceneRecognizer:
 def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatcher_factory,
                           profile, expected_window_id, frame_size, expected_scene,
                           configuration=None, scope='native', safe_scene_assessed=False,
-                          cancel_file=None, scene_recognizer_factory=VisibleSceneRecognizer, stop_when=None):
+                          cancel_file=None, scene_recognizer_factory=VisibleSceneRecognizer, stop_when=None,
+                          unchanged_after=1.2):
     """`stop_when(row)`: end the pass at the first scanned row it accepts (Auto-mine: a wanted
     rock in firing range is mined at once; live, a Water rock scanned at 600 m waited while the
     pass went on scanning)."""
@@ -258,6 +259,7 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                 snapshot, scene = next_image(time.monotonic()+3)
                 continue
             publish('selecting')
+            before, _ = target_reading(snapshot,time.monotonic(),for_scan=True)
             request_at = time.monotonic()
             click = backend.click_mouse(candidate['x'],candidate['y'],reason='visible_rock_candidate')
             clicked_at = delivered([click],time.monotonic()+2)
@@ -267,6 +269,14 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                 while time.monotonic() < deadline:
                     snapshot, scene = next_image(deadline+2)
                     reading, reason = target_reading(snapshot,time.monotonic(),for_scan=True)
+                    if (not candidate.get('selected') and snapshot.acquired_at > clicked_at + unchanged_after and (
+                            reading is None and before is None
+                            or reading and before and same_target(before, reading)
+                            and abs(before['distance'] - reading['distance']) <= 5)):
+                        # The click selected nothing new (a star, a ship part, debris): next.
+                        # Live, four in five clicks did this and each waited the full 4 s.
+                        progress['nothing_selected'] = progress.get('nothing_selected', 0) + 1
+                        break
                     if snapshot.acquired_at <= clicked_at or reason or not marker_matches(scene,candidate,follow=True):
                         first = None
                         continue
