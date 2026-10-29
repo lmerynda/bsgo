@@ -1,0 +1,82 @@
+"""Wingman's start-up read of the ship's weapons: each slot's tooltip, once per game window.
+
+A program on the ship layer: rest the mouse on each weapon slot until its
+tooltip shows, read it (weapon_tooltip), then move the mouse off the HUD. The
+result, per slot, is the weapon's maximum range and optimal range (None where
+the tooltip has none, such as rockets' optimal range, or the slot is empty).
+Modes take their ranges from it: Spectris farm its rocket range, mining its
+firing distances. Nothing is clicked or pressed.
+"""
+import time
+
+from .program import Program, run_program
+from .weapon_slots import PLATES, slot_centre
+from .weapon_tooltip import TooltipFont, ranges, read_tooltip
+
+
+class ReadLoadout(Program):
+    name = "loadout"
+    initial = "read"
+
+    def __init__(self, *, slots=tuple(PLATES), settle=1.5, tries=2):
+        super().__init__()
+        self.slots, self.settle, self.tries = slots, settle, tries
+        self.weapons = {}
+        self.result.update(weapons=self.weapons)
+
+    def loop(self):
+        return {"weapons": dict(self.weapons)}
+
+    def state_read(self, ship):
+        image = ship.capture()
+        scale = ship.scale(ship.latest()) or image.size[1] / 1658
+        font = TooltipFont()
+        for slot in self.slots:
+            x, y = (int(round(v)) for v in slot_centre(slot, image.size, scale))
+            stats = None
+            for attempt in range(self.tries):
+                # Two moves: a tooltip shows once the cursor has come to rest on the slot.
+                ship.hover(x - 6, y - 6, reason="loadout_slot")
+                ship.hover(x, y, reason="loadout_slot")
+                time.sleep(self.settle * (attempt + 1))
+                stats = read_tooltip(ship.capture(), font)
+                if stats:
+                    break
+            reach, optimal = ranges(stats)
+            self.weapons[slot] = {"range": reach, "optimal": optimal}
+            self.decide("weapon_read", slot=slot, range=reach, optimal=optimal)
+        # Off the HUD, over the top of the view, so no tooltip stays up.
+        ship.hover(image.size[0] // 2, image.size[1] // 8, reason="loadout_done")
+        self.result.update(state="recorded", reason="read")
+        return None
+
+    def finish(self, ship):
+        return {"weapons": dict(self.weapons)}
+
+
+def read_loadout(output, **kwargs):
+    """{slot: {"range", "optimal"}}; run_program's keyword arguments."""
+    result = run_program(ReadLoadout(), output, **kwargs)
+    return result.get("weapons") or {}
+
+
+def rocket_range(weapons, default):
+    """The shortest maximum range over the missile slots (no optimal range on their
+    tooltips) that read, else `default`."""
+    reach = [w["range"] for w in weapons.values() if w.get("range") and not w.get("optimal")]
+    return min(reach) if reach else default
+
+
+def gun_optimal(weapons):
+    """The shortest optimal range over the guns and mining lasers (they show one), or None."""
+    optimal = [w["optimal"] for w in weapons.values() if w.get("optimal")]
+    return min(optimal) if optimal else None
+
+
+def mining_ranges(weapons, *, fire_from=1200., fire_on=1000., stop_at=700.):
+    """Auto-mine's distances, kept within the mining weapons' optimal range when it read:
+    fire from at most that range, weapons on at 85% of it, stop at 60%."""
+    optimal = gun_optimal(weapons)
+    if optimal:
+        fire_from, fire_on, stop_at = min(fire_from, optimal), min(fire_on, .85 * optimal), min(stop_at, .6 * optimal)
+    return {"fire_from": fire_from, "fire_on": fire_on, "stop_at": stop_at}

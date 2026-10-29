@@ -2,7 +2,7 @@
 
 One `Ship` per run. Programs (program.py) decide; the ship only does and reads:
 
-- input: `press`, `click`. Each waits for the game to be in front, is checked
+- input: `press`, `click`, `hover`. Each waits for the game to be in front, is checked
   by the run's delivery gate, and returns when the dispatcher confirms the
   injection (or raises). Keys in `cleanup_keys` pass the gate even after a stop
   or a hull loss, so a program can always switch off what it switched on.
@@ -154,6 +154,14 @@ class Ship:
             down, up = self.backend.press_key(key, reason=reason or "key_" + key.lower())
             return self._delivered(down, up, key)
         return send() if cleanup else self._retried(send)
+
+    def hover(self, x, y, reason="hover"):
+        """Rest the mouse on (x, y), as for a tooltip."""
+        def send():
+            self.wait_focus()
+            record = self.backend.move_mouse(x, y, reason=reason)
+            return self._delivered(record, record, reason)
+        return self._retried(send)
 
     def click(self, x, y, reason, button="left"):
         def send():

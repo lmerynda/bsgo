@@ -123,6 +123,7 @@ class GuardedManualRoutines:
         self.configuration, self.scope = configuration or {}, scope
         self.wheel_point, self.flight_point_assessed = wheel_point, flight_point_assessed
         self.sample_seconds, self.snapshot_provider, self.clock = sample_seconds, snapshot_provider, clock
+        self.weapons = None  # the start-up read of the weapon tooltips (loadout.py), once per window
 
     def __call__(self, name, *, output, cancel_file, expected_target, assessment,
                  on_progress, on_delivery, may_deliver):
@@ -165,11 +166,25 @@ class GuardedManualRoutines:
                 return sample.to_image() if sample is not None else None
             finally:
                 source.close()
+        def weapons():
+            """Each weapon's range off its tooltip, read once before the first run that needs it."""
+            if not self.weapons:
+                from .loadout import read_loadout
+                on_progress(output / "loadout" / "loadout")
+                read = read_loadout(output / "loadout", dispatcher_factory=dispatcher,
+                    observe=self.snapshot_provider, frame=frame, configuration=self.configuration,
+                    profile=self.profile, frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope,
+                    focused=self._game_in_front if self.scope == "native" else None)
+                self.weapons = read if any(w.get("range") for w in read.values()) else None
+            return self.weapons or {}
         if name == "spectris_farm":
-            from .spectris_farm import run_spectris_farm
+            from .loadout import rocket_range
+            from .spectris_farm import ROCKET_RANGE, run_spectris_farm
+            reach = rocket_range(weapons(), None)
             on_progress(output / "spectris_farm")
             targets = assessment.get("targets") or ()
             return run_spectris_farm(output, platforms="Platforms" in targets, drones="Drones" in targets,
+                rocket_range=reach - 10 if reach else ROCKET_RANGE,
                 dispatcher_factory=dispatcher, observe=self.snapshot_provider,
                 frame=frame, configuration=self.configuration, profile=self.profile, frame_size=self.frame_size,
                 cancel_file=cancel_file, scope=self.scope,
@@ -187,17 +202,19 @@ class GuardedManualRoutines:
                 frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope, moving_state=moving,
                 frame=frame, focused=self._game_in_front if self.scope == "native" else None)
         if name == "auto_mine":
+            from .loadout import mining_ranges
             from .mining import run_mining
+            distances = mining_ranges(weapons())
             on_progress(output / "mining")
-            weapons, moving = {"on": False}, {"on": False}
+            guns, moving = {"on": False}, {"on": False}
             def mining_dispatcher(backend, journal):
                 # Stop/pause still let G off and the PageDown that ends an approach through.
                 return self.dispatcher_factory(DeliveryGatedBackend(backend,
-                    lambda: may_deliver() or weapons["on"] or moving["on"], on_delivery), journal)
+                    lambda: may_deliver() or guns["on"] or moving["on"], on_delivery), journal)
             return run_mining(output, resources=assessment.get("resources") or (), dispatcher_factory=mining_dispatcher,
                 observe=self.snapshot_provider, frame=frame, pass_runner=scan_view,
                 configuration=self.configuration, profile=self.profile, frame_size=self.frame_size,
-                cancel_file=cancel_file, scope=self.scope, weapons_state=weapons, moving_state=moving,
+                cancel_file=cancel_file, scope=self.scope, weapons_state=guns, moving_state=moving, **distances,
                 focused=self._game_in_front if self.scope == "native" else None)
         if name == "scan_nearby_unscanned":
             from .visible_scan_probe import run_visible_scan_pass

@@ -11,7 +11,8 @@ import unittest
 
 from PIL import Image
 
-from bsgo_offline.spectris_vision import hostile_markers, side_states, slot_states
+from bsgo_offline.spectris_vision import hostile_markers
+from bsgo_offline.weapon_slots import side_states, slot_states
 
 ROOT = Path(__file__).resolve().parent / "fixtures" / "hud_scale"
 SCALE = 1.1357

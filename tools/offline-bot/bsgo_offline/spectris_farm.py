@@ -33,9 +33,12 @@ import math
 import time
 
 from .program import Program, run_program
-from .spectris_vision import SIDES, hostile_markers, side_states, slot_states
+from .spectris_vision import hostile_markers
+from .weapon_slots import SIDES, side_states, slot_states
 
 PLATFORM_HP = 1250
+# Until the start-up read of the rockets' tooltip (loadout.py): their 2026-10-29 range, 200 - 2688.89 m.
+ROCKET_RANGE = 2680.
 
 
 class SpectrisFarm(Program):
@@ -44,7 +47,7 @@ class SpectrisFarm(Program):
 
     def __init__(self, *, platform_hp=PLATFORM_HP, drone_max_hp=1000, platforms=True, drones=True, clicks_per_look=8,
                  look_interval=5., relook=8., poll=2., stall_seconds=120., settle=.4, follow=40, same_platform=80,
-                 rocket_range=2680., hull_rest=.8, misclick=200):
+                 rocket_range=ROCKET_RANGE, hull_rest=.8, misclick=200):
         super().__init__()
         if not (platforms or drones):
             raise ValueError("targets")

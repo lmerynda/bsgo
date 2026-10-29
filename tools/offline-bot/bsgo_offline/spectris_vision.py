@@ -1,31 +1,12 @@
-"""Weapon slots and hostile markers, read at the measured HUD scale.
-
-Weapon slots sit in the lower-right HUD, a fixed layout anchored to the client's
-bottom-right corner: rockets 1-3 down the left side of the ship, guns 4-5 on
-top, rockets 6-8 down the right side. Per slot:
-- `active`: a white hexagon outline means the slot's autofire is on (its key
-  was pressed at a target); it goes when the target dies. Measured 2026-10-29:
-  ~40% of the outline ring white when on, none when off.
-- `in_arc`: with a target selected, a slot that can reach it is lit gold
-  (inner colour ~(142, 117, 46), green/red ~.82); one that cannot, and every
-  slot without a target, is red ((119, 63, 27), ~.53).
+"""Hostile markers in the game view, read at the measured HUD scale (weapon slots: weapon_slots).
 
 Hostile markers are the yellow distance labels ((166, 132, 40)) the game draws
-under NPCs; the marker icon sits ~16 native px above the label, which is where
+under NPCs; the marker icon sits ~22 native px above the label, which is where
 a click selects the object. Labels inside HUD panels (weapon slots are a
 similar gold) are ignored. Blue labels (players) and red (friendly) never match.
 """
 import numpy as np
 
-
-# Ammo-plate centres, native px from the bottom-right corner (2650 x 1883 at HUD 1.1357).
-PLATES = {1: (490.1, 242.3), 2: (490.1, 326.0), 3: (490.1, 408.7), 4: (408.1, 501.1),
-          5: (315.7, 501.1), 6: (231.3, 408.7), 7: (231.3, 326.0), 8: (231.3, 242.3)}
-PLATE_TO_HEX = (4.4, 7.9)    # the hexagon centre is up and left of its plate's digits
-RING = (26, 36)              # outline ring radii, native px
-ACTIVE_RING = .2             # share of ring pixels white for an active slot
-GOLD_RATIO = .72             # inner green/red above this: target in the slot's arc
-SIDES = {"left": (1, 2, 3), "right": (6, 7, 8)}
 
 LABEL_HEIGHT = (9, 18)       # native rows of a distance label's digits (16-17 measured)
 ICON_ABOVE = 22              # native px from label centre up to the marker icon
@@ -39,43 +20,6 @@ PANELS = ((0, 0, .26, .13),        # own ship and target cards
           (.27, 0, .72, .045))     # top bar
 # Clicks there would press a HUD control: radar, throttle and its buttons.
 NO_CLICK = ((.40, .78, .565, 1), (.555, .79, .62, 1))
-
-
-def _hex_centre(slot, size, scale):
-    dx, dy = PLATES[slot]
-    return size[0] - (dx + PLATE_TO_HEX[0]) * scale, size[1] - (dy + PLATE_TO_HEX[1]) * scale
-
-
-def slot_states(image, scale):
-    """{slot: {"active": bool, "in_arc": bool}} for slots 1-8."""
-    rgb = np.asarray(image.convert("RGB"), dtype=int)
-    size = image.size
-    radius = int(round((RING[1] + 4) * scale))
-    yy, xx = np.mgrid[-radius:radius, -radius:radius]
-    distance = np.hypot(xx, yy)
-    ring = (distance > RING[0] * scale) & (distance < RING[1] * scale)
-    # Upper inner area: clear of the ammo plate in the middle.
-    inner = (distance < 24 * scale) & (yy < -10 * scale)
-    states = {}
-    for slot in PLATES:
-        cx, cy = _hex_centre(slot, size, scale)
-        x0, y0 = int(round(cx)) - radius, int(round(cy)) - radius
-        patch = rgb[y0:y0 + 2 * radius, x0:x0 + 2 * radius]
-        if patch.shape[:2] != ring.shape:
-            states[slot] = {"active": False, "in_arc": False}
-            continue
-        white = patch.min(2) > 215
-        mean = patch[inner].mean(0)
-        states[slot] = {"active": bool(white[ring].mean() > ACTIVE_RING),
-                        "in_arc": bool(mean[1] > GOLD_RATIO * mean[0])}
-    return states
-
-
-def side_states(slots):
-    """Per side: any slot firing, and whether the selected target is in that side's arc."""
-    return {side: {"active": any(slots[s]["active"] for s in keys),
-                   "in_arc": sum(slots[s]["in_arc"] for s in keys) >= 2}
-            for side, keys in SIDES.items()}
 
 
 def _yellow(rgb):

@@ -1,0 +1,73 @@
+"""Weapon tooltips and the start-up loadout read.
+
+Fixtures keep the tooltip panels of two 4K frames from 2026-10-29: the rockets'
+(Type F1(M) 'Hounder' Heavy Missile Battery) and a gun's (Type E2(M) 'Crippler'
+Heavy Cannon). Values read off by eye.
+"""
+import fixture_data  # noqa: F401  restores packed test images first
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+from PIL import Image
+
+from bsgo_offline.loadout import gun_optimal, mining_ranges, read_loadout, rocket_range
+from bsgo_offline.weapon_tooltip import ranges, read_tooltip
+from test_npc_fight import KeyDispatcher
+from test_spectris_farm import Scene
+from test_trace import scratch_directory
+
+ROOT = Path(__file__).resolve().parent / "fixtures" / "hud_scale"
+
+
+def image(name):
+    with Image.open(ROOT / name) as opened:
+        return opened.convert("RGB")
+
+
+class TooltipTests(unittest.TestCase):
+    def test_the_rockets_tooltip_has_a_range_and_no_optimal_range(self):
+        stats = read_tooltip(image("oct29-4k-tooltip-heavy-missile.png"))
+        self.assertEqual(ranges(stats), (2688.89, None))
+        self.assertEqual((stats["Range"], stats["Reload"], stats["Firing Arc"]), ([200., 2688.89], [9.], [180.]))
+
+    def test_the_cannons_tooltip_has_its_optimal_range(self):
+        stats = read_tooltip(image("oct29-4k-tooltip-heavy-cannon.png"))
+        self.assertEqual(ranges(stats), (2000., 1271.11))
+        self.assertEqual((stats["Damage"], stats["Accuracy"], stats["Reload"]), ([66.11, 132.22], [137.5], [4.8]))
+
+    def test_no_tooltip_reads_as_none(self):
+        self.assertIsNone(read_tooltip(image("oct29-4k-card-over-asteroid.png")))
+
+
+class LoadoutTests(unittest.TestCase):
+    def test_each_slot_is_hovered_and_read_and_nothing_is_pressed(self):
+        with scratch_directory() as directory:
+            scene = Scene({})
+            def dispatcher(backend, journal):
+                scene.dispatcher = KeyDispatcher(backend, on_click=scene.on_click)
+                return scene.dispatcher
+            missile = {"Range": [200., 2688.89]}
+            cannon = {"Range": [0., 2000.], "Optimal Range": [1271.11]}
+            reads = [missile, missile, missile, cannon, cannon, missile, missile, missile]
+            with patch("bsgo_offline.loadout.read_tooltip", side_effect=reads), \
+                    patch("bsgo_offline.loadout.time.sleep"):
+                weapons = read_loadout(directory / "run", dispatcher_factory=dispatcher, observe=scene.observe,
+                    frame=lambda: Image.new("RGB", (3840, 2160)), configuration={}, profile="test",
+                    frame_size=(3840, 2160), cancel_file=directory / "cancel", scope="synthetic")
+            self.assertEqual(weapons[1], {"range": 2688.89, "optimal": None})
+            self.assertEqual(weapons[4], {"range": 2000., "optimal": 1271.11})
+            self.assertEqual(scene.dispatcher.keys, [], "hovers only: no click, no key")
+            self.assertEqual(rocket_range(weapons, 2680), 2688.89)
+            self.assertEqual(gun_optimal(weapons), 1271.11)
+
+    def test_mining_distances_stay_within_the_optimal_range(self):
+        self.assertEqual(mining_ranges({}), {"fire_from": 1200., "fire_on": 1000., "stop_at": 700.})
+        self.assertEqual(mining_ranges({4: {"range": 900., "optimal": 800.}}),
+                         {"fire_from": 800., "fire_on": 680., "stop_at": 480.})
+        self.assertEqual(mining_ranges({4: {"range": 3000., "optimal": 2500.}}),
+                         {"fire_from": 1200., "fire_on": 1000., "stop_at": 700.})
+
+
+if __name__ == "__main__":
+    unittest.main()

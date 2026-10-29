@@ -5380,6 +5380,54 @@
     2160
    ]
   },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct29-4k-tooltip-heavy-cannon.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      4440,
+      835,
+      875
+     ],
+     "box": [
+      2455,
+      1265,
+      3290,
+      2140
+     ],
+     "sheet": "sheet-07.png"
+    }
+   ],
+   "size": [
+    3840,
+    2160
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct29-4k-tooltip-heavy-missile.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      3720,
+      830,
+      720
+     ],
+     "box": [
+      2690,
+      1420,
+      3520,
+      2140
+     ],
+     "sheet": "sheet-07.png"
+    }
+   ],
+   "size": [
+    3840,
+    2160
+   ]
+  },
   "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-drone-markers.png": {
    "frame": true,
    "parts": [
