@@ -67,7 +67,7 @@ def rows(field, resources=None):
 class MiningTests(unittest.TestCase):
     def run_mining(self, directory, field, *, resources=("Tylium",), scans=None, frame=None, **kwargs):
         passes = []
-        def scan(path):
+        def scan(path, stop_when=None):
             passes.append(path)
             return scans() if scans else {"reason": "visible_pass_complete"}
         def dispatcher(backend, journal):
@@ -110,6 +110,23 @@ class MiningTests(unittest.TestCase):
             self.assertEqual(list((directory / "run").rglob("yield-*.png")), [], "no screenshots kept")
             self.assertFalse(result["weapons_left_on"])
             self.assertTrue(all(result["shutdown"].values()))
+
+    def test_readings_lost_mid_approach_brake_at_once(self):
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 240, "hp": 1500,
+                                        "resource": "Tylium"}})
+            observe, calls = field.observe, [0]
+            def failing():
+                calls[0] += 1
+                # Healthy until thrust, then nothing readable (live: out of memory).
+                return observe() if "PageUp" not in (field.dispatcher.keys if field.dispatcher else []) else None
+            field.observe = failing
+            started = time.monotonic()
+            result, _ = self.run_mining(directory, field, targets=1, approach_seconds=60, stop_timeout=1)
+            keys = [key for key in field.dispatcher.keys if key != "click"]
+            self.assertEqual(keys[:2], ["PageUp", "PageDown"])
+            self.assertEqual(result["targets"][0]["approach"], "readings_lost")
+            self.assertLess(time.monotonic() - started, 20, "braked within seconds, not at the deadline")
 
     def test_a_far_rock_is_approached_firing_from_1k_and_stopped_short(self):
         with scratch_directory() as directory:

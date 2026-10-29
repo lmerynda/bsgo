@@ -20,13 +20,16 @@ from .trace import TraceJournal
 # no world label/scan texture is visible (for example a distant rock), not a
 # rejected read. Archiving them saved every frame, about 1 GB per 5 minutes live.
 DISPLAY_ONLY_FIELDS = frozenset({"selected_marker_scan_state", "selected_scan_resource"})
+# Fields that do not apply at this client size: no read was attempted. Live, every frame of
+# a 4K scan pass was archived as failed for hud_layout's "measured_hud_scale".
+NOT_APPLICABLE = frozenset({"measured_hud_scale", "native_client_size_required"})
 
 
 def recognition_failures(snapshot):
     """Actual rejected image reads, excluding declared unimplemented fields."""
     reasons = {name: field.reason or "invalid_image_read"
                for name, field in snapshot.fields.items() if not field.valid
-               and name not in DISPLAY_ONLY_FIELDS
+               and name not in DISPLAY_ONLY_FIELDS and field.reason not in NOT_APPLICABLE
                and not (field.reason or "").startswith("mining_recognizer_not_validated:")}
     # An explicitly absent asteroid panel is a valid classification, not a
     # failed attempt to recognize its identity/portrait/HP.

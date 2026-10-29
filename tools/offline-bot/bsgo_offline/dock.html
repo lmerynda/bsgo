@@ -453,7 +453,7 @@ const pct=v=>Number.isFinite(v)?`${Math.round(100*v)}%`:'—';
 const list=a=>Array.isArray(a)&&a.length?a.join(', '):'chosen';
 const count=(n,word)=>`${fmt(n||0)} ${word}${(n||0)===1?'':'s'}`;
 const HEADING={random_rocks:'a field picked at random'};
-const GAVE_UP={target_lost:'lost the target',not_closing:'not closing in',approach_timeout:'approach took too long',
+const GAVE_UP={readings_lost:'readings stopped, braked',target_lost:'lost the target',not_closing:'not closing in',approach_timeout:'approach took too long',
   hp_not_falling:'HP not falling',stopped:'stopped'};
 const GRAPHS={
   // Boxes carry a short name; the rule is the tooltip, the live reading shows on the current step only.

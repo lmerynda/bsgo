@@ -150,9 +150,9 @@ class GuardedManualRoutines:
                 profile=self.profile, frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope,
                 observe=self.snapshot_provider, expected_target=expected_target)
             return {**result, "manual_assist": True, "routine": name}
-        def scan_view(path):
+        def scan_view(path, stop_when=None):
             from .visible_scan_probe import run_visible_scan_pass
-            return run_visible_scan_pass(path, source_factory=lambda: self.source_factory(.5),
+            return run_visible_scan_pass(path, stop_when=stop_when, source_factory=lambda: self.source_factory(.5),
                 recognizer_factory=self.recognizer_factory, dispatcher_factory=dispatcher,
                 profile=self.profile, expected_window_id=self.window_id, frame_size=self.frame_size,
                 expected_scene=expected_target, configuration=self.configuration, scope=self.scope,

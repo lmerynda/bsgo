@@ -74,7 +74,7 @@ class SceneReader:
 
 
 class VisibleScanTests(unittest.TestCase):
-    def run_pass(self,directory,source,*,cancel_click=False,reader=SceneReader):
+    def run_pass(self,directory,source,*,cancel_click=False,reader=SceneReader,stop_when=None):
         cancel=directory/'cancel'
         dispatchers=[]
         def dispatcher(backend,journal):
@@ -95,7 +95,7 @@ class VisibleScanTests(unittest.TestCase):
             profile=PROFILE,expected_window_id='42:17',frame_size=(2560,1440),
             expected_scene={'context':{'layout':PROFILE},'hull_max':5000},
             safe_scene_assessed=True,scope='synthetic',cancel_file=cancel,
-            scene_recognizer_factory=reader)
+            scene_recognizer_factory=reader,stop_when=stop_when)
         return result,dispatchers
 
     def test_select_verify_scan_once_and_record_color(self):
@@ -174,6 +174,33 @@ class VisibleScanTests(unittest.TestCase):
             self.assertEqual(result['state'],'recorded',result)
             self.assertEqual(result['visible_scan']['scan_inputs_sent'],1)
             self.assertEqual(result['visible_scan']['rows'][0]['resource'],'Water')
+
+    def test_an_unscanned_selected_asteroid_is_scanned_first_even_with_no_proposals(self):
+        # Live, by the Exrun outpost the proposals were ships and structures; the selected rock was skipped.
+        class NoProposals(SceneReader):
+            def __call__(self, sample):
+                result = super().__call__(sample)
+                self.scenes[sample.acquisition_sequence]['candidates'] = []
+                return result
+        with scratch_directory() as directory:
+            source = SceneSource()
+            source.clicked = True  # selected before the pass
+            result, _ = self.run_pass(directory, source, reader=NoProposals)
+            self.assertEqual(result['visible_scan']['scan_inputs_sent'], 1)
+            self.assertEqual(result['visible_scan']['rows'][0]['resource'], 'Water')
+
+    def test_a_wanted_rock_ends_the_pass_at_once(self):
+        class TwoRocks(SceneReader):
+            def __call__(self, sample):
+                result = super().__call__(sample)
+                self.scenes[sample.acquisition_sequence]['candidates'] = [{'x':500,'y':500,'area':100},
+                                                                           {'x':900,'y':300,'area':100}]
+                return result
+        with scratch_directory() as directory:
+            result, _ = self.run_pass(directory, SceneSource(), reader=TwoRocks,
+                                      stop_when=lambda row: row['resource'] == 'Water' and row['distance'] <= 817)
+            self.assertEqual(result['reason'], 'wanted_rock_scanned')
+            self.assertEqual(result['visible_scan']['clicks_sent'], 1)
 
     def test_known_scanned_selection_is_recorded_without_input(self):
         with scratch_directory() as directory:

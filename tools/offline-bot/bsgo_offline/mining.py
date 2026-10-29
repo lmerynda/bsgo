@@ -321,7 +321,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 return "stopped"
             snapshot = fresh(last)
             if snapshot is None:
-                continue
+                # No fresh reading for 2 s at full thrust: brake now, not at the 120 s deadline.
+                # Live, the reader failed (out of memory) mid-approach and the ship flew far past.
+                return "readings_lost"
             last = snapshot.acquired_at
             if hull_lost(snapshot):
                 raise RuntimeError("hull_below_half_during_approach")
@@ -502,7 +504,10 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 decide("no_scanned_rock")
                 publish("scanning")
                 wait_focus()
-                outcome = pass_runner(output / f"scan-{result['scans'] + 1:03d}")
+                # A wanted rock scanned in firing range ends the pass: mine it now, scan the rest later.
+                outcome = pass_runner(output / f"scan-{result['scans'] + 1:03d}",
+                                      stop_when=lambda row: row.get("resource") in resources
+                                      and (row.get("distance") or 1e9) <= fire_from)
                 result["scans"] += 1
                 if "not foreground" in str(outcome.get("reason")) and not canceled():
                     decide("scan_again", reason="game_not_in_front")

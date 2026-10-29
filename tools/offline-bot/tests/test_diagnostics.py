@@ -222,6 +222,10 @@ class DiagnosticTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "max_failed_frames"):
                     DiagnosticRun(directory / "run", mode="fixture", configuration={}, max_failed_frames=value)
 
+    def test_a_layout_that_does_not_apply_at_this_size_is_not_a_failure(self):
+        snapshot = observation(fields={"hud_layout": FieldValue(None, 1., False, "measured_hud_scale")})
+        self.assertEqual(recognition_failures(snapshot), {})
+
     def test_unimplemented_fields_and_absent_target_are_not_recognition_failures(self):
         snapshot = observation(fields={
             "scan_result": FieldValue(None, 1., False, "mining_recognizer_not_validated:scan_result"),

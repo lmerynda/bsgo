@@ -97,7 +97,10 @@ class VisibleSceneRecognizer:
 def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatcher_factory,
                           profile, expected_window_id, frame_size, expected_scene,
                           configuration=None, scope='native', safe_scene_assessed=False,
-                          cancel_file=None, scene_recognizer_factory=VisibleSceneRecognizer):
+                          cancel_file=None, scene_recognizer_factory=VisibleSceneRecognizer, stop_when=None):
+    """`stop_when(row)`: end the pass at the first scanned row it accepts (Auto-mine: a wanted
+    rock in firing range is mined at once; live, a Water rock scanned at 600 m waited while the
+    pass went on scanning)."""
     width, height = frame_size
     if (safe_scene_assessed is not True or width < 2560 or width * 9 != height * 16
             or scope not in ('native','synthetic')):
@@ -182,8 +185,9 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
             snapshot = store.latest()
             scene = current(snapshot)
             if record.kind == 'mouse_click':
-                return record.x == candidate['x'] and record.y == candidate['y'] and any(
+                return record.x == candidate['x'] and record.y == candidate['y'] and (any(
                     nearby(candidate, proposal, 25) for proposal in scene['candidates'])
+                    or candidate.get('selected') is True and marker_matches(scene, candidate))
             reading, reason = target_reading(snapshot, time.monotonic(), for_scan=True)
             return (record.kind == 'key_down' and record.key == 'Z' and reason is None
                     and same_target(pin, reading) and abs(pin['distance']-reading['distance']) <= 5
@@ -235,8 +239,14 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
         diagnostic.attach_dispatcher(dispatcher)
         dispatcher.start()
         overall = time.monotonic()+240
+        box = scene.get('marker')
+        # An asteroid already selected and not yet scanned goes first, at its marker. Live, by
+        # the Exrun outpost the rock proposals were ships and structures, and the one rock the
+        # player had selected, readable on the card, was never scanned.
+        selected = ({'x': round((box[0]+box[2])/2), 'y': round((box[1]+box[3])/2), 'selected': True}
+                    if box and scene['scan_state'] != 'scanned' else None)
         while len(attempted) < 32 and time.monotonic() < overall:
-            candidate = next_candidate(scene['candidates'], attempted, far)
+            candidate, selected = (selected, None) if selected else (next_candidate(scene['candidates'], attempted, far), None)
             if candidate is None:
                 break
             attempted.append(dict(candidate))
@@ -308,6 +318,9 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                     if snapshot.acquired_at > scanned_at and scene['scan_state']=='scanned':
                         row.update(status='scan_color_observed',resource=scene['resource'])
                         break
+                if stop_when and row['status']=='scan_color_observed' and stop_when(row):
+                    result.update(state='recorded',reason='wanted_rock_scanned')
+                    break
             publish('selecting')
             snapshot, scene = next_image(time.monotonic()+3)
         if result['reason']=='not_started':
