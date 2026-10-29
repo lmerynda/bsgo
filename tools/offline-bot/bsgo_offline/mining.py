@@ -248,7 +248,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             if target["distance"] > max_target_distance:
                 skipped["too_far"] += 1
                 continue
-            return {**target, "resource": target["resource"] or row["resource"], "point": [row["x"], row["y"]]}
+            return {**target, "resource": target["resource"] or row["resource"], "point": [row["x"], row["y"]],
+                    "box": row.get("box")}
         return None
 
     def reselect(target):
@@ -268,7 +269,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
 
     def approach(target):
         """Steer and fly until `stop_at` (plus the coast) is reached; G on at `fire_on`."""
-        if steer_beside(capture(), target["point"]) and not reselect(target):
+        if steer_beside(capture(), target["point"], target.get("box")) and not reselect(target):
             return "target_lost"
         time.sleep(turn_seconds)
         moving_state["on"] = True
@@ -301,7 +302,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             if now["distance"] < best - 5:
                 best, best_at = now["distance"], time.monotonic()
             elif time.monotonic() - best_at > 8:
-                return "not_closing"  # flying past or around it
+                # Flying past or around it. Live: a rock 1217 m out was passed at
+                # 1135 m and dropped; that close, mine it where the ship stops.
+                return "in_range" if best <= fire_from + 100 else "not_closing"
             publish("approaching", distance=now["distance"])
         return "approach_timeout"
 
@@ -330,12 +333,21 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 return "hp_not_falling"
             publish("mining", distance=now["distance"], hp=hp, resource=target["resource"])
 
-    def steer_beside(image, point):
-        """Click dark space beside a rock: that steers toward it and keeps the selection."""
+    def steer_beside(image, point, box=None):
+        """Click dark space beside a rock: that steers toward it and keeps the selection.
+
+        Just outside the rock's box first: live, a click 110 px off set a heading
+        that passed a rock at 1.1 km. The fixed offsets remain the fallback."""
         if image is None:
             return False
         luma = image.convert("L")
-        for dx, dy in ((0, -110), (110, 0), (-110, 0), (0, 110), (80, -80), (-80, -80)):
+        offsets = []
+        if box:
+            pad = round(14 * image.width / 2560)
+            half_w, half_h = (box[2] - box[0]) / 2, (box[3] - box[1]) / 2
+            offsets = [(0, -round(half_h + pad)), (round(half_w + pad), 0), (-round(half_w + pad), 0),
+                       (0, round(half_h + pad))]
+        for dx, dy in offsets + [(0, -110), (110, 0), (-110, 0), (0, 110), (80, -80), (-80, -80)]:
             x, y = point[0] + dx, point[1] + dy
             if not (8 <= x < image.width - 8 and 8 <= y < image.height - 8):
                 continue

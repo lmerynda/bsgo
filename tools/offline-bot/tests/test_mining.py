@@ -139,6 +139,26 @@ class MiningTests(unittest.TestCase):
             entry = result["targets"][0]
             self.assertEqual((entry["approach"], entry["outcome"]), ("in_range", "mined"))
 
+    def test_the_steering_click_goes_just_outside_the_rock_and_a_near_pass_is_mined(self):
+        # Live: a click 110 px off passed a rock 1217 m out at 1135 m, and it was dropped.
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 140, "hp": 1500,
+                                        "resource": "Tylium", "reach": 200, "closest": 125}})
+            clicks, original_click, original_observe = [], field.on_click, field.observe
+            def record(point):
+                clicks.append(tuple(point))
+                original_click(point)
+            def floor():
+                snapshot = original_observe()
+                rock = field.rocks[(500, 500)]
+                rock["distance"] = max(rock["distance"], rock["closest"])  # it flies past, not into it
+                return snapshot
+            field.on_click, field.observe = record, floor
+            result, _ = self.run_mining(directory, field, targets=1)
+            self.assertIn((500, 476), clicks, "above the 20 px box, 14 px clear")
+            entry = result["targets"][0]
+            self.assertEqual((entry["approach"], entry["outcome"]), ("in_range", "mined"))
+
     def test_a_click_refused_by_the_gate_once_is_sent_again(self):
         # Live: one selecting click was refused (no readable half hull at that
         # instant) and ended a run after five rocks.

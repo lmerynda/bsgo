@@ -1063,12 +1063,13 @@ one and checks the HUD: an asteroid, of a chosen resource when the marker colour
 reads. Within 1.2 km the ship stays and fires (G). Up to 3.5 km it clicks dark
 space beside the rock (that steers and keeps the selection; when that click
 selected something else, such as a station behind the rock, it clicks the rock
-again at once), throttles up, turns
+again at once; the click goes just outside the rock's outline, as one 110 px off
+passed a rock at 1.1 km), throttles up, turns
 G on at 1 km and presses PageDown when range minus the coast (v^2 / 5.5 m) is
 700 m, to end 600-800 m out. HP is watched: when the asteroid is gone G goes off
 (G stays on after a kill), and HP not falling for 12 s gives the target up.
 The target counts as lost or gone only after 1.5 s without a reading: live, one
-unreadable frame stopped an approach 1.95 km out.
+unreadable frame stopped an approach 1.95 km out. A rock passed within 1.3 km is mined where the ship stops.
 After each kill it reads the yield off the chat's Combat Log tab (switch the chat
 to it): the white line "+ 7873 X Tylium (Faction bonus: +715)", whose amount
 already includes the bonus (`combat_log.py`; digit templates cut from real 4K
