@@ -914,7 +914,8 @@ of 2560 px or wider). For Scan this view:
   Auto-mine roamed past a field. A second path proposes neutral rocks that differ
   by 12+ in brightness, either way, from a 49 px box average: lit rocks on dark
   space and dark rocks in front of a bright planet or pale nebula, which are
-  smooth. Proposals near saturated ink of any colour (names, quest and sector
+  smooth. A rock always has shadowed pixels (darkest tenth at most 40); planet
+  cloud patches do not. Proposals near saturated ink of any colour (names, quest and sector
   text) are skipped; ships and crater spots on planetoids can still be proposed
   and are rejected when the HUD does not verify an asteroid.
 - A selecting click turns the ship slowly, even at speed 0. The view guard

@@ -111,7 +111,10 @@ def _contrast_candidates(image, *, delta=12, radius=24):
         if not (14 <= width <= 300 and 12 <= height <= 300 and area >= 110
                 and area / (width * height) >= .3 and max(width, height) <= 3.5 * min(width, height)):
             continue
-        if float(luma[top:bottom, left:right].std()) < 6:
+        inside = luma[top:bottom, left:right]
+        # Rocks always have shadowed pixels; planet clouds do not (live: the
+        # darkest tenth of rocks 12-35, of cloud patches 45-69).
+        if float(inside.std()) < 6 or np.percentile(inside, 10) > 40:
             continue
         # Names, markers, quest and sector text are saturated ink of any colour.
         near = rgb[max(0, top-10):bottom+10, max(0, left-10):right+10]
