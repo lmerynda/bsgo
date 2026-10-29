@@ -34,9 +34,9 @@ RESOURCES = ("Tylium", "Water", "Titanium")
 
 def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_runner, configuration,
                profile, frame_size, cancel_file, scope="native", targets=None, fire_from=1200.,
-               fire_on=1000., stop_at=700., max_target_distance=2500., stall_seconds=12.,
+               fire_on=1000., stop_at=700., max_target_distance=3500., stall_seconds=12.,
                approach_seconds=120., energy_ready=.8, energy_wait=60., stop_timeout=30.,
-               turn_seconds=1., deceleration=2.75, roam_distance=1000., roam_moves=5,
+               turn_seconds=1., deceleration=2.75, roam_distance=1000., roam_moves=5, lost_seconds=1.5,
                focused=None, focus_wait=300., delivery_timeout=1.5, weapons_state=None, moving_state=None):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns)."""
@@ -231,15 +231,31 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             return {**target, "resource": target["resource"] or row["resource"], "point": [row["x"], row["y"]]}
         return None
 
+    def reselect(target):
+        """Live: the steering click beside a rock selected the station behind it.
+        Click the rock again at once, before the turn moves it."""
+        snapshot = fresh(time.monotonic())
+        now = selected(snapshot) if snapshot is not None else None
+        if now is not None and now["identity"] == target["identity"]:
+            return True
+        at = click(target["point"][0], target["point"][1], "mining_reselect")
+        now = selected(fresh(at + .3))
+        return now is not None and now["identity"] == target["identity"]
+
+    def missing(gone_since, snapshot):
+        """Time since the target was last read; one unreadable frame is not a loss."""
+        return gone_since if gone_since is not None else snapshot.acquired_at
+
     def approach(target):
         """Steer and fly until `stop_at` (plus the coast) is reached; G on at `fire_on`."""
-        steer_beside(capture(), target["point"])
+        if steer_beside(capture(), target["point"]) and not reselect(target):
+            return "target_lost"
         time.sleep(turn_seconds)
         moving_state["on"] = True
         result["final_stop_observed"] = False
         last = press("PageUp")
         best, best_at = target["distance"], time.monotonic()
-        deadline = time.monotonic() + approach_seconds
+        deadline, gone = time.monotonic() + approach_seconds, None
         while time.monotonic() < deadline:
             if canceled():
                 return "stopped"
@@ -251,7 +267,12 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 raise RuntimeError("hull_below_half_during_approach")
             now = selected(snapshot)
             if now is None or now["identity"] != target["identity"]:
-                return "target_lost"
+                # Live: one unreadable frame stopped an approach 1.95 km out.
+                gone = missing(gone, snapshot)
+                if snapshot.acquired_at - gone >= lost_seconds:
+                    return "target_lost"
+                continue
+            gone = None
             speed = field(snapshot, "speed") or 0
             if now["distance"] <= fire_on:
                 weapons(True)
@@ -266,7 +287,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
 
     def mine(target):
         weapons(True)
-        hp, hp_at, last = target["hp"], time.monotonic(), time.monotonic()
+        hp, hp_at, last, gone = target["hp"], time.monotonic(), time.monotonic(), None
         while True:
             if canceled():
                 return "stopped"
@@ -278,7 +299,11 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 raise RuntimeError("hull_below_half_while_mining")
             now = selected(snapshot)
             if now is None or now["identity"] != target["identity"]:
-                return "mined" if field(snapshot, "asteroid_selected") is False else "target_lost"
+                gone = missing(gone, snapshot)
+                if snapshot.acquired_at - gone >= lost_seconds:
+                    return "mined" if field(snapshot, "asteroid_selected") is False else "target_lost"
+                continue
+            gone = None
             if type(now["hp"]) in (int, float) and (hp is None or now["hp"] < hp):
                 hp, hp_at = now["hp"], time.monotonic()
             elif time.monotonic() - hp_at > stall_seconds:

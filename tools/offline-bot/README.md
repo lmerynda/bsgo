@@ -1060,11 +1060,15 @@ Titanium toggles, remembered per browser; CLI `start auto_mine --resources
 Tylium`) mines scanned asteroids of the chosen resources (`mining.py`). It finds
 scanned rocks by their scan colour (`visible_scan_vision.scanned_rocks`), clicks
 one and checks the HUD: an asteroid, of a chosen resource when the marker colour
-reads. Within 1.2 km the ship stays and fires (G). Up to 2.5 km it clicks dark
-space beside the rock (that steers and keeps the selection), throttles up, turns
+reads. Within 1.2 km the ship stays and fires (G). Up to 3.5 km it clicks dark
+space beside the rock (that steers and keeps the selection; when that click
+selected something else, such as a station behind the rock, it clicks the rock
+again at once), throttles up, turns
 G on at 1 km and presses PageDown when range minus the coast (v^2 / 5.5 m) is
 700 m, to end 600-800 m out. HP is watched: when the asteroid is gone G goes off
 (G stays on after a kill), and HP not falling for 12 s gives the target up.
+The target counts as lost or gone only after 1.5 s without a reading: live, one
+unreadable frame stopped an approach 1.95 km out.
 Energy recovers to 80% between targets. With nothing in reach it runs one scan
 pass (again, up to 3 times, when something moving through the view cut it short
 or the pass was refused for want of a readable still scene), then flies up to 1 km toward the nearest rock that pass measured (else the

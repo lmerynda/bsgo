@@ -106,6 +106,39 @@ class MiningTests(unittest.TestCase):
             self.assertEqual((entry["approach"], entry["outcome"]), ("in_range", "mined"))
             self.assertTrue(result["final_stop_observed"])
 
+    def test_a_steering_click_that_selects_a_station_reselects_the_rock(self):
+        # Live: the click beside the rock selected the Cylon Outpost behind it.
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 200, "hp": 1500,
+                                        "resource": "Tylium", "reach": 100}})
+            original = field.on_click
+            def station_behind(point):
+                original(point)
+                if tuple(point) not in field.rocks:
+                    field.selected = None  # the station is selected: no asteroid
+            field.on_click = station_behind
+            result, _ = self.run_mining(directory, field, targets=1)
+            entry = result["targets"][0]
+            self.assertEqual((entry["approach"], entry["outcome"]), ("in_range", "mined"))
+
+    def test_one_unreadable_frame_does_not_lose_the_target(self):
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 200, "hp": 1500,
+                                        "resource": "Tylium", "reach": 100}})
+            original, blinked = field.observe, {"done": False}
+            def blink():
+                snapshot = original()
+                if field.dispatcher and "PageUp" in field.dispatcher.keys and not blinked["done"]:
+                    blinked["done"] = True
+                    now = snapshot.acquired_at
+                    return Snapshot(snapshot.sequence, 1, snapshot.sequence, now, now, "test", (2560, 1440),
+                                    {**snapshot.fields, "asteroid_selected": FieldValue(None, now)}, window_id="42:17")
+                return snapshot
+            field.observe = blink
+            result, _ = self.run_mining(directory, field, targets=1, lost_seconds=.3)
+            self.assertTrue(blinked["done"])
+            self.assertEqual(result["targets"][0]["approach"], "in_range")
+
     def test_only_enabled_resources_and_a_readable_other_colour_is_skipped(self):
         with scratch_directory() as directory:
             field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 900, "resource": "Water"},
