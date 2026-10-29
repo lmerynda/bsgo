@@ -62,7 +62,24 @@ def visible_rock_candidates(image):
         rows = [{**row, "x": round(row["x"] * factor), "y": round(row["y"] * factor),
                  "box": [round(value * factor) for value in row["box"]]} for row in rows]
     rgb = np.asarray(full.convert("RGB"), dtype=np.int16)
-    return [row for row in rows if not _star(rgb, row)]
+    marked = _marker_text(rgb)
+    unit = full.width / 2560
+    return [row for row in rows if not _star(rgb, row) and not _near_marker(marked, row, unit)]
+
+
+def _marker_text(rgb):
+    """Pixels of the game's coloured marker text: red (friendly), blue and yellow (hostile)."""
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    return (((r > 170) & (g < 110) & (b < 110)) | ((b > 170) & (r < 140) & (b > r + 50))
+            | ((r > 140) & (g > 110) & (b < 80) & (g > .68 * r)))
+
+
+def _near_marker(marked, row, unit):
+    """A proposal by a ship's marker label: ships carry markers, unselected rocks do not.
+    Live, nine clicks that selected nothing were so placed, and no rock that verified."""
+    x, y, reach = row["x"], row["y"], round(107 * unit)
+    window = marked[max(0, y - reach // 2):y + reach, max(0, x - reach):x + reach]
+    return int(window.sum()) > 40 * unit * unit
 
 
 def _star(rgb, row):

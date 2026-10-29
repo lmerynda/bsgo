@@ -334,6 +334,16 @@ class VisibleVisionTests(unittest.TestCase):
         found=sorted((row['x']//100,row['y']//100) for row in visible_rock_candidates(image))
         self.assertEqual(found,[(5,5)])
 
+    def test_a_shape_beside_a_ships_marker_label_is_not_a_rock(self):
+        from PIL import ImageDraw
+        image=Image.new('RGB',(2560,1440),(8,9,12))
+        rgb=np.zeros((40,40,3),np.uint8); rgb[:]=(70,72,84); rgb[::2]=(40,41,50)
+        image.paste(Image.fromarray(rgb),(500,500))  # a rock
+        image.paste(Image.fromarray(rgb),(1500,500))  # a ship's hull, same texture...
+        ImageDraw.Draw(image).rectangle((1495,560,1545,575),fill=(220,70,70))  # ...over its red distance label
+        found=sorted((row['x']//100,row['y']//100) for row in visible_rock_candidates(image))
+        self.assertEqual(found,[(5,5)])
+
     def test_small_rocks_in_front_of_a_planet_but_not_its_clouds(self):
         # Live 4K Vidofnir: 10-25 px rocks before the planet; the box shows planet too.
         image=Image.new('RGB',(2560,1440),(8,9,12))
