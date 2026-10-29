@@ -239,6 +239,11 @@ class WindowedHudTests(unittest.TestCase):
         self.assertIsNone(raw["card"]["distance"])
         self.assertEqual((raw["asteroid_selected"], raw["distance"]), (True, 947))
 
+    def test_card_hp_reads_before_a_bright_nebula_by_several_strategies(self):
+        # Only one brightness threshold read it; the range below the portrait is lost on white rock.
+        card = ScaledHudReader().read(image("oct29-4k-card-before-bright-nebula.png"), 1.2972)["card"]
+        self.assertEqual((card["present"], card["current_hp"], card["max_hp"], card["distance"]), (True, 3069, 3069, None))
+
     def test_speed_reads_with_stars_behind_the_readout(self):
         self.assertEqual(read_speed(image("oct29-4k-speed-0-over-nebula.png"), 1.2972), 0.0)
 

@@ -511,6 +511,7 @@ const DECISION={
   scanned:d=>(d.found?`Scan found ${d.found} rock${d.found===1?'':'s'}`:'Scan found nothing new')+(d.far?` · ${d.far} out of range`:''),
   scan_again:d=>`Scan cut short (${human(d.reason).replace(/\.$/,'')}) → again`,
   turned:d=>d.around?'Turned all the way around':`Turned to view ${fmt(d.view)}`,
+  darker_view:d=>`View too bright (${fmt(d.brightness)}) → turn toward darker sky`,
   turn_failed:d=>d.reason==='no_clear_space_to_click'?'No dark space to turn by → move':'The turn did not change the view → move',
   none_after_scan:d=>`Nothing left after ${count(d.turns,'turn')} · ${fmt(d.scanned)} scanned here → move`,
   roamed:d=>`Moved ${fmt(d.travelled_m)} m toward ${HEADING[d.heading]||'ahead'}`,

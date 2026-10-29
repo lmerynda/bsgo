@@ -328,6 +328,35 @@ def turn_point(image):
     return None
 
 
+BRIGHT_VIEW = 70   # median luma of the view: live, 11-19 in dark space, 84-126 before a bright nebula
+
+
+def view_brightness(image):
+    """Median brightness of the game view (HUD edges left out), 0-255."""
+    luma = np.asarray(image.convert("L").resize((384, 216)), dtype=np.int16)
+    return int(np.median(luma[20:160, 40:300]))
+
+
+def darkest_turn_point(image):
+    """The clear turn point (as turn_point's, either edge) with the darkest sky around it,
+    or None. Before a bright nebula every white-on-dark reading fails (live: the rock card's
+    range went unreadable mid-approach); turning toward dark sky puts dark space behind the HUD."""
+    clear = _clear_point(image, visible_rock_candidates(image))
+    unit = image.width / 2560
+    luma = np.asarray(image.convert("L"), dtype=np.int16)
+    radius = round(80 * unit)
+    best = None
+    for nx in list(range(1950, 1690, -40)) + list(range(610, 870, 40)):
+        for ny in (560, 480, 640, 400, 720, 320, 800):
+            x, y = round(nx * unit), round(ny * unit)
+            if not clear(x, y):
+                continue
+            darkness = float(luma[max(0, y - radius):y + radius, max(0, x - radius):x + radius].mean())
+            if best is None or darkness < best[0]:
+                best = (darkness, {"x": x, "y": y})
+    return best[1] if best else None
+
+
 def view_fingerprint(image):
     """Coarse stationary-view guard; dynamic HUD and our ship are excluded."""
     image, _ = native_view(image)

@@ -339,6 +339,23 @@ class MiningRoamTests(unittest.TestCase):
             self.assertNotIn("PageUp", field.dispatcher.keys)
             self.assertEqual(result["moves"], 0)
 
+    def test_a_bright_view_turns_toward_darker_sky_before_scanning(self):
+        # Live: before a white-blue nebula the rock card's range went unreadable mid-approach.
+        from PIL import ImageDraw
+        with scratch_directory() as directory:
+            field = Field({})
+            def frame():
+                image = Image.new("RGB", (2560, 1440), (150, 160, 180))
+                if field.steers:  # turned: dark space now
+                    image = Image.new("RGB", (2560, 1440), (10, 10, 14))
+                ImageDraw.Draw(image).rectangle((0, 0, 900, 1440), fill=(40, 42, 50))  # darker sky on the left
+                return image
+            result, passes = self.run_mining(directory, field, frame=frame, roam_moves=0)
+            kinds = [d["kind"] for d in result["loop"]["decisions"]]
+            self.assertEqual(kinds[:3], ["no_scanned_rock", "darker_view", "turned"])
+            self.assertLess(field.dispatcher.buttons[0][0][0], 900, "the click turns toward the darker side")
+            self.assertTrue(passes, "then it scans")
+
     def test_looks_all_around_before_moving(self):
         # The user: rocks are everywhere, so moving costs more than turning to the next view.
         from PIL import ImageDraw

@@ -5395,6 +5395,30 @@
     2160
    ]
   },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct29-4k-card-before-bright-nebula.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      580,
+      1700,
+      280
+     ],
+     "box": [
+      0,
+      0,
+      1700,
+      280
+     ],
+     "sheet": "sheet-08.png"
+    }
+   ],
+   "size": [
+    3840,
+    2160
+   ]
+  },
   "tools/offline-bot/tests/fixtures/hud_scale/oct29-4k-card-over-asteroid.png": {
    "frame": true,
    "parts": [

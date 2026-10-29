@@ -33,7 +33,8 @@ from .input import RecordingInputBackend
 from .manual_assist import hull_ok
 from .combat_log import read_last_yield
 from .selected_scan_vision import read_selected_marker
-from .visible_scan_vision import dense_heading, same_view, scanned_rocks, turn_point, view_fingerprint
+from .visible_scan_vision import (BRIGHT_VIEW, darkest_turn_point, dense_heading, same_view, scanned_rocks,
+                                  turn_point, view_brightness, view_fingerprint)
 
 RESOURCES = ("Tylium", "Water", "Titanium")
 
@@ -75,7 +76,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     choose = choose or random.choice  # which cluster a move heads for
     prefer = [None]  # screen point of the nearest wanted rock the last scan pass found
     # This spot: views turned to, scanned rocks seen, the first view (a full circle brings it back).
-    spot = {"turns": 0, "scanned": 0, "first": None, "turning": True}
+    spot = {"turns": 0, "scanned": 0, "first": None, "turning": True, "dark_turns": 0}
     # The panel's decision graph: the rock being worked on and the latest choices, newest last.
     decisions, current = deque(maxlen=12), [None]
     limits = {"resources": list(resources), "fire_on": fire_on, "stop_at": stop_at,
@@ -393,13 +394,13 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 return "hp_not_falling"
             publish("mining", distance=now["distance"], hp=hp, resource=target["resource"])
 
-    def turn():
-        """Turn the stopped ship to the next view: a click on dark space at the right
-        edge, then wait for the view to change and hold still for the next pass.
-        False when the view did not change (the camera may be held on a selected
-        target): the caller moves instead of turning in circles."""
+    def turn(toward=turn_point):
+        """Turn the stopped ship to the next view: a click on empty space at the edge
+        (`toward(image)` picks it), then wait for the view to change and hold still for
+        the next pass. False when the view did not change (the camera may be held on a
+        selected target): the caller moves instead of turning in circles."""
         image = capture()
-        point = turn_point(image) if image is not None else None
+        point = toward(image) if image is not None else None
         if point is None:
             decide("turn_failed", reason="no_clear_space_to_click")
             return False
@@ -440,7 +441,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             return False
         heading = {**heading, "kind": "random_rocks"}
         click(heading["x"], heading["y"], "mining_roam_heading")
-        spot.update(turns=0, scanned=0, first=None, turning=True)
+        spot.update(turns=0, scanned=0, first=None, turning=True, dark_turns=0)
         time.sleep(turn_seconds)
         moving_state["on"] = True
         result["final_stop_observed"] = False
@@ -523,6 +524,14 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     rescanned = False
                     continue
                 decide("no_scanned_rock")
+                image = capture()
+                brightness = view_brightness(image) if image is not None else 0
+                if brightness > BRIGHT_VIEW and spot["dark_turns"] < 3:
+                    # Bright nebula behind the HUD: no reading holds there. Face darker sky first.
+                    spot["dark_turns"] += 1
+                    decide("darker_view", brightness=brightness)
+                    if turn(toward=darkest_turn_point):
+                        continue
                 publish("scanning")
                 wait_focus()
                 # A wanted rock scanned in firing range ends the pass: mine it now, scan the rest later.

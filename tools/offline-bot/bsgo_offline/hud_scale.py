@@ -31,7 +31,7 @@ from pathlib import Path
 from threading import Lock
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 
 ROW_PITCH = 120.25            # native squad card pitch
@@ -212,12 +212,38 @@ def despeckle(mask, limit):
 
 
 def glyph_pieces(image, box, threshold, scale):
-    """Column-separated glyphs [(left, raster)] inside `box`, or None if text touches its edge.
+    """Column-separated glyphs [(left, raster)] inside `box`, or None if text touches its edge."""
+    return mask_pieces(white(image, box, threshold), scale)
+
+
+def text_masks(image, box, scale):
+    """Text masks of `box`, one per strategy, for white HUD text on any background:
+    - brightness thresholds (white text on dark space);
+    - brightness above the local background, a median of the surroundings (text on a
+      bright but even backdrop, such as a nebula);
+    - bright and colourless (white text before a blue nebula).
+    Live, before a white-blue nebula only one threshold read a card's HP, short of the
+    two agreeing reads required; the other strategies read it as well."""
+    for threshold in THRESHOLDS:
+        yield white(image, box, threshold)
+    pad = int(20 * scale)
+    around = image.crop((box[0] - pad, box[1] - pad, box[2] + pad, box[3] + pad)).convert("RGB")
+    rgb = np.asarray(around).astype(np.int16)
+    background = np.asarray(around.convert("L").filter(ImageFilter.MedianFilter(2 * (int(6 * scale) // 2) + 1)))
+    inner = (slice(pad, pad + box[3] - box[1]), slice(pad, pad + box[2] - box[0]))
+    above = rgb.mean(2) - background
+    for step in (35, 55):
+        yield (above > step)[inner]
+    yield ((rgb.min(2) > 175) & (rgb.max(2) - rgb.min(2) < 18))[inner]
+
+
+def mask_pieces(mask, scale):
+    """Column-separated glyphs [(left, raster)] of a text mask, or None if text touches its edge.
 
     Stars are removed first: blobs of up to 5 native pixels (8 at 4K); the thin
     slash can break into pieces of about a dozen.
     """
-    mask = despeckle(white(image, box, threshold), round(5 * scale * scale))
+    mask = despeckle(mask, round(5 * scale * scale))
     if mask[:1].any() or mask[-1:].any() or mask[:, :1].any() or mask[:, -1:].any():
         return None
     edges = np.flatnonzero(np.diff(np.r_[False, mask.any(0), False]))
@@ -274,10 +300,10 @@ class ScaledFont:
         return ranked[0][1]
 
     def text(self, image, box, scale, alphabet=DIGITS):
-        """Text in `box` read the same at two or more brightness thresholds, or None."""
+        """Text in `box` read the same by two or more strategies (text_masks), or None."""
         readings = []
-        for threshold in THRESHOLDS:
-            found = glyph_pieces(image, box, threshold, scale)
+        for mask in text_masks(image, box, scale):
+            found = mask_pieces(mask, scale)
             if not found:
                 continue
             chars = [self.classify(glyph, scale, alphabet) for _, glyph in found]
