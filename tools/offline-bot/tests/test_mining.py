@@ -65,7 +65,17 @@ def rows(field, resources=None):
 
 
 class MiningTests(unittest.TestCase):
-    def run_mining(self, directory, field, *, resources=("Tylium",), scans=None, frame=None, **kwargs):
+    def run_mining(self, directory, field, *, resources=("Tylium",), scans=None, frame=None, rocks_in_view=True,
+                   **kwargs):
+        """`rocks_in_view`: a blank fixture frame has no rock cluster to fly to; stand one in
+        (the real heading where the frame has one), or None to keep the frame's own."""
+        from bsgo_offline.visible_scan_vision import dense_heading
+        def heading(image, **options):
+            return dense_heading(image, **options) or ({"x": 1280, "y": 300} if rocks_in_view else None)
+        with patch("bsgo_offline.mining.dense_heading", side_effect=heading):
+            return self._run_mining(directory, field, resources=resources, scans=scans, frame=frame, **kwargs)
+
+    def _run_mining(self, directory, field, *, resources=("Tylium",), scans=None, frame=None, **kwargs):
         passes = []
         def scan(path, stop_when=None):
             passes.append(path)
@@ -293,6 +303,7 @@ class MiningTests(unittest.TestCase):
 
 class MiningRoamTests(unittest.TestCase):
     run_mining = MiningTests.run_mining
+    _run_mining = MiningTests._run_mining
 
     def test_nothing_in_reach_flies_toward_the_rocks_and_mines_what_it_finds(self):
         with scratch_directory() as directory:
@@ -318,6 +329,15 @@ class MiningRoamTests(unittest.TestCase):
             self.assertEqual(decisions[7]["resource"], "Tylium")
             self.assertEqual(decisions[-1]["reason"], "target_limit_reached")
             self.assertEqual((result["loop"]["step"], result["loop"]["target"]), ("ended", None))
+
+    def test_no_rock_cluster_in_view_ends_the_run_instead_of_flying_ahead(self):
+        # Live: three blind moves took the ship from 4 to 5.2 km off the nearest rock.
+        with scratch_directory() as directory:
+            field = Field({})
+            result, _ = self.run_mining(directory, field, roam_moves=3, rocks_in_view=False)
+            self.assertEqual(result["reason"], "no_rocks_in_view")
+            self.assertNotIn("PageUp", field.dispatcher.keys)
+            self.assertEqual(result["moves"], 0)
 
     def test_looks_all_around_before_moving(self):
         # The user: rocks are everywhere, so moving costs more than turning to the next view.
@@ -351,7 +371,7 @@ class MiningRoamTests(unittest.TestCase):
                 return {"x": 900, "y": 400, "rocks": 4}
             pick = lambda clusters: clusters[0]
             with patch("bsgo_offline.mining.dense_heading", side_effect=heading):
-                result, _ = self.run_mining(directory, field, roam_moves=1, choose=pick)
+                result, _ = self._run_mining(directory, field, roam_moves=1, choose=pick)
             self.assertIs(seen["choose"], pick)
             self.assertEqual(result["roams"][0]["heading"], {"x": 900, "y": 400, "rocks": 4, "kind": "random_rocks"})
 

@@ -17,7 +17,7 @@ the stopped ship turns in place to the next view (a click on dark space at the
 right edge) and does the same there, until it has looked all around (the first
 view comes back, or `turn_views` turns). Rocks are everywhere, so only then it
 flies up to `roam_distance` toward a cluster of rocks picked at random
-(dense_heading) and looks around again; `roam_moves` empty moves in a row end
+(dense_heading) and looks around again (no cluster in view ends the run); `roam_moves` empty moves in a row end
 the run. A turn that does not change the view falls back to that move. A hull below half ends it at once; mining goes on while the
 hull regenerates. G off and PageDown are always
 allowed through, also after a stop request.
@@ -434,12 +434,14 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         field will do: rocks are everywhere); distance from the HUD speed."""
         image = capture()
         heading = dense_heading(image, choose=choose) if image is not None else None
-        if heading:
-            heading = {**heading, "kind": "random_rocks"}
-            click(heading["x"], heading["y"], "mining_roam_heading")
+        if not heading:
+            # No rocks to fly toward: flying straight ahead left the field (live, three moves
+            # took the ship from 4 to 5.2 km off the nearest rock). The run ends instead.
+            return False
+        heading = {**heading, "kind": "random_rocks"}
+        click(heading["x"], heading["y"], "mining_roam_heading")
         spot.update(turns=0, scanned=0, first=None, turning=True)
-        if heading:
-            time.sleep(turn_seconds)
+        time.sleep(turn_seconds)
         moving_state["on"] = True
         result["final_stop_observed"] = False
         last, travelled, speed = press("PageUp"), 0., 0.
@@ -460,7 +462,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             publish("roaming", travelled_m=round(travelled), heading=heading)
         stop_ship()
         result.setdefault("roams", []).append({"heading": heading, "travelled_m": round(travelled)})
-        decide("roamed", heading=heading and heading["kind"], travelled_m=round(travelled))
+        decide("roamed", heading=heading["kind"], travelled_m=round(travelled))
+        return True
 
     def read_yield(resource):
         """Read "+ 7873 X Tylium" off the combat log after a kill (the chat must be on
@@ -513,7 +516,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                         result.update(state="recorded", reason="no_targets_in_reach")
                         break
                     decide("none_after_scan", moves=empty_moves + 1, turns=spot["turns"], scanned=spot["scanned"])
-                    roam()
+                    if not roam():
+                        result.update(state="recorded", reason="no_rocks_in_view")
+                        break
                     empty_moves += 1
                     rescanned = False
                     continue
