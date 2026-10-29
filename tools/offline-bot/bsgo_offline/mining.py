@@ -42,7 +42,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                profile, frame_size, cancel_file, scope="native", targets=None, fire_from=1200.,
                fire_on=1000., stop_at=700., max_target_distance=2000., stall_seconds=12.,
                approach_seconds=120., energy_ready=.8, energy_wait=60., stop_timeout=30.,
-               turn_seconds=1., deceleration=2.75, roam_distance=1000., roam_moves=5, turn_views=8, turn_settle=8., lost_seconds=1.5, yield_delay=1.5,
+               turn_seconds=4., deceleration=2.75, roam_distance=1000., roam_moves=5, turn_views=8, turn_settle=8., lost_seconds=1.5, yield_delay=1.5,
                focused=None, focus_wait=300., delivery_timeout=1.5, weapons_state=None, moving_state=None,
                choose=None):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
@@ -73,6 +73,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     shutdown, error, dispatcher = {}, None, None
     tried = []  # identities given up in this run
     choose = choose or random.choice  # which cluster a move heads for
+    prefer = [None]  # screen point of the nearest wanted rock the last scan pass found
     # This spot: views turned to, scanned rocks seen, the first view (a full circle brings it back).
     spot = {"turns": 0, "scanned": 0, "first": None, "turning": True}
     # The panel's decision graph: the rock being worked on and the latest choices, newest last.
@@ -247,9 +248,15 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             return frame()
 
     def pick_target():
-        """Click scanned rocks of enabled resources until one verifies; None when none does."""
+        """Click scanned rocks of enabled resources until one verifies; None when none does.
+        The nearest wanted rock the last scan pass found is tried first (live: a Water rock
+        at 477 m ended the pass and the run flew to one at 947 m)."""
         image = capture()
         rows = scanned_rocks(image, resources) if image is not None else []
+        if prefer[0]:
+            px, py = prefer[0]
+            rows = sorted(rows, key=lambda row: (row["x"] - px) ** 2 + (row["y"] - py) ** 2)
+            prefer[0] = None
         for row in rows[:8]:
             if canceled():
                 return None
@@ -340,6 +347,15 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 weapons(True)
             if now["distance"] - speed * speed / (2 * deceleration) <= stop_at:
                 return "in_range"
+            if now["distance"] > best + 150:
+                # Thrusting away: the slow ship had not come round yet (live: 947 m grew to
+                # 1179 m at 28 m/s). Cut thrust, aim again, let it turn, then thrust.
+                press("PageDown")
+                face(target)
+                time.sleep(turn_seconds)
+                last = press("PageUp")
+                best, best_at, aimed_at = now["distance"], time.monotonic(), time.monotonic()
+                continue
             if now["distance"] < best - 5:
                 best, best_at = now["distance"], time.monotonic()
             elif time.monotonic() - best_at > 3 and time.monotonic() - aimed_at > 4:
@@ -523,6 +539,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     continue
                 restarts = 0
                 rows = (outcome.get("visible_scan") or {}).get("rows", ())
+                near = [row for row in rows if row.get("status") == "scan_color_observed" and row.get("point")
+                        and row.get("resource") in resources and type(row.get("distance")) in (int, float)]
+                prefer[0] = min(near, key=lambda row: row["distance"])["point"] if near else None
                 far = [row for row in rows if row.get("status") == "outside_scanner_range" and row.get("distance")]
                 spot["scanned"] += sum(row.get("status") in ("scan_color_observed", "already_scanned") for row in rows)
                 decide("scanned", found=sum(row.get("status") == "scan_color_observed" for row in rows),

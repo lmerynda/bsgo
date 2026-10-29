@@ -5380,6 +5380,30 @@
     2160
    ]
   },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct29-4k-speed-0-over-nebula.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      5315,
+      400,
+      300
+     ],
+     "box": [
+      1900,
+      1500,
+      2300,
+      1800
+     ],
+     "sheet": "sheet-07.png"
+    }
+   ],
+   "size": [
+    3840,
+    2160
+   ]
+  },
   "tools/offline-bot/tests/fixtures/hud_scale/oct29-4k-tooltip-heavy-cannon.png": {
    "frame": true,
    "parts": [

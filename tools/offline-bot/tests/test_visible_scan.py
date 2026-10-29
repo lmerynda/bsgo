@@ -287,7 +287,7 @@ class VisibleVisionTests(unittest.TestCase):
         self.assertGreaterEqual(offered[0],2,'both fields are offered')
         self.assertEqual(dense_heading(image)['rocks'],5,'without a choice: the densest')
 
-    def test_a_turn_point_is_dark_space_at_the_right_edge_clear_of_rocks(self):
+    def test_a_turn_point_is_empty_space_at_the_right_edge_clear_of_rocks(self):
         from bsgo_offline.visible_scan_vision import turn_point
         image=Image.new('RGB',(3840,2160))
         point=turn_point(image)
@@ -297,7 +297,11 @@ class VisibleVisionTests(unittest.TestCase):
         moved=turn_point(image)
         self.assertNotEqual(moved,point)
         self.assertFalse(2900-45<=moved['x']<=2960+45 and 810-45<=moved['y']<=870+45,moved)
-        self.assertIsNone(turn_point(Image.new('RGB',(2560,1440),(90,90,90))),'no dark space: no click')
+        hull=np.zeros((1440,2560,3),np.uint8); hull[:]=(120,120,120); hull[::3]=(60,60,60); hull[:,::4]=(170,170,170)
+        self.assertIsNone(turn_point(Image.fromarray(hull)),'a textured surface filling the view: no click')
+        # Open space before a bright nebula is even, not dark: still a place to turn by (live).
+        nebula=np.full((1440,2560,3),(70,85,110),np.uint8)
+        self.assertEqual(turn_point(Image.fromarray(nebula)),{'x':1950,'y':560})
 
     def test_texture_proposals_exclude_hud_own_ship_and_other_geometry(self):
         image=self.image()

@@ -533,7 +533,10 @@ def read_speed_mask(mask, scale):
 def read_speed(image, scale):
     """Speed from the bottom-centre readout, agreed at two or more thresholds, or None."""
     box = bottom_centre(SPEED_BOX, scale, image.size)
-    readings = [read_speed_mask(white(image, box, threshold), scale) for threshold in THRESHOLDS]
+    # Stars behind the readout are specks; live, over a bright nebula they stretched the digits'
+    # height at two of the three thresholds and the speed read as unreadable while stopped.
+    readings = [read_speed_mask(despeckle(white(image, box, threshold), round(5 * scale * scale)), scale)
+                for threshold in THRESHOLDS]
     readings = [value for value in readings if value is not None]
     return next((value for value in readings if readings.count(value) >= 2), None)
 

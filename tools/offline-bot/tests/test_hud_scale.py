@@ -229,6 +229,9 @@ class WindowedHudTests(unittest.TestCase):
         card = ScaledHudReader().read(image("oct29-4k-card-over-asteroid.png"), 1.2972)["card"]
         self.assertEqual((card["present"], card["current_hp"], card["max_hp"]), (True, 825, 825))
 
+    def test_speed_reads_with_stars_behind_the_readout(self):
+        self.assertEqual(read_speed(image("oct29-4k-speed-0-over-nebula.png"), 1.2972), 0.0)
+
     def test_asteroid_title_reads_at_the_windowed_size(self):
         frame = image("oct26-windowed-asteroid.png")
         raw = ScaledHudReader().read(frame, detect_scale(frame)[0])

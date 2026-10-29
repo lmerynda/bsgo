@@ -82,6 +82,34 @@ class MiningTests(unittest.TestCase):
                 **{"yield_delay": 0, "turn_settle": .4, **kwargs})
         return result, passes
 
+    def test_the_nearest_wanted_rock_the_scan_found_is_picked_first(self):
+        # Live: a Water rock at 477 m ended the pass and the run flew to one at 947 m.
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 900, "resource": "Water"},
+                           (900, 500): {"identity": "asteroid:hp:4000", "distance": 60, "hp": 900, "resource": "Water"}})
+            scanned = [False]
+            def scans():
+                scanned[0] = True
+                return {"reason": "wanted_rock_scanned", "visible_scan": {"rows": [
+                    {"point": [500, 500], "status": "scan_color_observed", "resource": "Water", "distance": 110},
+                    {"point": [900, 500], "status": "scan_color_observed", "resource": "Water", "distance": 60}]}}
+            with patch("bsgo_offline.mining.scanned_rocks",
+                       side_effect=lambda image, wanted: rows(field, wanted) if scanned[0] else []):
+                passes = []
+                def scan(path, stop_when=None):
+                    passes.append(path)
+                    return scans()
+                def dispatcher(backend, journal):
+                    field.dispatcher = KeyDispatcher(backend, on_click=field.on_click)
+                    return field.dispatcher
+                result = run_mining(directory / "run", resources=("Water",), dispatcher_factory=dispatcher,
+                    observe=field.observe, frame=lambda: Image.new("RGB", (2560, 1440)), pass_runner=scan,
+                    configuration={}, profile="test", frame_size=(2560, 1440), cancel_file=directory / "cancel",
+                    scope="synthetic", fire_from=120, fire_on=100, stop_at=70, max_target_distance=250,
+                    stall_seconds=1, turn_seconds=.05, deceleration=10, roam_distance=170, yield_delay=0,
+                    turn_settle=.4, targets=1)
+            self.assertEqual(result["targets"][0]["identity"], "asteroid:hp:4000")
+
     def test_a_rock_in_range_is_mined_in_place_and_g_goes_off_after(self):
         with scratch_directory() as directory:
             field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 900,

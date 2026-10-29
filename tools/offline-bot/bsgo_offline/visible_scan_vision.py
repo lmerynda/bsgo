@@ -266,7 +266,10 @@ def _clear_point(image, rows):
         if any(box[0]-pad <= x <= box[2]+pad and box[1]-pad <= y <= box[3]+pad
                for box in (row["box"] for row in rows)):
             return False
-        return float(luma[y-half:y+half, x-half:x+half].mean()) < 25
+        patch = luma[y-half:y+half, x-half:x+half]
+        # Dark, or an even patch of sky: live, open space before a bright nebula read 40-90
+        # (never "dark") with a spread under 5, and every turn failed for want of dark space.
+        return float(patch.mean()) < 25 or float(patch.std()) < 5
     return clear
 
 
@@ -310,16 +313,18 @@ def dense_heading(image, *, radius=350, minimum=3, choose=None):
 
 
 def turn_point(image):
-    """Dark empty space near the right edge of the view, clear of the HUD (native
-    x 2010 on is the target card) and of every rock: a click there turns the
-    stopped ship that way. {"x", "y"} in image pixels, or None."""
+    """Empty space (dark or even) near the right edge of the view, else the left,
+    clear of the HUD (native x 2010 on is the target card) and of every rock: a
+    click there turns the stopped ship that way. {"x", "y"} in image pixels, or None."""
     clear = _clear_point(image, visible_rock_candidates(image))
     unit = image.width / 2560
-    for nx in range(1950, 1690, -40):
-        for ny in (560, 480, 640, 400, 720, 320, 800):
-            x, y = round(nx * unit), round(ny * unit)
-            if clear(x, y):
-                return {"x": x, "y": y}
+    # The right edge first, then the left (live: the outpost filled the right edge).
+    for columns in (range(1950, 1690, -40), range(610, 870, 40)):
+        for nx in columns:
+            for ny in (560, 480, 640, 400, 720, 320, 800):
+                x, y = round(nx * unit), round(ny * unit)
+                if clear(x, y):
+                    return {"x": x, "y": y}
     return None
 
 
