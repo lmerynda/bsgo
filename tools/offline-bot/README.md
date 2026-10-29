@@ -918,6 +918,11 @@ of 2560 px or wider). For Scan this view:
   cloud patches do not. Small rocks (from 8 px) in front of a bright planet show
   planet in their box but have a shadowed and a lit side (darkest twentieth 25+
   below the box average, brightest 8+ above); cloud patches are darker only.
+  Dark rocks before a bright streaky nebula (Spectris) merged with its streaks,
+  so blobs darker than their surroundings are also cut on their own: one passes
+  when it is 25+ darker and its outline is crisp (90th percentile gradient per
+  unit of darkness 0.25-0.6; rocks measured 0.29-0.40, nebula wisps and planet
+  clouds 0.12-0.21, name labels about 0.9).
   Proposals near saturated ink of any colour (names, quest and sector
   text) are skipped. Like brown ones, they are at most 105 px: live, the largest
   proposal was a planetoid, clicked first, and selecting it swung the view. Spots

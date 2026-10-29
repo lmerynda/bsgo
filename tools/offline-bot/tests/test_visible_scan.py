@@ -273,6 +273,23 @@ class VisibleVisionTests(unittest.TestCase):
         found=[(row['x']//100,row['y']//100) for row in visible_rock_candidates(image)]
         self.assertEqual(found,[(16,6)])
 
+    def test_dark_rocks_before_a_streaky_nebula_but_not_its_soft_wisps(self):
+        # Live 4K Spectris: dark rocks merged with bright nebula streaks; one proposal in view.
+        from PIL import ImageFilter
+        rng=np.random.default_rng(5)
+        streaks=rng.integers(110,200,(36,64)).astype(np.uint8)
+        nebula=Image.fromarray(np.stack([streaks]*3,axis=2)).resize((2560,1440),Image.BICUBIC)
+        rock=Image.new('RGB',(30,30),(40,42,46))
+        rock.paste((70,72,78),(4,4,14,14))  # a lit facet
+        nebula.paste(rock,(1500,500))  # crisp edges
+        wisp=Image.new('L',(80,80),0); wisp.paste(255,(20,20,60,60))
+        wisp=wisp.filter(ImageFilter.GaussianBlur(12))
+        nebula.paste(Image.new('RGB',(80,80),(60,62,66)),(800,500),wisp)  # soft dark patch
+        nebula=nebula.filter(ImageFilter.GaussianBlur(1))  # rendered edges are antialiased
+        found=[(row['x']//100,row['y']//100) for row in visible_rock_candidates(nebula)]
+        self.assertIn((15,5),found)
+        self.assertFalse(any(7<=x<=8 and 5<=y<=5 for x,y in found),found)
+
     def test_planetoids_and_their_crater_spots_are_not_proposed(self):
         # Live: the largest proposal was a planetoid; selecting it swung the view.
         rng=np.random.default_rng(3)
@@ -280,6 +297,8 @@ class VisibleVisionTests(unittest.TestCase):
         surface=rng.integers(5,120,(20,20)).astype(np.uint8)
         image.paste(Image.fromarray(np.stack([surface]*3,axis=2)).resize((240,240)),(300,250))
         image.paste((15,15,18),(480,420,500,440))  # a crater spot on its face
+        from PIL import ImageFilter
+        image=image.filter(ImageFilter.GaussianBlur(2))  # a rendered surface has soft shading
         rgb=np.zeros((40,40,3),np.uint8); rgb[:]=(70,72,84); rgb[::2]=(40,41,50)
         image.paste(Image.fromarray(rgb),(1700,400))  # an ordinary rock
         found=[(row['x']//100,row['y']//100) for row in visible_rock_candidates(image)]

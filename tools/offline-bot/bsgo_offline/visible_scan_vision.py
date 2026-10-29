@@ -108,10 +108,17 @@ def _contrast_candidates(image, *, delta=12, radius=24):
     around = np.asarray(gray.filter(ImageFilter.BoxBlur(radius)), dtype=np.int16)
     chroma = rgb.max(axis=2) - rgb.min(axis=2)
     mask = _hud_free((np.abs(luma - around) >= delta) & (chroma <= 45) & (luma <= 230))
-    closed = _close(mask)
+    # Darker than the surroundings only: live in Spectris, dark rocks before a
+    # bright streaky nebula merged with its streaks in the two-sided mask.
+    darker = _hud_free((luma <= around - 20) & (chroma <= 45))
+    rows, columns = np.gradient(luma.astype(np.float32))
+    gradient = np.hypot(rows, columns)
     body = _textured_body(luma)
     candidates = []
-    for left, top, right, bottom, area in _components(closed):
+    def covered(x, y):
+        return any(b[0] - 10 <= x <= b[2] + 10 and b[1] - 10 <= y <= b[3] + 10
+                   for b in (row["box"] for row in candidates))
+    for dark, (left, top, right, bottom, area) in [(False, c) for c in _components(_close(mask))] +             [(True, c) for c in _components(_close(darker))]:
         width, height = right-left, bottom-top
         # As the brown path: planetoids are bigger than 105 px (live, the largest
         # proposal was one, clicked first; selecting it swung the view).
@@ -127,11 +134,20 @@ def _contrast_candidates(image, *, delta=12, radius=24):
         # have a shadowed and a lit side: darkest twentieth 25+ below the box
         # average, brightest twentieth 8+ above; clouds are 4 above at most.
         level = float(np.median(around[top:bottom, left:right]))
-        lit_and_shadowed = (max(width, height) <= 40 and level - np.percentile(inside, 5) >= 25
-                            and np.percentile(inside, 95) - level >= 8)
-        large = width >= 14 and height >= 12 and area >= 110  # smaller dots: mostly stars
-        if not (lit_and_shadowed or large and np.percentile(inside, 10) <= 40):
-            continue
+        drop = level - np.percentile(inside, 5)
+        if dark:
+            # A rock's outline is crisp, a wisp's or a cloud's soft: the strongest
+            # edges (90th percentile gradient around it) per unit of darkness were
+            # 0.29-0.40 for rocks, 0.12-0.21 for nebula wisps and planet clouds.
+            edge = float(np.percentile(gradient[max(0, top-4):bottom+4, max(0, left-4):right+4], 90))
+            if drop < 25 or not .25 <= edge / drop <= .6 or covered((left+right) // 2, (top+bottom) // 2):
+                continue
+        else:
+            lit_and_shadowed = (max(width, height) <= 40 and drop >= 25
+                                and np.percentile(inside, 95) - level >= 8)
+            large = width >= 14 and height >= 12 and area >= 110  # smaller dots: mostly stars
+            if not (lit_and_shadowed or large and np.percentile(inside, 10) <= 40):
+                continue
         # Crater spots on a planetoid sit inside a large bright textured body
         # (live: 37-48% of the 8 px blocks within 64 px; rocks at most 35%).
         cx, cy = (left+right) // 16, (top+bottom) // 16
@@ -141,7 +157,7 @@ def _contrast_candidates(image, *, delta=12, radius=24):
         near = rgb[max(0, top-10):bottom+10, max(0, left-10):right+10]
         if np.count_nonzero(near.max(axis=2) - near.min(axis=2) > 90) > 15:
             continue
-        ys, xs = np.where(mask[top:bottom, left:right])
+        ys, xs = np.where((darker if dark else mask)[top:bottom, left:right])
         index = np.argmin((xs-width/2)**2 + (ys-height/2)**2)
         x, y = left+int(xs[index]), top+int(ys[index])
         signature = hashlib.sha256(image.crop((left, top, right, bottom)).resize((12, 12)).tobytes()).hexdigest()[:16]
