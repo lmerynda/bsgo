@@ -83,9 +83,13 @@ def _close(mask):
 
 
 def _hud_free(mask):
+    """Clear the HUD in the native view: top bar and cards, chat, radar block,
+    bottom bar, the right column (quests, weapons) and the own ship. Below y 925
+    was all cleared before, though rocks fill the space between chat and radar."""
     mask[:200] = False
-    mask[925:] = False
+    mask[1360:] = False
     mask[800:, :690] = False
+    mask[1020:, 1000:1560] = False
     mask[:, 2010:] = False
     mask[625:925, 1080:1460] = False
     return mask
@@ -105,16 +109,24 @@ def _contrast_candidates(image, *, delta=12, radius=24):
     chroma = rgb.max(axis=2) - rgb.min(axis=2)
     mask = _hud_free((np.abs(luma - around) >= delta) & (chroma <= 45) & (luma <= 230))
     closed = _close(mask)
+    body = _textured_body(luma)
     candidates = []
     for left, top, right, bottom, area in _components(closed):
         width, height = right-left, bottom-top
-        if not (14 <= width <= 300 and 12 <= height <= 300 and area >= 110
+        # As the brown path: planetoids are bigger than 105 px (live, the largest
+        # proposal was one, clicked first; selecting it swung the view).
+        if not (14 <= width <= 105 and 12 <= height <= 105 and area >= 110
                 and area / (width * height) >= .3 and max(width, height) <= 3.5 * min(width, height)):
             continue
         inside = luma[top:bottom, left:right]
         # Rocks always have shadowed pixels; planet clouds do not (live: the
         # darkest tenth of rocks 12-35, of cloud patches 45-69).
         if float(inside.std()) < 6 or np.percentile(inside, 10) > 40:
+            continue
+        # Crater spots on a planetoid sit inside a large bright textured body
+        # (live: 37-48% of the 8 px blocks within 64 px; rocks at most 35%).
+        cx, cy = (left+right) // 16, (top+bottom) // 16
+        if float(body[max(0, cy-8):cy+9, max(0, cx-8):cx+9].mean()) > .36:
             continue
         # Names, markers, quest and sector text are saturated ink of any colour.
         near = rgb[max(0, top-10):bottom+10, max(0, left-10):right+10]
@@ -129,17 +141,20 @@ def _contrast_candidates(image, *, delta=12, radius=24):
     return candidates
 
 
+def _textured_body(luma, block=8):
+    """Per 8 x 8 block: bright and textured, as a planetoid's surface is."""
+    h, w = luma.shape[0] // block, luma.shape[1] // block
+    blocks = luma[:h*block, :w*block].reshape(h, block, w, block).astype(np.float32)
+    return (blocks.mean(axis=(1, 3)) > 30) & (blocks.std(axis=(1, 3)) > 8)
+
+
 def _brown_candidates(image):
     rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
     red, green, blue = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
     luma = np.asarray(image.convert("L"))
     mask = ((red > 25) & (red < 180) & (red > green * 1.04) & (red < green * 1.6)
             & (green > blue * 1.05) & (green < blue * 1.9))
-    mask[:200] = False
-    mask[925:] = False
-    mask[800:, :690] = False
-    mask[:, 2010:] = False
-    mask[625:925, 1080:1460] = False
+    _hud_free(mask)
     # Close small texture gaps; proposals still require substantial source ink.
     closed = _close(mask)
     candidates = []
@@ -199,11 +214,7 @@ def scanned_rocks(image, resources=None, *, minimum_area=60):
         if resources is not None and resource not in resources:
             continue
         mask = (hue >= low) & (hue <= high) & (saturation >= min_s) & (value >= min_v)
-        mask[:200] = False
-        mask[925:] = False
-        mask[800:, :690] = False
-        mask[:, 2010:] = False
-        mask[625:925, 1080:1460] = False
+        _hud_free(mask)
         closed = Image.fromarray(mask.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.MinFilter(3))
         for left, top, right, bottom, area in _components(np.asarray(closed) > 0):
             if area < minimum_area or right - left > 160 or bottom - top > 160:

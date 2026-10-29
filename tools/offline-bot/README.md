@@ -916,8 +916,15 @@ of 2560 px or wider). For Scan this view:
   space and dark rocks in front of a bright planet or pale nebula, which are
   smooth. A rock always has shadowed pixels (darkest tenth at most 40); planet
   cloud patches do not. Proposals near saturated ink of any colour (names, quest and sector
-  text) are skipped; ships and crater spots on planetoids can still be proposed
-  and are rejected when the HUD does not verify an asteroid.
+  text) are skipped. Like brown ones, they are at most 105 px: live, the largest
+  proposal was a planetoid, clicked first, and selecting it swung the view. Spots
+  inside a large bright textured body (over 36% of the 8 px blocks within 64 px;
+  rocks measured at most 35%) are crater spots on a planetoid and skipped. Ships
+  can still be proposed and are rejected when the HUD does not verify an asteroid.
+- The HUD is cleared by area (top bar and cards, chat, radar block, bottom bar,
+  right column, own ship) in proposals and in the scanned-rock finder. Before,
+  everything below native y 925 was cleared, the lower third of the view, where
+  rocks fill the space between chat and radar.
 - A selecting click turns the ship slowly, even at speed 0. The view guard
   compares each frame with the previous one (a camera move still jumps in one
   frame), and the selected marker is followed as it slides; before, the drift

@@ -261,6 +261,26 @@ class VisibleVisionTests(unittest.TestCase):
         found=sorted((row['x']//100,row['y']//100) for row in rows)
         self.assertEqual(found,[(5,5),(15,4)],rows)
 
+    def test_planetoids_and_their_crater_spots_are_not_proposed(self):
+        # Live: the largest proposal was a planetoid; selecting it swung the view.
+        rng=np.random.default_rng(3)
+        image=Image.new('RGB',(2560,1440),(8,9,12))
+        surface=rng.integers(5,120,(20,20)).astype(np.uint8)
+        image.paste(Image.fromarray(np.stack([surface]*3,axis=2)).resize((240,240)),(300,250))
+        image.paste((15,15,18),(480,420,500,440))  # a crater spot on its face
+        rgb=np.zeros((40,40,3),np.uint8); rgb[:]=(70,72,84); rgb[::2]=(40,41,50)
+        image.paste(Image.fromarray(rgb),(1700,400))  # an ordinary rock
+        found=[(row['x']//100,row['y']//100) for row in visible_rock_candidates(image)]
+        self.assertEqual(found,[(17,4)])
+
+    def test_rocks_below_the_old_cut_are_proposed_but_not_the_hud(self):
+        image=Image.new('RGB',(2560,1440),(8,9,12))
+        rgb=np.zeros((40,40,3),np.uint8); rgb[:]=(70,72,84); rgb[::2]=(40,41,50)
+        for point in ((800,1150),(1700,1000),(400,1100),(1250,1150)):  # field, field, chat, radar
+            image.paste(Image.fromarray(rgb),point)
+        found=sorted((row['x']//100,row['y']//100) for row in visible_rock_candidates(image))
+        self.assertEqual(found,[(8,11),(17,10)])
+
     def test_view_guard_ignores_hud_and_rejects_scene_change(self):
         image=self.image()
         before=view_fingerprint(image)
