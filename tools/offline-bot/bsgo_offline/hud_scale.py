@@ -17,9 +17,12 @@ with the text) refine it by least squares. Solo, only the own card's edge
 the target card registers on its own bar edge, and squad buttons are searched
 around their slot, so neither depends on that precision.
 
-Text: the bar, range and title font is rendered crisply at each scale, so it
-is read against rasters measured at 4K (scaled-hud-font.json), each resized to
-the glyph found. Three brightness thresholds must agree, as on the native card.
+Text: characters are cut out by column and each is matched against reference
+rasters of the same character (scaled-hud-font.json, measured at several HUD
+sizes). Glyph and references are both shrunk onto one small grey grid first, so
+one alphabet reads any HUD size: matching at the glyph's own pixel size failed
+1, 3 and 5 at a 1.136 HUD whose size had no rasters. Three brightness
+thresholds must agree, as on the native card.
 Numbers are matched against digits only and titles against letters only, since
 O/0, S/5 and I/1 look alike. Titles are small caps: the first letter is taller.
 """
@@ -231,6 +234,15 @@ def glyph_pieces(image, box, threshold, scale):
     return found
 
 
+GRID = (8, 12)        # (w, h) every glyph and reference is shrunk onto before comparing
+GRID_ERROR = .18      # mean grey difference accepted for the best character
+GRID_MARGIN = .03     # ... which must beat the runner-up by this much
+
+
+def _grid(mask):
+    return np.asarray(Image.fromarray(mask.astype(np.uint8) * 255).resize(GRID, Image.BILINEAR), dtype=float) / 255
+
+
 class ScaledFont:
     def __init__(self, path=None):
         path = Path(path) if path else Path(__file__).with_name("scaled-hud-font.json")
@@ -238,34 +250,25 @@ class ScaledFont:
         self.name, self.scale = data["name"], data["scale"]
         # Each raster keeps the scale it was measured at: rasters of a small HUD
         # (the windowed set) are not 4K rasters shrunk, whose strokes land a row off.
-        self.glyphs = [(char, np.array([[c == "1" for c in row] for row in rows], dtype=bool), measured)
-                       for measured, glyphs in [(data["scale"], data["glyphs"])]
-                           + [(extra["scale"], extra["glyphs"]) for extra in data.get("sets", ())]
+        # Every measured raster, whatever its HUD size, is one more sample of its character.
+        self.glyphs = [(char, _grid(np.array([[c == "1" for c in row] for row in rows], dtype=bool)),
+                        len(rows[0]) / len(rows))
+                       for glyphs in [data["glyphs"]] + [extra["glyphs"] for extra in data.get("sets", ())]
                        for char, variants in glyphs.items() for rows in variants]
-        self._resized = {}
-
-    def resized(self, index, shape):
-        key = index, shape
-        if key not in self._resized:
-            raster = self.glyphs[index][1]
-            self._resized[key] = raster if raster.shape == shape else np.asarray(
-                Image.fromarray(raster.astype(np.uint8) * 255).resize(shape[::-1], Image.NEAREST)) > 0
-        return self._resized[key]
 
     def classify(self, glyph, scale, alphabet=DIGITS):
-        """The glyph's character from `alphabet`, or None when it is not clearly one."""
+        """The glyph's character from `alphabet`, or None when it is not clearly one.
+
+        `scale` is not needed: shapes are compared on the shared grid, and the
+        width-to-height proportion must agree."""
+        shape, aspect = _grid(glyph), glyph.shape[1] / glyph.shape[0]
         scores = {}
-        for index, (char, raster, measured) in enumerate(self.glyphs):
-            if char not in alphabet or abs(glyph.shape[0] - raster.shape[0] * scale / measured) > 1.5:
+        for char, raster, proportion in self.glyphs:
+            if char not in alphabet or abs(aspect - proportion) > .25 + .2 * proportion:
                 continue
-            # Compare at the glyph's own size; widths must agree in proportion.
-            width = raster.shape[1] * glyph.shape[0] / raster.shape[0]
-            if abs(glyph.shape[1] - width) > 1.5 + .12 * width:
-                continue
-            error = float(np.mean(self.resized(index, glyph.shape) != glyph))
-            scores[char] = min(error, scores.get(char, 1.))
+            scores[char] = min(float(np.mean(np.abs(shape - raster))), scores.get(char, 1.))
         ranked = sorted((error, char) for char, error in scores.items())
-        if not ranked or ranked[0][0] > .12 or len(ranked) > 1 and ranked[1][0] - ranked[0][0] < .05:
+        if not ranked or ranked[0][0] > GRID_ERROR or len(ranked) > 1 and ranked[1][0] - ranked[0][0] < GRID_MARGIN:
             return None
         return ranked[0][1]
 

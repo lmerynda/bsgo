@@ -5308,6 +5308,210 @@
     2160
    ]
   },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct26-windowed-asteroid.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      560,
+      1010,
+      560
+     ],
+     "box": [
+      0,
+      0,
+      1010,
+      560
+     ],
+     "sheet": "sheet-05.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct26-windowed-npc-card.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      1010,
+      560
+     ],
+     "box": [
+      0,
+      0,
+      1010,
+      560
+     ],
+     "sheet": "sheet-05.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-drone-markers.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      2220,
+      1080,
+      650
+     ],
+     "box": [
+      820,
+      1150,
+      1900,
+      1800
+     ],
+     "sheet": "sheet-07.png"
+    }
+   ],
+   "size": [
+    2650,
+    1883
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-no-target.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      740,
+      1300,
+      220
+     ],
+     "box": [
+      0,
+      0,
+      1300,
+      220
+     ],
+     "sheet": "sheet-07.png"
+    },
+    {
+     "at": [
+      0,
+      960,
+      700,
+      520
+     ],
+     "box": [
+      1950,
+      1180,
+      2650,
+      1700
+     ],
+     "sheet": "sheet-07.png"
+    }
+   ],
+   "size": [
+    2650,
+    1883
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-platform-selected.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      1480,
+      1300,
+      220
+     ],
+     "box": [
+      0,
+      0,
+      1300,
+      220
+     ],
+     "sheet": "sheet-07.png"
+    },
+    {
+     "at": [
+      0,
+      1700,
+      700,
+      520
+     ],
+     "box": [
+      1950,
+      1180,
+      2650,
+      1700
+     ],
+     "sheet": "sheet-07.png"
+    },
+    {
+     "at": [
+      0,
+      2870,
+      1130,
+      550
+     ],
+     "box": [
+      820,
+      1150,
+      1950,
+      1700
+     ],
+     "sheet": "sheet-07.png"
+    }
+   ],
+   "size": [
+    2650,
+    1883
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-platform-slot6-on.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      1300,
+      220
+     ],
+     "box": [
+      0,
+      0,
+      1300,
+      220
+     ],
+     "sheet": "sheet-07.png"
+    },
+    {
+     "at": [
+      0,
+      220,
+      700,
+      520
+     ],
+     "box": [
+      1950,
+      1180,
+      2650,
+      1700
+     ],
+     "sheet": "sheet-07.png"
+    }
+   ],
+   "size": [
+    2650,
+    1883
+   ]
+  },
   "tools/offline-bot/tests/fixtures/selected-target/asteroid-4674-range-1421.png": {
    "frame": false,
    "parts": [
@@ -5641,6 +5845,30 @@
    ],
    "size": [
     56,
+    44
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/selected_scan_resources/oct28-4k-scanned-strip.png": {
+   "frame": false,
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      336,
+      44
+     ],
+     "box": [
+      0,
+      0,
+      336,
+      44
+     ],
+     "sheet": "sheet-06.png"
+    }
+   ],
+   "size": [
+    336,
     44
    ]
   },
@@ -7679,78 +7907,6 @@
    "size": [
     2560,
     1440
-   ]
-  },
-  "tools/offline-bot/tests/fixtures/hud_scale/oct26-windowed-npc-card.png": {
-   "frame": true,
-   "parts": [
-    {
-     "at": [
-      0,
-      0,
-      1010,
-      560
-     ],
-     "box": [
-      0,
-      0,
-      1010,
-      560
-     ],
-     "sheet": "sheet-05.png"
-    }
-   ],
-   "size": [
-    2560,
-    1440
-   ]
-  },
-  "tools/offline-bot/tests/fixtures/hud_scale/oct26-windowed-asteroid.png": {
-   "frame": true,
-   "parts": [
-    {
-     "at": [
-      0,
-      560,
-      1010,
-      560
-     ],
-     "box": [
-      0,
-      0,
-      1010,
-      560
-     ],
-     "sheet": "sheet-05.png"
-    }
-   ],
-   "size": [
-    2560,
-    1440
-   ]
-  },
-  "tools/offline-bot/tests/fixtures/selected_scan_resources/oct28-4k-scanned-strip.png": {
-   "frame": false,
-   "parts": [
-    {
-     "at": [
-      0,
-      0,
-      336,
-      44
-     ],
-     "box": [
-      0,
-      0,
-      336,
-      44
-     ],
-     "sheet": "sheet-06.png"
-    }
-   ],
-   "size": [
-    336,
-    44
    ]
   }
  }

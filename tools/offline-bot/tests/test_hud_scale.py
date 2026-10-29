@@ -209,6 +209,20 @@ class WindowedHudTests(unittest.TestCase):
         self.assertEqual({key: card[key] for key in ("kind", "current_hp", "max_hp", "shield_current", "distance")},
                          {"kind": None, "current_hp": 1915, "max_hp": 4549, "shield_current": 1093, "distance": 1327})
 
+    def test_platform_card_reads_at_a_hud_size_the_font_was_not_measured_at(self):
+        # 2650 x 1883 window, HUD 1.136: no rasters at this size; 1, 3 and 5 failed before grid matching.
+        for name, hp in (("oct29-windowed-platform-selected.png", 1250), ("oct29-windowed-platform-slot6-on.png", 903)):
+            with self.subTest(frame=name):
+                frame = image(name)
+                scale = detect_scale(frame)[0]
+                self.assertAlmostEqual(scale, 1.136, delta=.006)
+                card = ScaledHudReader().read(frame, scale)["card"]
+                self.assertEqual({key: card[key] for key in ("kind", "current_hp", "max_hp", "shield_current",
+                                                             "shield_max", "distance")},
+                                 {"kind": None, "current_hp": hp, "max_hp": 1250, "shield_current": 200,
+                                  "shield_max": 200, "distance": 2617})
+        self.assertIsNone(ScaledHudReader().read(image("oct29-windowed-no-target.png"), 1.136)["card"]["present"])
+
     def test_asteroid_title_reads_at_the_windowed_size(self):
         frame = image("oct26-windowed-asteroid.png")
         raw = ScaledHudReader().read(frame, detect_scale(frame)[0])

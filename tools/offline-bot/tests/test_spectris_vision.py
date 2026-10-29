@@ -1,0 +1,68 @@
+"""Weapon slots and hostile markers on real Spectris frames.
+
+Fixtures keep the card, weapon-slot and part of the world regions of frames from
+a 2650 x 1883 client (HUD 1.1357) on 2026-10-29: a Light Interdiction Platform
+selected (in the right rockets' arc), the same with slot 6 toggled on, no
+target, and drones' distance labels around the ship. Values read off by eye.
+"""
+import fixture_data  # noqa: F401  restores packed test images first
+from pathlib import Path
+import unittest
+
+from PIL import Image
+
+from bsgo_offline.spectris_vision import hostile_markers, side_states, slot_states
+
+ROOT = Path(__file__).resolve().parent / "fixtures" / "hud_scale"
+SCALE = 1.1357
+
+
+def image(name):
+    with Image.open(ROOT / name) as opened:
+        return opened.convert("RGB")
+
+
+def lit(states, key):
+    return sorted(slot for slot, state in states.items() if state[key])
+
+
+class SlotTests(unittest.TestCase):
+    def test_a_target_on_the_right_lights_slots_6_to_8(self):
+        states = slot_states(image("oct29-windowed-platform-selected.png"), SCALE)
+        self.assertEqual((lit(states, "in_arc"), lit(states, "active")), ([6, 7, 8], []))
+        self.assertEqual(side_states(states), {"left": {"active": False, "in_arc": False},
+                                               "right": {"active": False, "in_arc": True}})
+
+    def test_a_toggled_slot_shows_its_white_outline(self):
+        states = slot_states(image("oct29-windowed-platform-slot6-on.png"), SCALE)
+        self.assertEqual((lit(states, "in_arc"), lit(states, "active")), ([6, 7, 8], [6]))
+        self.assertTrue(side_states(states)["right"]["active"])
+
+    def test_without_a_target_no_slot_is_lit(self):
+        states = slot_states(image("oct29-windowed-no-target.png"), SCALE)
+        self.assertEqual((lit(states, "in_arc"), lit(states, "active")), ([], []))
+
+
+class MarkerTests(unittest.TestCase):
+    def test_drone_labels_read_as_distances_with_the_icon_above(self):
+        markers = hostile_markers(image("oct29-windowed-drone-markers.png"), SCALE)
+        read = {m["distance"]: (m["x"], m["y"]) for m in markers}
+        for distance, (x, y) in {2902: (1352, 1213), 2729: (1270, 1283), 2864: (1550, 1337),
+                                 2394: (1681, 1626)}.items():
+            with self.subTest(distance=distance):
+                self.assertIn(distance, read)
+                self.assertLess(abs(read[distance][0] - x) + abs(read[distance][1] - y), 4)
+
+    def test_the_selected_platform_label_counts_and_its_name_does_not(self):
+        # "LIGHT INTERDICTION PLATFORM" is yellow too, above the bracket: letters are not a distance.
+        markers = hostile_markers(image("oct29-windowed-platform-selected.png"), SCALE)
+        self.assertIn(2617, [m["distance"] for m in markers])
+        self.assertTrue(all(100 <= m["distance"] <= 99999 for m in markers))
+
+    def test_gold_weapon_slots_are_not_markers(self):
+        markers = hostile_markers(image("oct29-windowed-platform-slot6-on.png"), SCALE)
+        self.assertFalse([m for m in markers if m["x"] > .73 * 2650 and m["y"] > .6 * 1883])
+
+
+if __name__ == "__main__":
+    unittest.main()
