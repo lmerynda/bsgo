@@ -71,6 +71,12 @@ class FieldScanTests(unittest.TestCase):
             self.assertTrue(20 <= result["legs"][0]["travelled_m"] <= 30, result["legs"])
             self.assertTrue(result["final_stop_observed"])
             self.assertTrue(all(result["shutdown"].values()))
+            # The panel's decision graph: what each pass found and where the ship went.
+            decisions = result["loop"]["decisions"]
+            self.assertEqual([row["kind"] for row in decisions], ["scanned", "heading", "moved", "scanned", "ended"])
+            self.assertEqual((decisions[0]["found"], decisions[1]["rocks"]), (1, 5))  # one Tylium per view
+            self.assertEqual(decisions[2]["travelled_m"], result["legs"][0]["travelled_m"])
+            self.assertEqual(result["loop"]["step"], "ended")
 
     def test_a_pass_cut_short_at_once_is_scanned_again_before_any_move(self):
         # Live in Calibaan: the first pass ended at once and the ship moved off unscanned.
@@ -83,6 +89,8 @@ class FieldScanTests(unittest.TestCase):
             result, calls = self.run_field(directory, ship, passes=passes, cycles=2)
             self.assertEqual(len(calls), 2)
             self.assertIsNone(ship.dispatcher, "no input before a pass completed")
+            self.assertEqual(result["loop"]["decisions"][0],
+                             {**result["loop"]["decisions"][0], "kind": "scan_again", "reason": "view_changed_restart_scan"})
 
     def test_with_nothing_dense_to_steer_toward_it_ends_instead_of_flying_blind(self):
         from PIL import Image

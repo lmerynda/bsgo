@@ -49,6 +49,9 @@ class DockUiTests(unittest.TestCase):
     def test_npc_stats_show_this_run_last_run_and_today(self):
         self.run_scenario("npc_stats_show_this_run_last_run_and_today")
 
+    def test_decision_graph_follows_the_mining_loop(self):
+        self.run_scenario("decision_graph_follows_the_mining_loop")
+
     def test_unreachable_app_is_reported(self):
         self.run_scenario("status_app_down")
 

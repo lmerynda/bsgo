@@ -207,10 +207,12 @@ class MiningTests(unittest.TestCase):
         with scratch_directory() as directory:
             field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 900,
                                         "resource": "Tylium", "reach": 50}})
-            result, _ = self.run_mining(directory, field)
+            result, _ = self.run_mining(directory, field, roam_moves=0)
             self.assertEqual(result["targets"][0]["outcome"], "hp_not_falling")
             self.assertEqual([key for key in field.dispatcher.keys if key == "G"], ["G", "G"])
             self.assertFalse(result["weapons_left_on"])
+            skip = next(row for row in result["loop"]["decisions"] if row["kind"] == "skipped")
+            self.assertEqual((skip["step"], skip["outcome"]), ("mining", "hp_not_falling"))
 
     def test_a_hull_below_half_turns_the_weapons_off_and_ends(self):
         with scratch_directory() as directory:
@@ -262,6 +264,14 @@ class MiningRoamTests(unittest.TestCase):
             self.assertEqual(keys, ["PageUp", "PageDown", "G", "G"])
             self.assertEqual((result["moves"], result["mined"]), (1, {"Tylium": 1}))
             self.assertTrue(result["final_stop_observed"])
+            # The panel's decision graph replays the same story, ending on the reason.
+            decisions = result["loop"]["decisions"]
+            self.assertEqual([row["kind"] for row in decisions],
+                             ["no_scanned_rock", "scanned", "none_after_scan", "roamed", "no_scanned_rock", "scanned",
+                              "picked", "mined", "ended"])
+            self.assertEqual(decisions[6]["resource"], "Tylium")
+            self.assertEqual(decisions[-1]["reason"], "target_limit_reached")
+            self.assertEqual((result["loop"]["step"], result["loop"]["target"]), ("ended", None))
 
     def test_roams_toward_the_nearest_rock_the_pass_measured(self):
         with scratch_directory() as directory:

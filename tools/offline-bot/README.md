@@ -1094,6 +1094,25 @@ it; G off and PageDown get through after a stop. When the game is not in front
 it waits for it, up to 5 minutes; G off and PageDown wait too, even after a stop
 (the input dispatcher refuses any key, fatally, while another window is in front).
 
+**Decision graph.** In Asteroids mode the panel draws the running loop, Auto-mine
+or Scan field, as a graph (`dock.html`, `renderGraph`):
+- **Steps.** Auto-mine is Recharge → Pick an asteroid → Approach → Mine → Collect,
+  with Scan this view and Move toward rocks as branches of Pick. Scan field is
+  Scan this view → Turn to dense rocks → Move → Stop.
+- **Current step.** The current step is lit and shows its live reading (range,
+  HP, metres flown).
+- **Exits.** An exit that gives a rock up ("lost · not closing → 2") turns amber
+  when that was the last decision.
+- **Now.** A box above the graph names the current mini goal, for example "Close
+  in on the Tylium rock · 1,350 m → 700 m".
+- **Recent decisions.** The last six decisions are listed under the graph with
+  the time: picked, scan found N, gave up and why, moved, mined +N.
+- **After a run.** When a run ends, its last loop stays on screen as "last run"
+  with the reason it ended.
+- **Data.** The loops publish `decisions` (the latest 12, each `at`, `kind` and
+  detail), the current `target` and their `limits` in the routine's `loop`; a
+  finished run keeps the loop in `result.probe_evidence.loop`.
+
 Status: the pieces were checked live by hand at 4K (a selected Tylium rock at
 959 m mined 5414 HP to 0 in ~15 s, also at 1152 m; energy 977 to 139 over two
 rocks, back in ~30 s; the steering click keeps the selection). The routine's

@@ -436,6 +436,63 @@ const scenarios={
     await ctx.refreshGame();await poll();
     s=status();assert.equal(s.title,'Ready');assert.equal(el('target').textContent,'No target selected.');
   },
+  async decision_graph_follows_the_mining_loop(){
+    const graphNow=()=>el('graph').children.filter(li=>li.classes.has('now')).map(li=>li.dataset.step);
+    const hints=()=>el('graph').children.map(li=>li.children[2].textContent);
+    const trail=()=>el('graph-trail').children.map(li=>li.children.map(c=>c.textContent).join(' '));
+    const at=new Date(2026,9,29,10,15,7).getTime()/1000;
+    const limits={resources:['Tylium','Titanium'],fire_on:1000,stop_at:700,max_target_distance:3500,roam_distance:1000,energy_ready:.8};
+    const mining=(loop,extra={})=>readyActions({ownership:{owner:'auto_mine',state:'active'},routines:{...readyActions().routines,
+      auto_mine:{...idleRoutine,active:true,state:'active',loop:{limits,mined:{},yield:{},scans:0,moves:0,decisions:[],...loop}},...extra}});
+    // Idle: the Auto-mine graph with its rules, nothing lit.
+    await boot(connected(),readyActions({routines:{...readyActions().routines,auto_mine:{...idleRoutine}}}));
+    assert.equal(el('graphsec').hidden,false);assert.equal(el('graph-title').textContent,'Auto-mine loop');
+    assert.deepEqual(el('graph').children.map(li=>li.dataset.step),['recharging','choosing','scanning','roaming','approaching','mining','collecting']);
+    assert.deepEqual(el('graph').children.map(li=>li.children[0].textContent),['1','2','↳','↳','3','4','5'],'scan and move are branches of 2');
+    assert.deepEqual(graphNow(),[]);assert.equal(el('graph-goal').textContent,'GoalNot running. Press Auto-mine to start.');
+    // Approaching: step 3 lit, the mini goal says from where to where, the trail says why.
+    S.actions=mining({step:'approaching',distance:1350,target:{resource:'Tylium',distance:1840},scans:1,
+      decisions:[{at,kind:'no_scanned_rock'},{at:at+4,kind:'scanned',found:3,far:1},
+        {at:at+6,kind:'picked',resource:'Tylium',distance:1840,approach:true}]});await poll();
+    assert.deepEqual(graphNow(),['approaching']);
+    assert.equal(el('graph-goal').textContent,'NowClose in on the Tylium rock · 1,350 m → 700 m');
+    assert.equal(hints()[4],'Tylium · 1,350 m');
+    assert.equal(hints()[1],'A scanned Tylium, Titanium rock within 3,500 m');
+    assert.deepEqual(trail(),['10:15:13 Picked Tylium at 1,840 m → approach','10:15:11 Scan found 3 rocks · 1 out of range',
+      '10:15:07 No scanned rock in reach → scan']);
+    assert.equal(el('graph-stats').textContent,'0 mined · 1 scan · 0 moves');
+    // A rock given up on the approach lights that exit.
+    S.actions=mining({step:'choosing',decisions:[{at,kind:'skipped',step:'approaching',outcome:'not_closing',resource:'Tylium'}]});await poll();
+    const exits=el('graph').children.filter(li=>li.children[3]).map(li=>[li.dataset.step,li.children[3].classes.has('hit')]);
+    assert.deepEqual(exits,[['approaching',true],['mining',false]]);
+    assert.equal(trail()[0],'10:15:07 Gave up the Tylium rock: not closing in');
+    // Mining with a yield, then the game losing focus.
+    S.actions=mining({step:'mining',hp:4200,resource:'Titanium',mined:{Tylium:1},yield:{Tylium:7873},
+      decisions:[{at,kind:'mined',resource:'Tylium',amount:7873}]});await poll();
+    assert.deepEqual(graphNow(),['mining']);assert.equal(el('graph-goal').textContent,'NowBreak the Titanium rock · HP 4,200');
+    assert.equal(el('graph-stats').textContent,'1 Tylium (+7,873) · 0 scans · 0 moves');assert.equal(trail()[0],'10:15:07 Mined Tylium +7,873');
+    S.actions=mining({step:'waiting_for_game_focus'});await poll();
+    assert.deepEqual(graphNow(),[]);assert.equal(el('graph-goal').textContent,'NowWait for the game window to be in front');
+    // Ended: the last run's loop stays, with why it ended.
+    S.actions=readyActions({routines:{...readyActions().routines,auto_mine:{...idleRoutine,state:'recorded',
+      result:{reason:'no_targets_in_reach',probe_evidence:{loop:{step:'ended',reason:'no_targets_in_reach',limits,mined:{Tylium:2},yield:{},scans:4,moves:5,
+        decisions:[{at,kind:'ended',reason:'no_targets_in_reach'}]}}}}}});await poll();
+    assert.equal(el('graph-title').textContent,'Auto-mine loop · last run');assert.deepEqual(graphNow(),[]);
+    assert.equal(el('graph-goal').textContent,'GoalEnded: No targets in reach.');
+    // Scan field draws its own loop; a run ended for lack of dense rocks lights that exit.
+    S.actions=readyActions({ownership:{owner:'scan_field',state:'active'},routines:{...readyActions().routines,
+      scan_field:{...idleRoutine,active:true,state:'active',loop:{step:'moving',cycle:2,scans:7,moves:2,resources:{Water:3},
+        limits:{max_distance:1000},decisions:[{at,kind:'heading',rocks:6}]}}}});await poll();
+    assert.equal(el('graph-title').textContent,'Scan field loop');assert.deepEqual(graphNow(),['moving']);
+    assert.equal(el('graph-goal').textContent,'NowMove about 1,000 m to a new view');
+    assert.equal(el('graph-stats').textContent,'2 views · 7 scans · 2 moves · 3 Water');assert.equal(trail()[0],'10:15:07 Heading for 6 rocks');
+    S.actions=readyActions({routines:{...readyActions().routines,scan_field:{...idleRoutine,state:'recorded',
+      result:{probe_evidence:{loop:{step:'ended',reason:'no_dense_rocks_to_move_toward',limits:{max_distance:1000},
+        decisions:[{at,kind:'ended',reason:'no_dense_rocks_to_move_toward'}]}}}}}});await poll();
+    assert.equal(el('graph').children[1].children[3].classes.has('hit'),true);
+    // Hidden in NPC mode.
+    await click('m-npc');assert.equal(el('graphsec').hidden,true);
+  },
 };
 
 if(!scenarios[scenario]){console.error('unknown scenario '+scenario+'; known: '+Object.keys(scenarios).join(', '));process.exit(2);}

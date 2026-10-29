@@ -11,7 +11,7 @@ faces. A hull below half ends the run (it may regenerate while scanning); PageDo
 also after a stop request. It reads the dashboard's live observations, like
 Auto-fight, and one fresh frame per move from `frame` for the heading.
 """
-from collections import Counter
+from collections import Counter, deque
 from pathlib import Path
 import time
 
@@ -59,6 +59,7 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
     shutdown, error, dispatcher = {}, None, None
     moving_state = moving_state if moving_state is not None else {}
     moving_state["on"] = False
+    decisions = deque(maxlen=12)  # the panel's decision graph, newest last
 
     def canceled():
         try:
@@ -87,10 +88,14 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
     backend.set_delivery_contract(lambda record: record.key == "PageDown" or (
         (record.key == "PageUp" or record.kind == "mouse_click") and not canceled() and hull_ok_now(latest())))
 
+    def decide(kind, **detail):
+        decisions.append({"at": round(time.time(), 1), "kind": kind, **detail})
+
     def publish(step, **extra):
         result["loop"] = {"step": step, "cycle": result["cycles"], "moves": result["moves"],
                           "clicks": totals["clicks"], "scans": totals["scans"],
-                          "resources": dict(result["resources"]), **extra}
+                          "resources": dict(result["resources"]), "decisions": list(decisions),
+                          "limits": {"max_distance": max_distance}, **extra}
         diagnostic.update_execution(phase=step, loop=plain(result["loop"]),
             progress=f"{result['cycles']} views scanned, {result['moves']} moves",
             processing="scanning a view, then moving a little", waiting_for=step,
@@ -164,7 +169,8 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
             raise NoHeading("no_dense_rocks_to_move_toward")
         result["legs"].append(leg)
         result["final_stop_observed"] = False
-        publish("steering" if leg["heading"] else "moving", heading=leg["heading"])
+        decide("heading", rocks=leg["heading"].get("rocks"))
+        publish("steering", heading=leg["heading"])
         moving_state["on"] = True
         wait_focus()
         pace = backend.click_mouse(leg["heading"]["x"], leg["heading"]["y"], reason="field_scan_heading")
@@ -197,6 +203,7 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
         leg["travelled_m"] = round(leg["travelled_m"])
         result["final_stop_observed"] = True
         moving_state["on"] = False
+        decide("moved", travelled_m=leg["travelled_m"])
         if reason:
             raise RuntimeError(reason)
 
@@ -219,14 +226,17 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
                                      "scans": scan.get("scan_inputs_sent")})
             if outcome.get("reason") == "cancel_requested" and canceled():
                 break  # the player's stop: a normal end, not a failure
-            if (outcome.get("reason") in RETRY or "not foreground" in str(outcome.get("reason")))                     and restarts < 3 and not canceled():
+            if (outcome.get("reason") in RETRY or "not foreground" in str(outcome.get("reason"))) \
+                    and restarts < 3 and not canceled():
                 # Live: the first pass ended at once (the view still settling after
                 # the panel click) and the run moved off without scanning the view.
                 restarts += 1
+                decide("scan_again", reason=outcome.get("reason"))
                 wait_focus()
                 time.sleep(1.5)
                 continue
             restarts = 0
+            decide("scanned", found=sum(row.get("status") == "scan_color_observed" for row in scan.get("rows", ())))
             if outcome.get("reason") in FATAL or not all((outcome.get("shutdown") or {True: True}).values()):
                 raise RuntimeError("pass_ended: " + str(outcome.get("reason")))
             if canceled() or cycles is not None and result["cycles"] >= cycles:
@@ -265,7 +275,9 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
         shutdown["input_idle"] = not backend.pending_requests and not backend.held_keys
         shutdown["recognition"] = shutdown["source"] = True  # each pass owns and closes its own
     result.update(clicks=totals["clicks"], scans=totals["scans"], cancel_requested=canceled())
-    report = diagnostic.close(shutdown=shutdown, result=result, error=error)
+    decide("ended", reason=result["reason"])
+    publish("ended", reason=result["reason"])
+    report =diagnostic.close(shutdown=shutdown, result=result, error=error)
     report["result"] = plain(result)
     _write_json(diagnostic.directory / "report.json", report)
     return {**result, "run_id": diagnostic.journal.run_id, "shutdown": shutdown,

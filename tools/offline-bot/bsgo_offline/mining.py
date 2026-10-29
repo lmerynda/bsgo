@@ -19,7 +19,7 @@ row end the run. A hull below half ends it at once; mining goes on while the
 hull regenerates. G off and PageDown are always
 allowed through, also after a stop request.
 """
-from collections import Counter
+from collections import Counter, deque
 from pathlib import Path
 import time
 
@@ -68,6 +68,11 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     shutdown, error, dispatcher = {}, None, None
     tried = []  # identities given up in this run
     nearest_far = [None]  # the closest out-of-range rock the last pass measured
+    # The panel's decision graph: the rock being worked on and the latest choices, newest last.
+    decisions, current = deque(maxlen=12), [None]
+    limits = {"resources": list(resources), "fire_on": fire_on, "stop_at": stop_at,
+              "max_target_distance": max_target_distance, "roam_distance": roam_distance,
+              "energy_ready": energy_ready}
 
     def canceled():
         try:
@@ -119,9 +124,13 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             and hull_ok_now(latest())
     backend.set_delivery_contract(allowed)
 
+    def decide(kind, **detail):
+        decisions.append({"at": round(time.time(), 1), "kind": kind, **detail})
+
     def publish(step, **extra):
         result["loop"] = {"step": step, "mined": dict(mined), "yield": dict(yields), "targets": len(result["targets"]),
-                          "scans": result["scans"], **extra}
+                          "scans": result["scans"], "moves": result["moves"], "target": current[0],
+                          "decisions": list(decisions), "limits": limits, **extra}
         diagnostic.update_execution(phase=step, loop=plain(result["loop"]),
             progress=f"{sum(mined.values())} asteroids mined", processing="mining scanned asteroids",
             waiting_for=step, expected_next_step="stop with F8 or the panel")
@@ -420,11 +429,13 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             publish("roaming", travelled_m=round(travelled), heading=heading)
         stop_ship()
         result.setdefault("roams", []).append({"heading": heading, "travelled_m": round(travelled)})
+        decide("roamed", heading=heading and heading["kind"], travelled_m=round(travelled))
 
     def read_yield(resource):
         """Read "+ 7873 X Tylium" off the combat log after a kill (the chat must be on
         its Combat Log tab); the player's quest counters stop at their limit and
         vanish when done. Nothing is kept but the number."""
+        publish("collecting", resource=resource)
         time.sleep(yield_delay)
         try:
             image = capture()
@@ -464,15 +475,18 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     if empty_moves >= roam_moves:
                         result.update(state="recorded", reason="no_targets_in_reach")
                         break
+                    decide("none_after_scan", moves=empty_moves + 1)
                     roam()
                     empty_moves += 1
                     rescanned = False
                     continue
+                decide("no_scanned_rock")
                 publish("scanning")
                 wait_focus()
                 outcome = pass_runner(output / f"scan-{result['scans'] + 1:03d}")
                 result["scans"] += 1
                 if "not foreground" in str(outcome.get("reason")) and not canceled():
+                    decide("scan_again", reason="game_not_in_front")
                     continue  # the pass lost the game's focus: wait for it and scan again
                 if outcome.get("reason") in ("view_changed_restart_scan", "fresh_stopped_scene_with_half_hull_required") \
                         and restarts < 3 and not canceled():
@@ -480,12 +494,15 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     # could not read a still scene was refused; both times the run roamed
                     # away from rocks it had not scanned.
                     restarts += 1
+                    decide("scan_again", reason=outcome.get("reason"))
                     time.sleep(1.)
                     continue
                 restarts = 0
-                far = [row for row in (outcome.get("visible_scan") or {}).get("rows", ())
-                       if row.get("status") == "outside_scanner_range" and row.get("distance")]
+                rows = (outcome.get("visible_scan") or {}).get("rows", ())
+                far = [row for row in rows if row.get("status") == "outside_scanner_range" and row.get("distance")]
                 nearest_far[0] = min(far, key=lambda row: row["distance"]) if far else None
+                decide("scanned", found=sum(row.get("status") == "scan_color_observed" for row in rows),
+                       far=len(far))
                 rescanned = True
                 if outcome.get("reason") == "cancel_requested":
                     break
@@ -494,6 +511,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             entry = {"identity": target["identity"], "resource": target["resource"],
                      "distance": target["distance"], "hp": target["hp"]}
             result["targets"].append(entry)
+            current[0] = {"resource": target["resource"], "distance": target["distance"]}
+            decide("picked", resource=target["resource"], distance=round(target["distance"]),
+                   approach=target["distance"] > fire_from)
             if target["distance"] > fire_from:
                 publish("approaching", distance=target["distance"])
                 entry["approach"] = approach(target)
@@ -502,15 +522,21 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     weapons(False)
                     tried.append(target["identity"])
                     skipped[entry["approach"]] += 1
+                    decide("skipped", step="approaching", outcome=entry["approach"], resource=target["resource"])
+                    current[0] = None
                     continue
+                decide("in_range", resource=target["resource"])
             entry["outcome"] = mine(target)
             weapons(False)
             if entry["outcome"] == "mined":
                 mined[target["resource"]] += 1
                 entry["yield"] = read_yield(target["resource"])
+                decide("mined", resource=target["resource"], amount=entry["yield"])
             else:
                 tried.append(target["identity"])
                 skipped[entry["outcome"]] += 1
+                decide("skipped", step="mining", outcome=entry["outcome"], resource=target["resource"])
+            current[0] = None
         else:
             result.update(state="recorded", reason="stopped" if canceled() else "target_limit_reached")
         if result["reason"] == "not_started":
@@ -542,6 +568,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     result["yield"] = dict(yields)
     result.update(mined=dict(mined), skipped=dict(skipped), weapons_left_on=weapons_state["on"],
                   final_stop_observed=not moving_state["on"], cancel_requested=canceled())
+    current[0] = None
+    decide("ended", reason=result["reason"])
+    publish("ended", reason=result["reason"])
     report = diagnostic.close(shutdown=shutdown, result=result, error=error)
     report["result"] = plain(result)
     _write_json(diagnostic.directory / "report.json", report)

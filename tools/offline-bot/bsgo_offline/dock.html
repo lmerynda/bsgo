@@ -93,6 +93,14 @@
   .loopstats { margin-top: 8px; font-size: 13px; color: var(--t2); font-variant-numeric: tabular-nums; }
   .loopstats b { color: var(--t1); font-weight: 600; }
   @media (prefers-reduced-motion: reduce) { .loop.running li.now i { animation: none; } }
+  .loop li.branch { margin-left: 24px; }
+  .loop li.branch i { border-style: dashed; font-size: 14px; }
+  .goal { margin-top: 2px; padding: 8px 10px; border-radius: 9px; background: var(--s1); border-left: 3px solid #3a4a55; font-size: 14px; }
+  .goal.running { border-left-color: var(--ok); }
+  .goal b { display: block; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--t2); font-weight: 600; }
+  .trail { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 3px; font-size: 12px; color: var(--t2); font-variant-numeric: tabular-nums; }
+  .trail li { display: grid; grid-template-columns: 64px 1fr; gap: 8px; }
+  .trail li:first-child { color: var(--t1); }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -127,6 +135,14 @@
       <button class="key" id="k-auto_mine"><span class="label">Auto-mine</span><small></small></button>
     </div>
     <div class="notice" id="notice" role="status"></div>
+  </section>
+
+  <section class="sec" id="graphsec">
+    <h2 id="graph-title">Auto-mine loop</h2>
+    <div class="goal" id="graph-goal" aria-live="polite"></div>
+    <ol class="loop" id="graph" aria-label="Decision loop"></ol>
+    <div class="loopstats" id="graph-stats"></div>
+    <ol class="trail" id="graph-trail" aria-label="Recent decisions"></ol>
   </section>
 
   <section class="sec" id="checksec">
@@ -398,6 +414,104 @@ function renderLoop(){
     $('loop-stats').textContent=running?'Starting…':'Not running.';
   }
 }
+/* ---------- decision graph (Auto-mine, Scan field) ---------- */
+// Each loop publishes its step, limits and the latest decisions; the graph lights the
+// step, says the current mini goal, and lists why it went where it went.
+const pct=v=>Number.isFinite(v)?`${Math.round(100*v)}%`:'—';
+const list=a=>Array.isArray(a)&&a.length?a.join(', '):'chosen';
+const count=(n,word)=>`${fmt(n||0)} ${word}${(n||0)===1?'':'s'}`;
+const HEADING={nearest_measured_rock:'the nearest measured rock',densest_rocks:'the densest rocks'};
+const GAVE_UP={target_lost:'lost the target',not_closing:'not closing in',approach_timeout:'approach took too long',
+  hp_not_falling:'HP not falling',stopped:'stopped'};
+const GRAPHS={
+  auto_mine:{title:'Auto-mine loop',nodes:[
+    {step:'recharging',label:'Recharge',hint:L=>`Wait while energy is under ${pct(L.energy_ready??.8)}`,live:l=>`Energy ${pct(l.energy)}`},
+    {step:'choosing',label:'Pick an asteroid',hint:L=>`A scanned ${list(L.resources)} rock within ${fmt(L.max_target_distance??3500)} m`},
+    {step:'scanning',branch:true,label:'Scan this view',hint:()=>'None scanned: scan, then pick again'},
+    {step:'roaming',branch:true,label:'Move toward rocks',hint:L=>`Still none: fly up to ${fmt(L.roam_distance??1000)} m, then scan`,
+      live:l=>`${fmt(l.travelled_m)} m toward ${HEADING[l.heading?.kind]||'ahead'}`},
+    {step:'approaching',label:'Approach',hint:L=>`Turn to it, thrust, lasers on at ${fmt(L.fire_on??1000)} m`,
+      live:l=>`${l.target?.resource||'Rock'} · ${fmt(l.distance)} m`,exit:{step:'approaching',text:'lost · not closing → 2'}},
+    {step:'mining',label:'Mine',hint:()=>'Lasers until it breaks',live:l=>`${l.resource||'Rock'} · HP ${fmt(l.hp)}`,
+      exit:{step:'mining',text:'HP not falling → 2'}},
+    {step:'collecting',label:'Collect',hint:()=>'Read the yield off the combat log'}],
+    goal:(l,L)=>({recharging:`Recharge energy to ${pct(L.energy_ready)} · now ${pct(l.energy)}`,
+      choosing:`Pick a scanned ${list(L.resources)} rock within ${fmt(L.max_target_distance)} m`,
+      scanning:`Scan the rocks in view for ${list(L.resources)}`,
+      roaming:`Fly toward ${HEADING[l.heading?.kind]||'open space'} · ${fmt(l.travelled_m)} / ${fmt(L.roam_distance)} m`,
+      approaching:`Close in on the ${l.target?.resource||''} rock · ${fmt(l.distance)} m → ${fmt(L.stop_at)} m`,
+      mining:`Break the ${l.resource||''} rock · HP ${fmt(l.hp)}`,
+      collecting:`Read the ${l.resource||''} yield off the combat log`})[l.step],
+    stats:l=>{ const mined=Object.entries(l.mined||{}).map(([k,v])=>`${v} ${k}`+(l.yield?.[k]?` (+${fmt(l.yield[k])})`:''));
+      return [mined.length?mined.join(', '):'0 mined',count(l.scans,'scan'),count(l.moves,'move')].join(' · '); }},
+  scan_field:{title:'Scan field loop',nodes:[
+    {step:'scanning',label:'Scan this view',hint:()=>'Select and scan each rock in view',live:l=>`View ${fmt((l.cycle||0)+1)} · ${fmt(l.scans)} scans`,
+      exit:{kind:'scan_again',text:'cut short → again'}},
+    {step:'steering',label:'Turn to dense rocks',hint:()=>'Click the densest spot in view',exit:{kind:'ended',reason:'no_dense_rocks_to_move_toward',text:'none dense → end'}},
+    {step:'moving',label:'Move',hint:L=>`About ${fmt(L.max_distance??1000)} m to a new view`},
+    {step:'stopping',label:'Stop',hint:()=>'Brake, then scan the new view',live:l=>`${fmt(l.travelled_m)} m flown`}],
+    goal:(l,L)=>({scanning:`Scan the rocks in view ${fmt((l.cycle||0)+1)}`,steering:'Turn toward the densest rocks',
+      moving:`Move about ${fmt(L.max_distance)} m to a new view`,stopping:'Stop to scan the new view'})[l.step],
+    stats:l=>{ const found=Object.entries(l.resources||{}).map(([k,v])=>`${v} ${k}`);
+      return [count(l.cycle,'view'),count(l.scans,'scan'),count(l.moves,'move'),...found].join(' · '); }},
+};
+const DECISION={
+  picked:d=>`Picked ${d.resource} at ${fmt(d.distance)} m → ${d.approach?'approach':'mine here'}`,
+  no_scanned_rock:()=>'No scanned rock in reach → scan',
+  scanned:d=>(d.found?`Scan found ${d.found} rock${d.found===1?'':'s'}`:'Scan found nothing new')+(d.far?` · ${d.far} out of range`:''),
+  scan_again:d=>`Scan cut short (${human(d.reason).replace(/\.$/,'')}) → again`,
+  none_after_scan:()=>'Still nothing in reach → move',
+  roamed:d=>`Moved ${fmt(d.travelled_m)} m toward ${HEADING[d.heading]||'ahead'}`,
+  in_range:d=>`In range of the ${d.resource} rock → mine`,
+  mined:d=>`Mined ${d.resource}${Number.isFinite(d.amount)?` +${fmt(d.amount)}`:''}`,
+  skipped:d=>`Gave up the ${d.resource} rock: ${GAVE_UP[d.outcome]||human(d.outcome)}`,
+  heading:d=>`Heading for ${fmt(d.rocks)} rocks`,
+  moved:d=>`Moved ${fmt(d.travelled_m)} m`,
+  ended:d=>`Ended: ${human(d.reason)}`,
+};
+const clock=at=>{ const d=new Date(at*1000); return [d.getHours(),d.getMinutes(),d.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':'); };
+let graphName=null, graphItems=[], lastGraph='auto_mine';
+function buildGraph(name){
+  graphName=name; graphItems=[]; $('graph').innerHTML=''; let n=0;
+  for(const node of GRAPHS[name].nodes){
+    const li=document.createElement('li'), i=document.createElement('i'), b=document.createElement('b'), small=document.createElement('small');
+    li.dataset.step=node.step; if(node.branch) li.className='branch';
+    i.textContent=node.branch?'↳':String(++n); b.textContent=node.label; li.append(i,b,small);
+    let skip=null; if(node.exit){ skip=document.createElement('span'); skip.className='skip'; skip.textContent=node.exit.text; li.append(skip); }
+    $('graph').append(li); graphItems.push({node,li,small,skip});
+  }
+}
+function renderGraph(){
+  const active=activeRoutine(), r=routines();
+  if(GRAPHS[active]) lastGraph=active;
+  const name=GRAPHS[active]?active:lastGraph, running=active===name;
+  // A finished run keeps its last loop in the result: why it ended stays on screen.
+  const loop=running?r[name]?.loop:r[name]?.result?.probe_evidence?.loop||null, L=loop?.limits||{};
+  if(graphName!==name) buildGraph(name);
+  const spec=GRAPHS[name], decisions=Array.isArray(loop?.decisions)?loop.decisions:[], last=decisions.at(-1);
+  $('graph-title').textContent=spec.title+(loop&&!running?' · last run':'');
+  $('graph').classList.toggle('running',running&&!!loop);
+  for(const {node,li,small,skip} of graphItems){
+    const here=!!loop && loop.step===node.step;
+    li.classList.toggle('now',here);
+    small.textContent=here&&running&&node.live?node.live(loop):node.hint(L);
+    if(skip) skip.classList.toggle('hit',!!last && (node.exit.kind?last.kind===node.exit.kind&&(!node.exit.reason||last.reason===node.exit.reason)
+      :last.kind==='skipped'&&last.step===node.exit.step));
+  }
+  const goal=$('graph-goal'); goal.textContent=''; goal.classList.toggle('running',running);
+  const head=document.createElement('b'); head.textContent=running?'Now':'Goal';
+  const text=!loop?(running?'Starting…':`Not running. Press ${name==='auto_mine'?'Auto-mine':'Scan field'} to start.`)
+    :loop.step==='waiting_for_game_focus'?'Wait for the game window to be in front'
+    :loop.step==='ended'||!running?DECISION.ended({reason:loop.reason||r[name]?.result?.reason}):spec.goal(loop,L)||human(loop.step);
+  goal.append(head,document.createTextNode(text));
+  $('graph-stats').textContent=loop?spec.stats(loop):'';
+  $('graph-trail').innerHTML='';
+  for(const d of decisions.slice(-6).reverse()){
+    const li=document.createElement('li'), t=document.createElement('span'), what=document.createElement('span');
+    t.textContent=Number.isFinite(d.at)?clock(d.at):''; what.textContent=(DECISION[d.kind]||(x=>human(x.kind)))(d);
+    li.append(t,what); $('graph-trail').append(li);
+  }
+}
 const span=sec=>{ if(!Number.isFinite(sec)) return '—'; sec=Math.max(0,Math.round(sec));
   const h=Math.floor(sec/3600), m=Math.floor(sec%3600/60), s=sec%60;
   return h?`${h}h ${String(m).padStart(2,'0')}m`:`${m}m ${String(s).padStart(2,'0')}s`; };
@@ -523,7 +637,7 @@ function render(){
   $('checksec').hidden=npcMode || !connected() || layout?.control_supported===false || !!active;
   for(const action of Object.keys(ROUTINE)) $('k-'+action).hidden=npcMode;
   $('minepick').hidden=npcMode;
-  $('findsec').hidden=npcMode; $('npcsec').hidden=!npcMode;
+  $('findsec').hidden=npcMode; $('npcsec').hidden=!npcMode; $('graphsec').hidden=npcMode;
   $('m-mining').setAttribute('aria-pressed',String(!npcMode)); $('m-npc').setAttribute('aria-pressed',String(npcMode));
   // Never switch away from a running mining routine; stop it first.
   $('m-npc').disabled=!npcMode && !!active; $('m-npc').title=$('m-npc').disabled?'Stop the running action first':'';
@@ -533,7 +647,7 @@ function render(){
   fk.disabled=inFlight; fk.setAttribute('aria-disabled',String(!nf.ok));
   fk.querySelector('.label').textContent=nf.running?'Stop Auto-fight':'Auto-fight';
   fk.querySelector('small').textContent=nf.running?'Running · press again to stop':nf.ok?'Ready':nf.why;
-  renderLoop(); renderStats();
+  renderLoop(); renderStats(); renderGraph();
 
   const visible=routines().scan_nearby_unscanned?.visible_scan;
   const statuses={selecting:'Selecting…',scanning:'Scanning…',already_scanned:'Already scanned',selection_unverified:'Could not select',outside_scanner_range:'Out of range',scan_sent_result_unverified:'Result unreadable',scan_color_observed:'Scanned'};
