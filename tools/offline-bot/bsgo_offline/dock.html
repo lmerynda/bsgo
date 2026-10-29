@@ -524,6 +524,7 @@ const DECISION={
   platform_down:d=>`The ${d.side} platform is down`,
   drone_fired:d=>`Rockets at a drone (${fmt(d.max_hp)} HP) on the ${d.side} · ${fmt(d.distance)} m`,
   drone_down:()=>'Drone down',
+  view_reset:()=>'Nothing in view: selection dropped (C) to bring the camera back',
   hull_recovering:d=>`Hull ${fmt(d.hull)} / ${fmt(d.maximum)} · waiting for it to regenerate`,
   platform_out_of_arc:d=>`A platform at ${fmt(d.distance)} m is in no side's arc`,
   drone_stalled:d=>`The drone's HP stopped dropping (${fmt(d.hp)}) · its side stays on it`,

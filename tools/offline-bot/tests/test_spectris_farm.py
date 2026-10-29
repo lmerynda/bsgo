@@ -42,7 +42,9 @@ class Scene:
         dt, self.clock = now - self.clock, now
         keys = self.dispatcher.keys if self.dispatcher else []
         for key in keys[self.seen_keys:]:
-            if key == "F" and self.selected:
+            if key == "C":
+                self.selected = None
+            elif key == "F" and self.selected:
                 # Fire All Missiles: every rocket slot locks on the selected target.
                 for slot in SIDE_OF_SLOT:
                     self.slots[slot] = self.selected
@@ -198,6 +200,13 @@ class SpectrisFarmTests(unittest.TestCase):
             result = self.farm(directory, scene, platforms=False, timeout=1.)
             self.assertEqual(scene.dispatcher.keys, [])
             self.assertIn("hull_recovering", [d["kind"] for d in result["loop"]["decisions"]])
+
+    def test_a_selection_with_nothing_in_view_is_dropped_once_to_bring_the_camera_back(self):
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 5000, "side": "right", "distance": 2400, "hidden": True}})
+            scene.selected = scene.targets[(1500, 1100)]
+            self.farm(directory, scene, platforms=False, timeout=1.)
+            self.assertEqual([key for key in scene.dispatcher.keys if key != "click"].count("C"), 1)
 
     def test_nothing_beyond_rocket_range_is_clicked(self):
         with scratch_directory() as directory:

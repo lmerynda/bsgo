@@ -59,6 +59,7 @@ class SpectrisFarm(Program):
         self.known = {}
         self.same_platform = same_platform  # metres: a platform this far from a known one is another
         self.down = set()        # sides whose platform died and has not been seen alive since
+        self.reset_view = False  # C pressed once since the last look that found something
         # Nothing beyond it is clicked or fired at. The rockets' tooltip (Type F1(M) 'Hounder' Heavy
         # Missile Battery, 2026-10-29): range 200 - 2688.89 m, 85 m/s, reload 9 s, arc 180 degrees.
         # Live, the spot's pair was at 2295 and 2532 m and
@@ -226,6 +227,15 @@ class SpectrisFarm(Program):
         self.next_look = time.monotonic() + self.relook
         if self.engaged:
             return "firing"
+        if not candidates and ship.card(ship.latest()).get("present") is True and not self.reset_view:
+            # The game's Target camera looks at the selection: with a far or friendly ship
+            # selected, nothing in range was in view (live). C drops the selection, the camera
+            # comes back behind the ship; firing slots keep their targets (seen live).
+            ship.press("C", reason="spectris_view_reset")
+            self.reset_view = True
+            self.decide("view_reset")
+            return "look"
+        self.reset_view = False
         self.decide("nothing_to_fire", markers=len(markers), tried=tried)
         return "waiting"
 
