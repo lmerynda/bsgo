@@ -672,7 +672,10 @@ class ManualAssistController:
                 cancel_file=job["cancel"], expected_target=job["pin"],
                 assessment=job["assessment"], on_progress=progress, on_delivery=acknowledge,
                 may_deliver=lambda: not job["stop"].is_set() and not self._pause_reason()
-                    and (job["input_acknowledged"] or self.clock() < job["deadline"]))
+                    # A routine armed by a scene token must act on it in time; a tokenless one
+                    # reads its own scene and may wait (live: Spectris farm found its first drone
+                    # after 20 s and every click was refused).
+                    and (job["input_acknowledged"] or job["name"] in TOKENLESS or self.clock() < job["deadline"]))
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
         finally:

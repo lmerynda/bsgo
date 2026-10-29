@@ -246,6 +246,35 @@ class ManualLeaseTests(unittest.TestCase):
             self.assertEqual(wait_finished(controller)["ownership"]["state"],"faulted")
 
 
+class TokenlessTests(unittest.TestCase):
+    def test_a_tokenless_routine_may_act_after_the_arming_window(self):
+        # Live: Spectris farm found its first drone after 20 s and every click was refused.
+        with scratch_directory() as directory:
+            now, seen = [time.monotonic()], {}
+            def runner(name, **args):
+                now[0] += 20
+                seen["may_deliver"] = args["may_deliver"]()
+                return drained()
+            class Runner:
+                supports_spectris_farm = True
+                __call__ = staticmethod(runner)
+            controller = ManualAssistController(directory, snapshot_provider=lambda: snapshot(at=now[0]),
+                                                clock=lambda: now[0], runner=Runner())
+            self.assertEqual(controller.start_action("spectris_farm", {"targets": ["Drones"]})["reason"], "arming")
+            wait_finished(controller)
+            self.assertTrue(seen["may_deliver"])
+
+    def test_spectris_farm_needs_a_target_choice(self):
+        with scratch_directory() as directory:
+            class Runner:
+                supports_spectris_farm = True
+                __call__ = staticmethod(lambda name, **args: drained())
+            controller = ManualAssistController(directory, snapshot_provider=snapshot, runner=Runner())
+            for body in ({}, {"targets": []}, {"targets": ["Asteroids"]}):
+                with self.subTest(body=body):
+                    self.assertEqual(controller.start_action("spectris_farm", body)["reason"], "farm_targets_required")
+
+
 class ManualCompositionTests(unittest.TestCase):
     def test_only_fresh_request_assesses_candidate_static_flag_cannot_authorize(self):
         with scratch_directory() as directory:
