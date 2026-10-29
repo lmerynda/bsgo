@@ -45,13 +45,26 @@
   .key.running { border-color: var(--ok); background: #143326; }
   .key.stop { border-color: #7a3b3b; background: #2a1517; color: #ffd6d6; font-weight: 600; opacity: 1; }
   .key.flash { outline: 2px solid var(--accent); }
+  /* Routines are on/off toggles, two per row; the switch shows running. */
+  #mainkeys { grid-template-columns: 1fr 1fr; }
+  #mainkeys .key.stop, #mainkeys .minepick, #k-auto_mine { grid-column: 1 / -1; }
+  .key.toggle { grid-template-columns: 1fr auto 42px; }
+  .key.toggle::after { content: ""; grid-column: 3; grid-row: 1; width: 42px; height: 24px; border-radius: 12px;
+                       background: radial-gradient(circle at 12px 50%, #c9d6de 0 8px, transparent 9px) #2a3944; }
+  .key.toggle[aria-pressed="true"]::after { background: radial-gradient(circle at 30px 50%, #08130e 0 8px, transparent 9px) var(--ok); }
+  @media (prefers-reduced-motion: no-preference) { .key.toggle::after { transition: background .15s; } }
+  /* A toggle says why only on hover; it says what it does while it runs. */
+  .key.toggle:not(.running) small { display: none; }
+  .key.toggle[aria-disabled="true"] { opacity: .6; }
 
   .checks { display: grid; gap: 4px; }
   .check { display: flex; gap: 10px; align-items: center; min-height: 36px; padding: 4px 8px; border-radius: 8px; cursor: pointer; }
   .check:hover { background: var(--s1); }
   .check input { width: 18px; height: 18px; accent-color: var(--ok); margin: 0; }
   .minepick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 2px 4px; color: var(--t2); font-size: 13px; }
-  .minepick label { display: flex; gap: 6px; align-items: center; color: var(--t1); cursor: pointer; }
+  .minepick label { display: flex; gap: 6px; align-items: center; color: var(--t1); cursor: pointer;
+                    padding: 4px 11px; border: 1px solid var(--line); border-radius: 999px; }
+  .minepick label:has(input:checked) { border-color: #2f6b55; background: #12271f; }
   .minepick input { width: 16px; height: 16px; accent-color: var(--ok); margin: 0; }
   .check.sub { padding-left: 22px; font-size: 13px; color: var(--t2); }
   .note { color: var(--t2); font-size: 12px; margin: 6px 0 0; }
@@ -93,11 +106,28 @@
   .loopstats { margin-top: 8px; font-size: 13px; color: var(--t2); font-variant-numeric: tabular-nums; }
   .loopstats b { color: var(--t1); font-weight: 600; }
   @media (prefers-reduced-motion: reduce) { .loop.running li.now i { animation: none; } }
-  .loop li.branch { margin-left: 24px; }
-  .loop li.branch i { border-style: dashed; font-size: 14px; }
+  /* Decision graph: main steps left to right under a bracket back to step 1, fallbacks in a row below. */
+  .flow { display: grid; gap: 22px 18px; margin-top: 10px; }
+  .flow::before { content: ""; grid-row: 1; grid-column: 1 / -1; height: 14px; margin: 0 10% -10px;
+                  border: 2px solid var(--line); border-bottom: 0; border-radius: 10px 10px 0 0; }
+  .node { position: relative; grid-row: 2; display: flex; flex-direction: column; align-items: center; justify-content: center;
+          gap: 2px; min-height: 52px; padding: 6px; border: 1px solid #3a4a55; border-radius: 10px; background: var(--s1); text-align: center; cursor: default; }
+  .node b { font-size: 13px; font-weight: 600; }
+  .node small { color: var(--ok); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .node small:empty, .node .exit:not(.hit) { display: none; }
+  .node .exit { font-size: 11px; color: var(--warn); }
+  .node.main:not(.last)::after { content: "→"; position: absolute; right: -15px; top: 50%; transform: translateY(-50%);
+                                 color: var(--t2); font-size: 14px; }
+  .node.branch { grid-row: 3; border-style: dashed; min-height: 40px; }
+  .node.branch::before { content: attr(data-edge); position: absolute; color: var(--t2); font-size: 14px; }
+  .node.branch.down::before { top: -20px; left: 50%; transform: translateX(-50%); }
+  .node.branch.left::before { left: -15px; top: 50%; transform: translateY(-50%); }
+  .node.now { border-color: var(--ok); background: #143326; }
+  .flow.running .node.now { animation: pulse 1.6s ease-in-out infinite; }
+  .flow:not(.running) .node { opacity: .7; }
+  @media (prefers-reduced-motion: reduce) { .flow.running .node.now { animation: none; } }
   .goal { margin-top: 2px; padding: 8px 10px; border-radius: 9px; background: var(--s1); border-left: 3px solid #3a4a55; font-size: 14px; }
   .goal.running { border-left-color: var(--ok); }
-  .goal b { display: block; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--t2); font-weight: 600; }
   .trail { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 3px; font-size: 12px; color: var(--t2); font-variant-numeric: tabular-nums; }
   .trail li { display: grid; grid-template-columns: 64px 1fr; gap: 8px; }
   .trail li:first-child { color: var(--t1); }
@@ -121,18 +151,18 @@
   </section>
 
   <section class="sec">
-    <div class="keys">
+    <div class="keys" id="mainkeys">
       <button class="key stop" id="k-pause"><span class="label">Pause everything</span><kbd>F8</kbd></button>
-      <button class="key" id="k-scan_view"><span class="label">Scan this view</span><kbd>F9</kbd><small></small></button>
-      <button class="key" id="k-approach"><span class="label">Approach target</span><kbd>F10</kbd><small></small></button>
-      <button class="key" id="k-auto_scan"><span class="label">Auto-scan selections</span><kbd>F11</kbd><small></small></button>
-      <button class="key" id="k-scan_field"><span class="label">Scan field</span><small></small></button>
-      <div class="minepick" id="minepick">Mine:
+      <button class="key toggle" aria-pressed="false" id="k-scan_view"><span class="label">Scan this view</span><kbd>F9</kbd><small></small></button>
+      <button class="key toggle" aria-pressed="false" id="k-approach"><span class="label">Approach target</span><kbd>F10</kbd><small></small></button>
+      <button class="key toggle" aria-pressed="false" id="k-auto_scan"><span class="label">Auto-scan selections</span><kbd>F11</kbd><small></small></button>
+      <button class="key toggle" aria-pressed="false" id="k-scan_field"><span class="label">Scan field</span><small></small></button>
+      <div class="minepick" id="minepick" aria-label="Resources to mine">
         <label><input type="checkbox" id="r-Tylium">Tylium</label>
         <label><input type="checkbox" id="r-Water">Water</label>
         <label><input type="checkbox" id="r-Titanium">Titanium</label>
       </div>
-      <button class="key" id="k-auto_mine"><span class="label">Auto-mine</span><small></small></button>
+      <button class="key toggle" aria-pressed="false" id="k-auto_mine"><span class="label">Auto-mine</span><small></small></button>
     </div>
     <div class="notice" id="notice" role="status"></div>
   </section>
@@ -140,7 +170,7 @@
   <section class="sec" id="graphsec">
     <h2 id="graph-title">Auto-mine loop</h2>
     <div class="goal" id="graph-goal" aria-live="polite"></div>
-    <ol class="loop" id="graph" aria-label="Decision loop"></ol>
+    <div class="flow" id="graph" role="list" aria-label="Decision loop"></div>
     <div class="loopstats" id="graph-stats"></div>
     <ol class="trail" id="graph-trail" aria-label="Recent decisions"></ol>
   </section>
@@ -160,7 +190,7 @@
 
   <section class="sec" id="npcsec" hidden>
     <h2>NPC farming</h2>
-    <div class="keys"><button class="key" id="k-npc_fight"><span class="label">Auto-fight</span><kbd>F9</kbd><small></small></button></div>
+    <div class="keys"><button class="key toggle" aria-pressed="false" id="k-npc_fight"><span class="label">Auto-fight</span><kbd>F9</kbd><small></small></button></div>
     <p class="note">Experimental. Targets come from your squadmates' target buttons. NPCs and players aren't told apart. Stops if the game loses focus.</p>
     <ol class="loop" id="npc-loop" aria-label="Auto-fight loop">
       <li data-step="select"><i>1</i><b>Pick a squad target</b><small id="loop-select">Squadmates in order, first in range</small></li>
@@ -287,20 +317,6 @@ function sizeBlock(name){
   if(!calibrated()) return {ok:false,why:'Calibrating the HUD. Keep your ship card visible.'};
   return null;
 }
-function fieldLine(){
-  const loop=routines().scan_field?.loop; if(!loop) return 'Starting · press again to stop';
-  const step={scanning:'Scanning view',steering:'Turning to the next dense spot · view',moving:'Moving · view',stopping:'Stopping · view'}[loop.step]||'Running';
-  const found=Object.entries(loop.resources||{}).map(([k,v])=>`${k} ${v}`).join(', ');
-  return `${step} ${loop.cycle+(loop.step==='scanning'?1:0)} · ${loop.scans} scans${found?' · '+found:''}`;
-}
-function mineLine(){
-  const loop=routines().auto_mine?.loop; if(!loop) return 'Starting · press again to stop';
-  const step={choosing:'Choosing an asteroid',approaching:'Approaching',mining:'Mining',recharging:'Recharging energy',scanning:'Scanning for more',roaming:'Moving toward rocks'}[loop.step]||'Running';
-  const where=loop.distance?` · ${fmt(loop.distance)} m`:loop.travelled_m?` · ${fmt(loop.travelled_m)} m flown`:'';
-  // Rocks mined, and the units read off the combat log when it is shown.
-  const done=Object.entries(loop.mined||{}).map(([k,v])=>`${k} ${v}`+(loop.yield?.[k]?` (${fmt(loop.yield[k])})`:'')).join(', ');
-  return `${step}${where} · ${done||'none mined yet'}`;
-}
 function readiness(action){
   const name=ROUTINE[action], r=routines()[name]||{}, active=activeRoutine();
   if(active===name) return {ok:true,running:true};
@@ -424,16 +440,18 @@ const HEADING={nearest_measured_rock:'the nearest measured rock',densest_rocks:'
 const GAVE_UP={target_lost:'lost the target',not_closing:'not closing in',approach_timeout:'approach took too long',
   hp_not_falling:'HP not falling',stopped:'stopped'};
 const GRAPHS={
+  // Boxes carry a short name; the rule is the tooltip, the live reading shows on the current step only.
   auto_mine:{title:'Auto-mine loop',nodes:[
-    {step:'recharging',label:'Recharge',hint:L=>`Wait while energy is under ${pct(L.energy_ready??.8)}`,live:l=>`Energy ${pct(l.energy)}`},
-    {step:'choosing',label:'Pick an asteroid',hint:L=>`A scanned ${list(L.resources)} rock within ${fmt(L.max_target_distance??3500)} m`},
-    {step:'scanning',branch:true,label:'Scan this view',hint:()=>'None scanned: scan, then pick again'},
-    {step:'roaming',branch:true,label:'Move toward rocks',hint:L=>`Still none: fly up to ${fmt(L.roam_distance??1000)} m, then scan`,
-      live:l=>`${fmt(l.travelled_m)} m toward ${HEADING[l.heading?.kind]||'ahead'}`},
-    {step:'approaching',label:'Approach',hint:L=>`Turn to it, thrust, lasers on at ${fmt(L.fire_on??1000)} m`,
-      live:l=>`${l.target?.resource||'Rock'} · ${fmt(l.distance)} m`,exit:{step:'approaching',text:'lost · not closing → 2'}},
-    {step:'mining',label:'Mine',hint:()=>'Lasers until it breaks',live:l=>`${l.resource||'Rock'} · HP ${fmt(l.hp)}`,
-      exit:{step:'mining',text:'HP not falling → 2'}},
+    {step:'recharging',label:'Recharge',hint:L=>`Wait while energy is under ${pct(L.energy_ready??.8)}`,live:l=>pct(l.energy)},
+    {step:'choosing',label:'Pick',hint:L=>`Click a scanned ${list(L.resources)} rock within ${fmt(L.max_target_distance??3500)} m`},
+    // Fallbacks of Pick, drawn in a row under it.
+    {step:'scanning',branch:{col:2,edge:'down',text:'↓'},label:'Scan',hint:()=>'None in reach: scan this view, then pick again'},
+    {step:'roaming',branch:{col:3,edge:'left',text:'→'},label:'Move',hint:L=>`Still none: fly up to ${fmt(L.roam_distance??1000)} m, scan, pick`,
+      live:l=>`${fmt(l.travelled_m)} m`},
+    {step:'approaching',label:'Approach',hint:L=>`Turn to it, thrust, lasers on at ${fmt(L.fire_on??1000)} m; gives up when lost or not closing`,
+      live:l=>`${fmt(l.distance)} m`,exit:{step:'approaching',text:'↩ gave up'}},
+    {step:'mining',label:'Mine',hint:()=>'Lasers until it breaks; gives up when HP stops falling',live:l=>`HP ${fmt(l.hp)}`,
+      exit:{step:'mining',text:'↩ gave up'}},
     {step:'collecting',label:'Collect',hint:()=>'Read the yield off the combat log'}],
     goal:(l,L)=>({recharging:`Recharge energy to ${pct(L.energy_ready)} · now ${pct(l.energy)}`,
       choosing:`Pick a scanned ${list(L.resources)} rock within ${fmt(L.max_target_distance)} m`,
@@ -445,11 +463,12 @@ const GRAPHS={
     stats:l=>{ const mined=Object.entries(l.mined||{}).map(([k,v])=>`${v} ${k}`+(l.yield?.[k]?` (+${fmt(l.yield[k])})`:''));
       return [mined.length?mined.join(', '):'0 mined',count(l.scans,'scan'),count(l.moves,'move')].join(' · '); }},
   scan_field:{title:'Scan field loop',nodes:[
-    {step:'scanning',label:'Scan this view',hint:()=>'Select and scan each rock in view',live:l=>`View ${fmt((l.cycle||0)+1)} · ${fmt(l.scans)} scans`,
-      exit:{kind:'scan_again',text:'cut short → again'}},
-    {step:'steering',label:'Turn to dense rocks',hint:()=>'Click the densest spot in view',exit:{kind:'ended',reason:'no_dense_rocks_to_move_toward',text:'none dense → end'}},
+    {step:'scanning',label:'Scan',hint:()=>'Select and scan each rock in view; again when cut short',live:l=>`View ${fmt((l.cycle||0)+1)}`,
+      exit:{kind:'scan_again',text:'↻ again'}},
+    {step:'steering',label:'Turn',hint:()=>'Click the densest spot in view; ends when there is none',
+      exit:{kind:'ended',reason:'no_dense_rocks_to_move_toward',text:'■ none'}},
     {step:'moving',label:'Move',hint:L=>`About ${fmt(L.max_distance??1000)} m to a new view`},
-    {step:'stopping',label:'Stop',hint:()=>'Brake, then scan the new view',live:l=>`${fmt(l.travelled_m)} m flown`}],
+    {step:'stopping',label:'Stop',hint:()=>'Brake, then scan the new view',live:l=>`${fmt(l.travelled_m)} m`}],
     goal:(l,L)=>({scanning:`Scan the rocks in view ${fmt((l.cycle||0)+1)}`,steering:'Turn toward the densest rocks',
       moving:`Move about ${fmt(L.max_distance)} m to a new view`,stopping:'Stop to scan the new view'})[l.step],
     stats:l=>{ const found=Object.entries(l.resources||{}).map(([k,v])=>`${v} ${k}`);
@@ -471,14 +490,20 @@ const DECISION={
 };
 const clock=at=>{ const d=new Date(at*1000); return [d.getHours(),d.getMinutes(),d.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':'); };
 let graphName=null, graphItems=[], lastGraph='auto_mine';
+// Main steps left to right in row 2 under the bracket back to step 1 (row 1);
+// fallback steps in row 3 under the step they leave from.
 function buildGraph(name){
+  const spec=GRAPHS[name], main=spec.nodes.filter(node=>!node.branch);
   graphName=name; graphItems=[]; $('graph').innerHTML=''; let n=0;
-  for(const node of GRAPHS[name].nodes){
-    const li=document.createElement('li'), i=document.createElement('i'), b=document.createElement('b'), small=document.createElement('small');
-    li.dataset.step=node.step; if(node.branch) li.className='branch';
-    i.textContent=node.branch?'↳':String(++n); b.textContent=node.label; li.append(i,b,small);
-    let skip=null; if(node.exit){ skip=document.createElement('span'); skip.className='skip'; skip.textContent=node.exit.text; li.append(skip); }
-    $('graph').append(li); graphItems.push({node,li,small,skip});
+  $('graph').style.gridTemplateColumns=`repeat(${main.length},minmax(0,1fr))`;
+  for(const node of spec.nodes){
+    const box=document.createElement('div'), b=document.createElement('b'), small=document.createElement('small');
+    box.dataset.step=node.step;
+    if(node.branch){ box.className=`node branch ${node.branch.edge}`; box.dataset.edge=node.branch.text; box.style.gridColumn=String(node.branch.col); }
+    else { n+=1; box.className='node main'+(n===main.length?' last':''); box.style.gridColumn=String(n); }
+    b.textContent=node.label; box.append(b,small);
+    let exit=null; if(node.exit){ exit=document.createElement('span'); exit.className='exit'; exit.textContent=node.exit.text; box.append(exit); }
+    $('graph').append(box); graphItems.push({node,box,small,exit});
   }
 }
 function renderGraph(){
@@ -491,22 +516,21 @@ function renderGraph(){
   const spec=GRAPHS[name], decisions=Array.isArray(loop?.decisions)?loop.decisions:[], last=decisions.at(-1);
   $('graph-title').textContent=spec.title+(loop&&!running?' · last run':'');
   $('graph').classList.toggle('running',running&&!!loop);
-  for(const {node,li,small,skip} of graphItems){
+  for(const {node,box,small,exit} of graphItems){
     const here=!!loop && loop.step===node.step;
-    li.classList.toggle('now',here);
-    small.textContent=here&&running&&node.live?node.live(loop):node.hint(L);
-    if(skip) skip.classList.toggle('hit',!!last && (node.exit.kind?last.kind===node.exit.kind&&(!node.exit.reason||last.reason===node.exit.reason)
+    box.classList.toggle('now',here);
+    small.textContent=here&&running&&node.live?node.live(loop):''; box.title=node.hint(L);
+    if(exit) exit.classList.toggle('hit',!!last && (node.exit.kind?last.kind===node.exit.kind&&(!node.exit.reason||last.reason===node.exit.reason)
       :last.kind==='skipped'&&last.step===node.exit.step));
   }
   const goal=$('graph-goal'); goal.textContent=''; goal.classList.toggle('running',running);
-  const head=document.createElement('b'); head.textContent=running?'Now':'Goal';
-  const text=!loop?(running?'Starting…':`Not running. Press ${name==='auto_mine'?'Auto-mine':'Scan field'} to start.`)
+  goal.hidden=!loop && !running;
+  goal.textContent=!loop?'Starting…'
     :loop.step==='waiting_for_game_focus'?'Wait for the game window to be in front'
     :loop.step==='ended'||!running?DECISION.ended({reason:loop.reason||r[name]?.result?.reason}):spec.goal(loop,L)||human(loop.step);
-  goal.append(head,document.createTextNode(text));
   $('graph-stats').textContent=loop?spec.stats(loop):'';
   $('graph-trail').innerHTML='';
-  for(const d of decisions.slice(-6).reverse()){
+  for(const d of decisions.slice(-4).reverse()){
     const li=document.createElement('li'), t=document.createElement('span'), what=document.createElement('span');
     t.textContent=Number.isFinite(d.at)?clock(d.at):''; what.textContent=(DECISION[d.kind]||(x=>human(x.kind)))(d);
     li.append(t,what); $('graph-trail').append(li);
@@ -626,11 +650,11 @@ function render(){
   for(const action of Object.keys(ROUTINE)){
     const el=$('k-'+action), r=readiness(action), name=ROUTINE[action];
     el.classList.toggle('running',!!r.running); el.classList.toggle('ready',!!r.ok && !r.running);
-    el.disabled=inFlight; el.setAttribute('aria-disabled',String(!r.ok));
-    el.querySelector('.label').textContent=r.running?({scan_view:'Stop scanning',approach:'Stop approach',auto_scan:'Turn auto-scan off',scan_field:'Stop field scan',auto_mine:'Stop mining'})[action]:
-      ({scan_view:'Scan this view',approach:'Approach target',auto_scan:'Auto-scan selections',scan_field:'Scan field',auto_mine:'Auto-mine'})[action];
-    el.querySelector('small').textContent=r.running?(action==='scan_field'?fieldLine():action==='auto_mine'?mineLine():'Running · press again to stop')
+    el.disabled=inFlight; el.setAttribute('aria-disabled',String(!r.ok)); el.setAttribute('aria-pressed',String(!!r.running));
+    // The switch shows on/off and the graph what a run does; the readiness reason is the tooltip.
+    el.querySelector('small').textContent=r.running?''
       :r.ok?({scan_field:'Ready · scans, moves a little, scans again',auto_mine:`Ready · ${mineChoice().join(', ')}`}[action]||'Ready'):r.why;
+    el.title=el.querySelector('small').textContent;
   }
   const canAct=connected() && layout?.control_supported!==false && ctl.enabled===true;
   const npcMode=mode==='npc';
@@ -644,9 +668,8 @@ function render(){
   $('m-mining').disabled=npcMode && !!active; $('m-mining').title=$('m-mining').disabled?'Stop Auto-fight first':'';
   const nf=npcReadiness(), fk=$('k-npc_fight');
   fk.classList.toggle('running',!!nf.running); fk.classList.toggle('ready',!!nf.ok && !nf.running);
-  fk.disabled=inFlight; fk.setAttribute('aria-disabled',String(!nf.ok));
-  fk.querySelector('.label').textContent=nf.running?'Stop Auto-fight':'Auto-fight';
-  fk.querySelector('small').textContent=nf.running?'Running · press again to stop':nf.ok?'Ready':nf.why;
+  fk.disabled=inFlight; fk.setAttribute('aria-disabled',String(!nf.ok)); fk.setAttribute('aria-pressed',String(!!nf.running));
+  fk.querySelector('small').textContent=nf.running?'':nf.ok?'Ready':nf.why; fk.title=fk.querySelector('small').textContent;
   renderLoop(); renderStats(); renderGraph();
 
   const visible=routines().scan_nearby_unscanned?.visible_scan;

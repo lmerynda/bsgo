@@ -510,7 +510,7 @@ still start paused; the app remains the owner of passive game capture.
 
 ### Side panel (Wingman)
 
-The launcher opens the **side panel** instead of the full dashboard: a 320 px
+The launcher opens the **side panel** instead of the full dashboard: a 640 px
 Edge/Chrome app window (`/dock`, own profile under `logs/mining/dashboard-launcher`)
 kept always-on-top beside the game. With two monitors it sits on the monitor that
 touches the game's edge; on one monitor it overlays the game's right edge. It is
@@ -1095,18 +1095,23 @@ it waits for it, up to 5 minutes; G off and PageDown wait too, even after a stop
 (the input dispatcher refuses any key, fatally, while another window is in front).
 
 **Decision graph.** In Asteroids mode the panel draws the running loop, Auto-mine
-or Scan field, as a graph (`dock.html`, `renderGraph`):
-- **Steps.** Auto-mine is Recharge → Pick an asteroid → Approach → Mine → Collect,
-  with Scan this view and Move toward rocks as branches of Pick. Scan field is
-  Scan this view → Turn to dense rocks → Move → Stop.
-- **Current step.** The current step is lit and shows its live reading (range,
-  HP, metres flown).
-- **Exits.** An exit that gives a rock up ("lost · not closing → 2") turns amber
-  when that was the last decision.
-- **Now.** A box above the graph names the current mini goal, for example "Close
-  in on the Tylium rock · 1,350 m → 700 m".
-- **Recent decisions.** The last six decisions are listed under the graph with
+or Scan field, as a row of boxes left to right under a bracket back to the start
+(`dock.html`, `renderGraph`):
+- **Steps.** Auto-mine is Recharge → Pick → Approach → Mine → Collect, with Scan →
+  Move as the fallback row under Pick. Scan field is Scan → Turn → Move → Stop.
+  Boxes carry a short name; each box's rule is its tooltip.
+- **Current step.** The current box is lit and shows only its live reading
+  (range, HP, metres flown, energy).
+- **Exits.** "↩ gave up" (Approach, Mine), "↻ again" and "■ none" (Scan field)
+  appear only when they were the last decision.
+- **Goal line.** One line above the graph names the current mini goal, for
+  example "Close in on the Tylium rock · 1,350 m → 700 m"; hidden when idle.
+- **Recent decisions.** The last four decisions are listed under the graph with
   the time: picked, scan found N, gave up and why, moved, mined +N.
+- **Toggles.** The routine buttons are on/off switches, two per row for the
+  640 px panel. A switch shows a status line only on hover (its tooltip) or a
+  press that is refused (the notice line); a routine that is not ready is
+  dimmed.
 - **After a run.** When a run ends, its last loop stays on screen as "last run"
   with the reason it ended.
 - **Data.** The loops publish `decisions` (the latest 12, each `at`, `kind` and
