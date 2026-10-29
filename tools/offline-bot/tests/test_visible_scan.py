@@ -323,6 +323,17 @@ class VisibleVisionTests(unittest.TestCase):
         found=sorted((row['x']//100,row['y']//100) for row in rows)
         self.assertEqual(found,[(5,5),(15,4)],rows)
 
+    def test_a_bright_blue_white_star_is_not_a_rock(self):
+        # Live Exrun: a third of the clicks that selected nothing were on such glows.
+        image=Image.new('RGB',(2560,1440),(8,9,12))
+        rgb=np.zeros((40,40,3),np.uint8); rgb[:]=(70,72,84); rgb[::2]=(40,41,50)
+        image.paste(Image.fromarray(rgb),(500,500))  # lit grey rock
+        yy,xx=np.mgrid[-10:10,-10:10]; glow=np.clip(1-np.hypot(xx,yy)/9,0,1)
+        star=np.dstack([8+glow*180,9+glow*215,12+glow*243]).astype(np.uint8)  # bright core, blue-white
+        image.paste(Image.fromarray(star),(1300,600))
+        found=sorted((row['x']//100,row['y']//100) for row in visible_rock_candidates(image))
+        self.assertEqual(found,[(5,5)])
+
     def test_small_rocks_in_front_of_a_planet_but_not_its_clouds(self):
         # Live 4K Vidofnir: 10-25 px rocks before the planet; the box shows planet too.
         image=Image.new('RGB',(2560,1440),(8,9,12))

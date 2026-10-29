@@ -53,14 +53,26 @@ def native_view(image):
 
 
 def visible_rock_candidates(image):
+    full = image
     image, factor = native_view(image)
     if image is None:
         return []
     rows = _native_candidates(image)
-    if factor == 1.:
-        return rows
-    return [{**row, "x": round(row["x"] * factor), "y": round(row["y"] * factor),
-             "box": [round(value * factor) for value in row["box"]]} for row in rows]
+    if factor != 1.:
+        rows = [{**row, "x": round(row["x"] * factor), "y": round(row["y"] * factor),
+                 "box": [round(value * factor) for value in row["box"]]} for row in rows]
+    rgb = np.asarray(full.convert("RGB"), dtype=np.int16)
+    return [row for row in rows if not _star(rgb, row)]
+
+
+def _star(rgb, row):
+    """A small, bright, blue-white glow: a star, not a rock. Live, a third of the clicks
+    that selected nothing were on such glows; none of the rocks that verified looked so."""
+    x0, y0, x1, y1 = row["box"]
+    patch = rgb[y0:y1, x0:x1].reshape(-1, 3)
+    if not len(patch) or row["area"] >= 600:  # native px: rocks this big are never stars
+        return False
+    return int(patch.max()) >= 230 and float(patch[:, 2].mean() - patch[:, 0].mean()) > 10
 
 
 def _native_candidates(image):
