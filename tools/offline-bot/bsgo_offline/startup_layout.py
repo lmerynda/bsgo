@@ -26,7 +26,8 @@ PROFILE = "largehud-20261003"
 CALIBRATED_SIZE = (2560, 1440)
 # Routines whose readings all have scaled readers (hud_scale.py), so they may
 # run at any client size once the startup calibration confirms the HUD factor.
-SCALED_ROUTINES = ("npc_fight", "scan_selected", "auto_scan_selected", "scan_nearby_unscanned", "scan_field", "auto_mine")
+SCALED_ROUTINES = ("npc_fight", "scan_selected", "auto_scan_selected", "scan_nearby_unscanned", "scan_field", "auto_mine",
+                   "spectris_farm")
 
 
 @dataclass(frozen=True)

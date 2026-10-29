@@ -23,7 +23,9 @@ ROUTINES = {"scan_nearby_unscanned": ("toggle", "selection_and_scanner"),
             # Scan this view, move a little, repeat; see field_scan.py.
             "scan_field": ("toggle", "selection_scanner_and_navigation"),
             # Mine scanned asteroids of the chosen resources; see mining.py.
-            "auto_mine": ("toggle", "selection_navigation_and_weapons")}
+            "auto_mine": ("toggle", "selection_navigation_and_weapons"),
+            # Rocket two parked-beside platforms, then small drones; see spectris_farm.py.
+            "spectris_farm": ("toggle", "targeting_and_weapons")}
 # Scanning and mining run while the hull regenerates; below half they stop.
 HULL_FLOOR = .5
 
@@ -32,6 +34,8 @@ def hull_ok(current, maximum):
     return 0 < current <= maximum and current >= HULL_FLOOR * maximum
 
 
+# Routines armed with no scene token: they read their own images; pause, ownership and focus still gate them.
+TOKENLESS = ("npc_fight", "spectris_farm")
 # Routines armed by a still-scene token rather than a selected target.
 VISIBLE_SCANS = ("scan_nearby_unscanned", "scan_field", "auto_mine")
 MINING_RESOURCES = ("Tylium", "Water", "Titanium")
@@ -382,9 +386,9 @@ class ManualAssistController:
                 blocked = blocked or "stop_selected_scan_toggle_before_other_action"
             if toggle_draining:
                 blocked = blocked or "selected_scan_toggle_stopping"
-            if name == "npc_fight":
-                blocked = blocked or (None if getattr(self.runner, "supports_npc_fight", False)
-                                      else "npc_fight_not_available")
+            if name in TOKENLESS:
+                blocked = blocked or (None if getattr(self.runner, "supports_" + name, False)
+                                      else name + "_not_available")
                 waiting = None
                 active = owner == name
             elif name in VISIBLE_SCANS:
@@ -416,7 +420,7 @@ class ManualAssistController:
             item = last.get(name, {})
             routines[name] = {"kind": kind, "input_scope": scope,
                 "available": self.runner is not None and (name not in VISIBLE_SCANS or getattr(self.runner, "supports_visible_scan", False))
-                    and (name != "npc_fight" or getattr(self.runner, "supports_npc_fight", False))
+                    and (name not in TOKENLESS or getattr(self.runner, "supports_" + name, False))
                     and (name != "auto_scan_selected" or self.selection_track_provider is not None), "ready": blocked is None,
                 "start_allowed": not pause and not closed and self.runner is not None
                     and owner is None and blocked is None and not toggle_enabled,
@@ -484,8 +488,8 @@ class ManualAssistController:
         request = request or {}
         if not isinstance(request, dict):
             return {"accepted": False, "reason": "invalid_action_request", "state": self.actions_snapshot()}
-        if name == "npc_fight":
-            return self._start_npc_fight()
+        if name in TOKENLESS:
+            return self._start_tokenless(name)
         observation, reading, reason, token = self._current(for_scan=name in ('scan_selected','auto_scan_selected',*VISIBLE_SCANS),
             for_visible=name in VISIBLE_SCANS)
         rejection = self._pause_reason()
@@ -572,24 +576,24 @@ class ManualAssistController:
             return {"accepted": False, "reason": "input_owner_conflict", "state": self.actions_snapshot()}
         return {"accepted": True, "reason": "arming", "state": self.actions_snapshot()}
 
-    def _start_npc_fight(self):
-        """No scene token: the loop is image-blind; pause, ownership and focus still gate it."""
+    def _start_tokenless(self, name):
+        """No scene token: the routine reads its own images; pause, ownership and focus still gate it."""
         rejection = self._pause_reason()
         with self._lock:
             if self._closed:
                 rejection = rejection or "controller_closed"
-            if self.runner is None or not getattr(self.runner, "supports_npc_fight", False):
-                rejection = rejection or "npc_fight_not_available"
+            if self.runner is None or not getattr(self.runner, "supports_" + name, False):
+                rejection = rejection or name + "_not_available"
             if self._job is not None or self._toggle.enabled or self._toggle_thread and self._toggle_thread.is_alive():
                 rejection = rejection or "input_owner_conflict"
             if rejection is None:
                 job_id = "manual-assist-" + uuid4().hex
-                job = {"name": "npc_fight", "id": job_id, "state": "arming",
+                job = {"name": name, "id": job_id, "state": "arming",
                     "cancel": self.directory / (job_id + ".cancel"), "stop": Event(),
                     "input_acknowledged": False, "status_path": None, "pin": None, "assessment": {},
                     "deadline": self.clock() + self.arming_seconds}
                 self._job = job
-                job["thread"] = Thread(target=self._run, args=(job,), daemon=True, name="manual-assist-npc_fight")
+                job["thread"] = Thread(target=self._run, args=(job,), daemon=True, name="manual-assist-" + name)
                 job["thread"].start()
         if rejection:
             return {"accepted": False, "reason": rejection, "state": self.actions_snapshot()}
@@ -614,8 +618,8 @@ class ManualAssistController:
             while True:
                 if job["stop"].is_set() or self._pause_reason():
                     raise RuntimeError("action_canceled_before_input")
-                if job['name'] == 'npc_fight':
-                    pass  # image-blind by design; foreground and pause are still required below
+                if job['name'] in TOKENLESS:
+                    pass  # no scene token; foreground and pause are still required below
                 elif job['name'] in VISIBLE_SCANS:
                     current = scan_scene_reading(self.snapshot_provider(), self.clock(), allow_selected=True)
                     if not current or current['context'] != job['pin']['context']:

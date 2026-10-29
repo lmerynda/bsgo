@@ -1,0 +1,163 @@
+"""The ship layer every Wingman program runs on: input with delivery checks, and readings.
+
+One `Ship` per run. Programs (program.py) decide; the ship only does and reads:
+
+- input: `press`, `click`. Each waits for the game to be in front, is checked
+  by the run's delivery gate, and returns when the dispatcher confirms the
+  injection (or raises). Keys in `cleanup_keys` pass the gate even after a stop
+  or a hull loss, so a program can always switch off what it switched on.
+- readings: `latest` / `fresh` snapshots, `field`, the target `card`, the HUD
+  `scale`, own `hull_ok` and `energy`, and `capture` for a fresh image.
+
+The gate for everything else: not canceled, and a fresh image with at least
+half the hull (`hull_floor`), or the program's own `guard` when it gives one.
+"""
+from collections.abc import Mapping
+from pathlib import Path
+import time
+
+from .manual_assist import hull_ok
+
+
+class Ship:
+    def __init__(self, backend, *, observe, frame, cancel_file, focused=None, focus_wait=300.,
+                 delivery_timeout=1.5, on_wait=None, guard=None):
+        self.backend, self.observe, self.frame = backend, observe, frame
+        self.cancel_path = Path(cancel_file).resolve()
+        self.focused, self.focus_wait, self.delivery_timeout = focused, focus_wait, delivery_timeout
+        self.on_wait = on_wait or (lambda reason: None)
+        self.guard = guard
+        self.dispatcher = None
+        self.cleanup_keys = set()
+        backend.set_delivery_contract(self._allowed)
+
+    # Readings.
+    def canceled(self):
+        try:
+            return self.cancel_path.exists()
+        except OSError:
+            return True
+
+    def latest(self):
+        try:
+            snapshot = self.observe()
+        except Exception:
+            return None
+        return snapshot if snapshot is not None and snapshot.healthy else None
+
+    def fresh(self, after, timeout=2.):
+        """The first healthy snapshot captured after `after` (monotonic), or None."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            snapshot = self.latest()
+            if snapshot is not None and snapshot.acquired_at > after:
+                return snapshot
+            time.sleep(.05)
+        return None
+
+    @staticmethod
+    def field(snapshot, name):
+        """A field read in this very image, or None."""
+        value = snapshot.fields.get(name) if snapshot is not None else None
+        return value.value if value and value.valid and value.observed_at == snapshot.acquired_at else None
+
+    def card(self, snapshot):
+        """The selected-target card ({present, current_hp, max_hp, shield_*, distance, ...}) or {}."""
+        value = self.field(snapshot, "selected_target")
+        return dict(value) if isinstance(value, Mapping) else {}
+
+    def scale(self, snapshot):
+        value = self.field(snapshot, "hud_scale")
+        return value.get("scale") if isinstance(value, Mapping) else None
+
+    def hull_ok(self, snapshot):
+        """At least half the hull, as a share of the maximum."""
+        hull, maximum = self.field(snapshot, "hull_current"), self.field(snapshot, "hull_max")
+        return type(hull) in (int, float) and type(maximum) in (int, float) and hull_ok(hull, maximum)
+
+    def hull_lost(self, snapshot):
+        return self.field(snapshot, "hull_current") is not None and not self.hull_ok(snapshot)
+
+    def energy(self, snapshot):
+        telemetry = self.field(snapshot, "ship_telemetry")
+        if not hasattr(telemetry, "get"):
+            return None
+        current, maximum = telemetry.get("energy_current"), telemetry.get("energy_max")
+        return current / maximum if type(current) in (int, float) and type(maximum) in (int, float) and maximum else None
+
+    def capture(self):
+        self.wait_focus()
+        try:
+            return self.frame()
+        except Exception:
+            self.wait_focus()  # focus left during the capture: once more when it is back
+            return self.frame()
+
+    # Input.
+    def _allowed(self, record):
+        if record.key in self.cleanup_keys:
+            return True
+        if self.canceled():
+            return False
+        return self.guard(record) if self.guard else self.hull_ok(self.latest())
+
+    def wait_focus(self, cleanup=False):
+        """Captures and inputs need the game in front: wait for it rather than fail.
+
+        Cleanup keys wait through a stop too and never raise: the dispatcher
+        refuses, fatally, any key while another window is in front.
+        """
+        if self.focused is None or self.focused():
+            return
+        until = time.monotonic() + self.focus_wait
+        while time.monotonic() < until and (cleanup or not self.canceled()):
+            self.on_wait("waiting_for_game_focus")
+            time.sleep(.5)
+            if self.focused():
+                time.sleep(.5)  # let the window settle in front before capturing
+                return
+        if not self.canceled() and not cleanup:
+            raise RuntimeError("game_window_not_in_front")
+
+    def _delivered(self, first, last, label):
+        deadline = time.monotonic() + self.delivery_timeout
+        while time.monotonic() < deadline:
+            done = {row.request_sequence: row for row in self.dispatcher.deliveries()}
+            if self.dispatcher.error:
+                raise RuntimeError(self.dispatcher.error)
+            if first.sequence in done and last.sequence in done:
+                if done[first.sequence].outcome != "injected":
+                    raise RuntimeError(f"{label}_not_delivered: {done[first.sequence].outcome}")
+                return done[last.sequence].at
+            time.sleep(.01)
+        raise RuntimeError(label + "_delivery_timeout")
+
+    def _retried(self, send):
+        """Live: one click was refused by the gate (no fresh half-hull image at that
+        instant) and ended a run that had mined five rocks. Try again on a fresh
+        image, twice; a stop or a real hull loss still ends it."""
+        for attempt in range(3):
+            try:
+                return send()
+            except RuntimeError as exc:
+                if "skipped_dependency" not in str(exc) or self.canceled() or attempt == 2:
+                    raise
+                snapshot = self.fresh(time.monotonic())
+                if snapshot is not None and self.hull_lost(snapshot):
+                    raise
+
+    def press(self, key, reason=None):
+        """Press and release `key`; the delivery time. Cleanup keys are never retried or refused."""
+        cleanup = key in self.cleanup_keys
+        def send():
+            self.wait_focus(cleanup=cleanup)
+            down, up = self.backend.press_key(key, reason=reason or "key_" + key.lower())
+            return self._delivered(down, up, key)
+        return send() if cleanup else self._retried(send)
+
+    def click(self, x, y, reason, button="left"):
+        def send():
+            self.wait_focus()
+            record = self.backend.click_mouse(x, y, button=button, reason=reason)
+            return self._delivered(record, record, reason)
+        return self._retried(send)

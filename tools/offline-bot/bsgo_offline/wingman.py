@@ -12,6 +12,8 @@ panel applies (pause, ownership, still-scene tokens, delivery gates) still hold.
 import argparse, json, sys, time, urllib.error, urllib.request
 from pathlib import Path
 
+from .manual_assist import TOKENLESS
+
 PORT = 8765
 # The launcher records its URL here (as restart-dashboard.ps1 and the shortcut read it).
 LISTENER = Path(__file__).resolve().parents[3] / "logs" / "mining" / "dashboard-launcher" / "listener.json"
@@ -92,6 +94,8 @@ class Wingman:
             enabled = self.enable()
             if not enabled.get("accepted"): return enabled
             a = self.get("/api/manual-actions")
+        if routine in TOKENLESS:
+            return self.post("/api/manual-actions", {"action": "start", "routine": routine, "request": {}})
         context = a.get("visible_assessment_context" if routine in ("scan_nearby_unscanned", "scan_field", "auto_mine")
                         else "assessment_context") or {}
         now = a.get("server_monotonic")
@@ -99,7 +103,6 @@ class Wingman:
             return {"accepted": False, "reason": "no_fresh_still_scene_token"}
         request = {"assessment_token": context["token"],
                    "supervisor_assessment": {k: True for k in ASSESSMENT.get(routine, ("safe_stopped_scene",))}}
-        if routine == "npc_fight": request = {}
         if resources: request["resources"] = list(resources)
         return self.post("/api/manual-actions", {"action": "start", "routine": routine, "request": request})
 

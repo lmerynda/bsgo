@@ -53,11 +53,13 @@ class MarkerTests(unittest.TestCase):
                 self.assertIn(distance, read)
                 self.assertLess(abs(read[distance][0] - x) + abs(read[distance][1] - y), 4)
 
-    def test_the_selected_platform_label_counts_and_its_name_does_not(self):
-        # "LIGHT INTERDICTION PLATFORM" is yellow too, above the bracket: letters are not a distance.
+    def test_neither_the_selected_platform_nor_its_name_is_offered(self):
+        # Its icon sits in the red bracket (it is selected already); "LIGHT INTERDICTION
+        # PLATFORM" is yellow too, but letters are not a distance and have no icon above.
         markers = hostile_markers(image("oct29-windowed-platform-selected.png"), SCALE)
-        self.assertIn(2617, [m["distance"] for m in markers])
-        self.assertTrue(all(100 <= m["distance"] <= 99999 for m in markers))
+        self.assertNotIn(2617, [m["distance"] for m in markers])
+        self.assertFalse([m for m in markers if 1370 <= m["label"][1] <= 1400], "nothing on the name's row")
+        self.assertIn(2487, [m["distance"] for m in markers])
 
     def test_gold_weapon_slots_are_not_markers(self):
         markers = hostile_markers(image("oct29-windowed-platform-slot6-on.png"), SCALE)

@@ -106,6 +106,11 @@ class GuardedManualRoutines:
         # nothing while the squad panel is unreadable.
         return True
 
+    @property
+    def supports_spectris_farm(self):
+        # Any size: slots, markers and the card are read at the measured HUD factor.
+        return True
+
     def __init__(self, *, source_factory, recognizer_factory, dispatcher_factory,
                  profile, window_id, frame_size, configuration=None, scope="native",
                  wheel_point=None, flight_point_assessed=False, sample_seconds=5.,
@@ -160,6 +165,13 @@ class GuardedManualRoutines:
                 return sample.to_image() if sample is not None else None
             finally:
                 source.close()
+        if name == "spectris_farm":
+            from .spectris_farm import run_spectris_farm
+            on_progress(output / "spectris_farm")
+            return run_spectris_farm(output, dispatcher_factory=dispatcher, observe=self.snapshot_provider,
+                frame=frame, configuration=self.configuration, profile=self.profile, frame_size=self.frame_size,
+                cancel_file=cancel_file, scope=self.scope,
+                focused=self._game_in_front if self.scope == "native" else None)
         if name == "scan_field":
             from .field_scan import run_field_scan
             on_progress(output / "moves")

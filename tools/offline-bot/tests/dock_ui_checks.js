@@ -23,7 +23,7 @@ const text=v=>({textContent:String(v)});
 const elements={};
 function el(id){return elements[id]||=new Element('div',id);}
 // Build the static children the script queries inside each key button.
-for(const [action,key] of [['scan_view','F9'],['approach','F10'],['auto_scan','F11'],['npc_fight','F9'],['scan_field',''],['auto_mine','']]){
+for(const [action,key] of [['scan_view','F9'],['approach','F10'],['auto_scan','F11'],['npc_fight','F9'],['scan_field',''],['auto_mine',''],['spectris_farm','']]){
   const b=el('k-'+action),label=new Element('span'),kbd=new Element('kbd'),small=new Element('small');
   label.className='label';kbd.own=key;b.children=[label,kbd,small];}
 {const b=el('k-pause'),label=new Element('span'),kbd=new Element('kbd');label.className='label';kbd.own='F8';b.children=[label,kbd];}
@@ -74,6 +74,24 @@ const readyActions=(extra={})=>({actual_mode:'manual',mode_pending:false,paused:
 async function boot(startup,actions){S.startup=startup;S.actions=actions;vm.runInContext(script,ctx);await flush();}
 
 const scenarios={
+  async spectris_farm_starts_without_a_token_and_its_graph_follows_the_loop(){
+    // No still-scene token: the ship is parked by the player and the farm reads its own images.
+    await boot(connected(),readyActions({visible_assessment_context:null,routines:{...readyActions().routines,spectris_farm:{...idleRoutine}}}));
+    assert.equal(small('spectris_farm'),'Ready');
+    posts.length=0;await click('k-spectris_farm');
+    const start=posts.find(row=>row.body.action==='start');
+    assert.deepEqual(start.body,{action:'start',routine:'spectris_farm',request:{}});
+    const loop={step:'firing',engaged:{left:'platform',right:'platform'},counts:{platforms:3,drones:1,clicks:12},
+      limits:{platform_hp:1250,drone_max_hp:1000},decisions:[{at:1,kind:'platform_fired',side:'left',distance:2494},
+      {at:2,kind:'platform_fired',side:'right',distance:2617}]};
+    S.actions=readyActions({ownership:{owner:'spectris_farm',state:'active'},routines:{...readyActions().routines,
+      spectris_farm:{...idleRoutine,active:true,state:'active',loop}}});await poll();
+    assert.equal(el('graph-title').textContent,'Spectris farm loop');
+    assert.deepEqual(el('graph').children.filter(b=>b.classes.has('now')).map(b=>b.dataset.step),['firing']);
+    assert.equal(el('graph-goal').textContent,'Rockets on left platform · right platform · wait for a kill');
+    assert.equal(el('graph-stats').textContent,'3 platforms · 1 drone · 12 clicks');
+    assert.match(el('graph-trail').children[0].children[1].textContent,/Rockets 6-8 at the right platform · 2,617 m/);
+  },
   async mining_needs_a_resource_and_sends_the_chosen_ones(){
     // The fake page has no storage, so Tylium is the default choice.
     await boot(connected(),readyActions({routines:{...readyActions().routines,auto_mine:{...idleRoutine}}}));

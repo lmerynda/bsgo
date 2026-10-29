@@ -1,0 +1,196 @@
+"""Spectris farm: platforms on both sides get their side's rockets, then small drones."""
+import itertools
+from threading import Lock
+import time
+import unittest
+from unittest.mock import patch
+
+from PIL import Image
+
+from bsgo_offline.spectris_farm import run_spectris_farm
+from bsgo_offline.state import FieldValue, Snapshot
+from test_npc_fight import KeyDispatcher
+from test_trace import scratch_directory
+
+SIDE_OF_SLOT = {**dict.fromkeys("123", "left"), **dict.fromkeys("678", "right")}
+
+
+class Scene:
+    """Targets at screen points, each on one side of the parked ship.
+
+    A click on a target's marker selects it; anywhere else steers (counted).
+    A slot key locks that slot on the selected target if it is on the slot's
+    side; each locked slot does `dps` damage per second; dead targets free their
+    slots. A second press of a slot key toggles it off.
+    """
+    def __init__(self, targets, *, dps=600., hull=5005):
+        self.targets = {point: dict(t, point=point, hp=t["max_hp"]) for point, t in targets.items()}
+        self.dispatcher, self.selected, self.hull, self.steers = None, None, hull, 0
+        self.slots = {}          # slot key -> target
+        self.seen_keys, self.clock = 0, time.monotonic()
+        self.sequence, self.lock = itertools.count(1), Lock()
+
+    def on_click(self, point):
+        target = self.targets.get(tuple(point))
+        if target and target["hp"] > 0:
+            self.selected = target
+        else:
+            self.steers += 1
+
+    def tick(self):
+        now = time.monotonic()
+        dt, self.clock = now - self.clock, now
+        keys = self.dispatcher.keys if self.dispatcher else []
+        for key in keys[self.seen_keys:]:
+            if key in SIDE_OF_SLOT:
+                if key in self.slots:
+                    del self.slots[key]
+                elif self.selected and self.selected["side"] == SIDE_OF_SLOT[key]:
+                    self.slots[key] = self.selected
+        self.seen_keys = len(keys)
+        for key, target in list(self.slots.items()):
+            target["hp"] -= target.get("dps", 600.) * dt / 3
+            if target["hp"] <= 0:
+                target["hp"] = 0
+                del self.slots[key]
+        if self.selected and self.selected["hp"] <= 0:
+            self.selected = None
+
+    def observe(self):
+        with self.lock:
+            self.tick()
+            now = time.monotonic()
+            target = self.selected
+            card = ({"present": True, "kind": None, "current_hp": round(target["hp"]), "max_hp": target["max_hp"],
+                     "distance": target.get("distance", 2500)} if target else {"present": None})
+            values = {"hull_current": self.hull, "hull_max": 5005, "selected_target": card,
+                      "hud_scale": {"scale": 1.0}}
+            sequence = next(self.sequence)
+            return Snapshot(sequence, 1, sequence, now, now, "test", (2650, 1883),
+                            {key: FieldValue(value, now) for key, value in values.items()}, window_id="42:17")
+
+    def markers(self, image, scale):
+        with self.lock:
+            return [{"x": p[0], "y": p[1], "distance": t.get("distance", 2500), "label": None}
+                    for p, t in self.targets.items() if t["hp"] > 0 and not t.get("hidden")]
+
+    def slot_states(self, image, scale):
+        with self.lock:
+            self.tick()
+            side = self.selected["side"] if self.selected else None
+            return {slot: {"active": str(slot) in self.slots, "in_arc": SIDE_OF_SLOT.get(str(slot)) == side}
+                    for slot in range(1, 9)}
+
+
+class SpectrisFarmTests(unittest.TestCase):
+    def farm(self, directory, scene, *, stop_when=None, timeout=8., **kwargs):
+        def dispatcher(backend, journal):
+            scene.dispatcher = KeyDispatcher(backend, on_click=scene.on_click)
+            return scene.dispatcher
+        cancel = directory / "cancel"
+        def frame():
+            if stop_when and stop_when(scene) or time.monotonic() > deadline:
+                cancel.write_text("stop")
+            return Image.new("RGB", (2650, 1883))
+        deadline = time.monotonic() + timeout
+        with patch("bsgo_offline.spectris_farm.hostile_markers", side_effect=scene.markers), \
+                patch("bsgo_offline.spectris_farm.slot_states", side_effect=scene.slot_states):
+            return run_spectris_farm(directory / "run", dispatcher_factory=dispatcher, observe=scene.observe,
+                frame=frame, configuration={}, profile="test", frame_size=(2650, 1883), cancel_file=cancel,
+                scope="synthetic", **{"look_interval": .1, "relook": .2, "poll": .1, "settle": .05, "stall_seconds": 1., **kwargs})
+
+    def test_each_platform_gets_its_own_sides_rockets_until_both_are_down(self):
+        with scratch_directory() as directory:
+            scene = Scene({(900, 1300): {"max_hp": 1250, "side": "left"},
+                           (1700, 1400): {"max_hp": 1250, "side": "right"}})
+            result = self.farm(directory, scene, stop_when=lambda s: all(t["hp"] <= 0 for t in s.targets.values()),
+                               drones=False)
+            keys = [key for key in scene.dispatcher.keys if key != "click"]
+            self.assertEqual(sorted(keys), ["1", "2", "3", "6", "7", "8"])
+            self.assertNotIn("F", keys)
+            self.assertEqual(scene.steers, 0)
+            self.assertTrue(all(result["shutdown"].values()))
+            kinds = [d["kind"] for d in result["loop"]["decisions"]]
+            self.assertEqual(kinds.count("platform_fired"), 2)
+
+    def test_platforms_down_are_counted_and_a_small_drone_comes_next_not_a_strong_one(self):
+        with scratch_directory() as directory:
+            scene = Scene({(900, 1300): {"max_hp": 1250, "side": "left", "dps": 6000.},
+                           (1300, 1000): {"max_hp": 3000, "side": "right"},
+                           (1500, 1100): {"max_hp": 800, "side": "right"}})
+            result = self.farm(directory, scene, stop_when=lambda s: s.targets[(1500, 1100)]["hp"] <= 0)
+            self.assertEqual(scene.targets[(1300, 1000)]["hp"], 3000, "the strong drone is never fired at")
+            self.assertEqual(result["counts"]["platforms"], 1)
+            kinds = [d["kind"] for d in result["loop"]["decisions"]]
+            self.assertIn("drone_fired", kinds)
+            self.assertEqual(scene.steers, 0)
+
+    def test_a_drone_that_takes_no_damage_has_its_slots_toggled_off(self):
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "dps": 0.}})
+            result = self.farm(directory, scene, timeout=4., stop_when=lambda s: s.dispatcher is not None
+                               and sum(key in SIDE_OF_SLOT for key in s.dispatcher.keys) >= 6)
+            keys = [key for key in scene.dispatcher.keys if key != "click"]
+            self.assertEqual(keys[:6], ["6", "7", "8", "6", "7", "8"], "on, then off after the stall")
+            self.assertEqual(result["counts"]["given_up"], 1)
+
+    def test_only_the_spots_own_two_platforms_are_fired_at(self):
+        # Live: a third platform at 3409 m on the right got rockets once the right one was down.
+        with scratch_directory() as directory:
+            scene = Scene({(900, 1300): {"max_hp": 1250, "side": "left", "distance": 2295, "dps": 6000.},
+                           (1700, 1400): {"max_hp": 1250, "side": "right", "distance": 2532, "dps": 6000.},
+                           (1800, 1100): {"max_hp": 1250, "side": "right", "distance": 3409}})
+            result = self.farm(directory, scene, timeout=2.5, drones=False)
+            self.assertEqual(scene.targets[(1800, 1100)]["hp"], 1250, "the far platform is never fired at")
+            self.assertEqual(result["counts"]["platforms"], 2)
+            self.assertEqual(result["loop"]["known"], {"left": 2295, "right": 2532})
+
+    def test_a_platform_beyond_the_spots_range_is_not_learned(self):
+        with scratch_directory() as directory:
+            scene = Scene({(1800, 1100): {"max_hp": 1250, "side": "right", "distance": 3409},
+                           (1700, 1400): {"max_hp": 1250, "side": "right", "distance": 2532}})
+            result = self.farm(directory, scene, timeout=1.5, drones=False)
+            self.assertEqual(scene.targets[(1800, 1100)]["hp"], 1250)
+            self.assertLess(scene.targets[(1700, 1400)]["hp"], 1250)
+            self.assertEqual(result["loop"]["known"], {"right": 2532})
+
+    def test_nothing_beyond_rocket_range_is_clicked(self):
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 3600}})
+            self.farm(directory, scene, timeout=1., rocket_range=3000.)
+            self.assertNotIn("click", scene.dispatcher.keys)
+
+    def test_drones_wait_until_both_known_platforms_are_down(self):
+        with scratch_directory() as directory:
+            scene = Scene({(900, 1300): {"max_hp": 1250, "side": "left", "distance": 2295},
+                           (1700, 1400): {"max_hp": 1250, "side": "right", "distance": 2532, "dps": 6000.},
+                           (1500, 1100): {"max_hp": 800, "side": "right", "distance": 2100}})
+            result = self.farm(directory, scene, timeout=1.5)
+            self.assertEqual(scene.targets[(1500, 1100)]["hp"], 800, "left platform still burning: no drone")
+            self.assertNotIn("drone_fired", [d["kind"] for d in result["loop"]["decisions"]])
+
+    def test_a_marker_gone_from_the_fresh_image_is_not_clicked(self):
+        with scratch_directory() as directory:
+            scene = Scene({(900, 1300): {"max_hp": 1250, "side": "left"}})
+            calls = []
+            def markers(image, scale):
+                calls.append(1)
+                # Seen in the first look; gone by the image taken just before the click.
+                return Scene.markers(scene, image, scale) if len(calls) == 1 else []
+            scene.markers = markers
+            result = self.farm(directory, scene, timeout=1.)
+            self.assertNotIn("click", scene.dispatcher.keys)
+            self.assertEqual(scene.steers, 0)
+            self.assertEqual(result["reason"], "stopped")
+
+    def test_a_hull_below_half_ends_the_run_without_pressing_anything(self):
+        with scratch_directory() as directory:
+            scene = Scene({(900, 1300): {"max_hp": 1250, "side": "left"}}, hull=2000)
+            result = self.farm(directory, scene)
+            self.assertEqual(result["reason"], "hull_below_half")
+            self.assertEqual(scene.dispatcher.keys, [])
+
+
+
+if __name__ == "__main__":
+    unittest.main()

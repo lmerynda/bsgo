@@ -256,11 +256,12 @@ class ScaledFont:
                        for glyphs in [data["glyphs"]] + [extra["glyphs"] for extra in data.get("sets", ())]
                        for char, variants in glyphs.items() for rows in variants]
 
-    def classify(self, glyph, scale, alphabet=DIGITS):
+    def classify(self, glyph, scale, alphabet=DIGITS, margin=GRID_MARGIN):
         """The glyph's character from `alphabet`, or None when it is not clearly one.
 
         `scale` is not needed: shapes are compared on the shared grid, and the
-        width-to-height proportion must agree."""
+        width-to-height proportion must agree. `margin` 0 takes the best match
+        even when a runner-up is as close (to tell digits from letters only)."""
         shape, aspect = _grid(glyph), glyph.shape[1] / glyph.shape[0]
         scores = {}
         for char, raster, proportion in self.glyphs:
@@ -268,7 +269,7 @@ class ScaledFont:
                 continue
             scores[char] = min(float(np.mean(np.abs(shape - raster))), scores.get(char, 1.))
         ranked = sorted((error, char) for char, error in scores.items())
-        if not ranked or ranked[0][0] > GRID_ERROR or len(ranked) > 1 and ranked[1][0] - ranked[0][0] < GRID_MARGIN:
+        if not ranked or ranked[0][0] > GRID_ERROR or len(ranked) > 1 and ranked[1][0] - ranked[0][0] < margin:
             return None
         return ranked[0][1]
 
