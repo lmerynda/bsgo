@@ -245,6 +245,19 @@ class VisibleVisionTests(unittest.TestCase):
         self.assertTrue(500<=rows[0]['x']<=540)
         self.assertEqual(visible_rock_candidates(image.resize((1280,720))),[])
 
+    def test_grey_rocks_on_space_and_in_front_of_a_planet_are_proposed(self):
+        # Live 4K Vidofnir: no brown, every pass found nothing and the run roamed away.
+        image=Image.new('RGB',(2560,1440),(8,9,12))
+        image.paste((60,66,84),(1200,200,2560,700))  # a smooth bright planet
+        rgb=np.zeros((40,40,3),np.uint8); rgb[:]=(70,72,84); rgb[::2]=(40,41,50)
+        image.paste(Image.fromarray(rgb),(500,500))  # lit grey rock on dark space
+        dark=np.zeros((40,40,3),np.uint8); dark[:]=(22,23,28); dark[::3]=(34,35,42)
+        image.paste(Image.fromarray(dark),(1500,400))  # dark rock in front of the planet
+        image.paste((40,220,60),(300,300,420,320))  # saturated quest text
+        rows=visible_rock_candidates(image)
+        found=sorted((row['x']//100,row['y']//100) for row in rows)
+        self.assertEqual(found,[(5,5),(15,4)],rows)
+
     def test_view_guard_ignores_hud_and_rejects_scene_change(self):
         image=self.image()
         before=view_fingerprint(image)

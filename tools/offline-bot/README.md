@@ -910,6 +910,13 @@ of 2560 px or wider). For Scan this view:
 - Rock proposals must stand out from dark space (inside ≥ ring + 8, ring ≤ 20):
   Hatir's brown nebula and planetoid surfaces were proposed before. Anything next
   to saturated red ink (player names, ship markers) is skipped.
+- Grey rocks (Vidofnir) fail the brown mask: every pass there found nothing and
+  Auto-mine roamed past a field. A second path proposes neutral rocks that differ
+  by 12+ in brightness, either way, from a 49 px box average: lit rocks on dark
+  space and dark rocks in front of a bright planet or pale nebula, which are
+  smooth. Proposals near saturated ink of any colour (names, quest and sector
+  text) are skipped; ships and crater spots on planetoids can still be proposed
+  and are rejected when the HUD does not verify an asteroid.
 - A selecting click turns the ship slowly, even at speed 0. The view guard
   compares each frame with the previous one (a camera move still jumps in one
   frame), and the selected marker is followed as it slides; before, the drift
@@ -986,7 +993,7 @@ run never changes which live target a Manual action addresses.
 Manual actions expose a visible-asteroid scan pass, an auto-scan toggle for
 the human-selected target, a one-shot selected-target scan, and a one-shot
 approach of the current target.
-The default Assist action selects visible brown rock candidates in the native
+The default Assist action selects visible rock candidates in the native
 2560 x 1440 stopped flight view. Each click must yield two fresh matching
 selected-asteroid HUD images and a world marker near that candidate before Z
 is permitted. It skips unverified selections, targets beyond 4,000 m, and known
@@ -1015,7 +1022,7 @@ hull maximum.
 **Scan field** (`scan_field`, panel button, no hotkey yet) repeats: scan this
 view, move at most 1 km toward the next dense spot, scan the new view
 (`field_scan.py`). Scanned rocks are coloured and never proposed, so the densest
-cluster of brown proposals marks unscanned or out-of-range rocks
+cluster of rock proposals marks unscanned or out-of-range rocks
 (`visible_scan_vision.dense_heading`). A left click on dark empty space inside it
 steers the ship there (a click on a rock would select it), then PageUp gives full
 throttle. The distance is added up from the HUD speed on each fresh image and

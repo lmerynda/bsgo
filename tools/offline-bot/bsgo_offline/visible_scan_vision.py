@@ -64,6 +64,69 @@ def visible_rock_candidates(image):
 
 
 def _native_candidates(image):
+    brown = _brown_candidates(image)
+    # Grey rocks (Vidofnir) fail the brown mask: add contrast proposals that are
+    # not already covered by a brown one.
+    def covered(row):
+        x, y = row["x"], row["y"]
+        return any(box[0] - 10 <= x <= box[2] + 10 and box[1] - 10 <= y <= box[3] + 10
+                   for box in (other["box"] for other in brown))
+    rows = brown + [row for row in _contrast_candidates(image) if not covered(row)]
+    return sorted(rows, key=lambda row: -row["area"])[:64]
+
+
+def _close(mask):
+    """5x5 closing (dilate, then erode) as box-blur thresholds: the same pixels as
+    MaxFilter(5) then MinFilter(5), about ten times faster at 2560 x 1440."""
+    grown = np.asarray(Image.fromarray(mask.astype(np.uint8) * 255).filter(ImageFilter.BoxBlur(2))) > 5
+    return np.asarray(Image.fromarray(grown.astype(np.uint8) * 255).filter(ImageFilter.BoxBlur(2))) >= 250
+
+
+def _hud_free(mask):
+    mask[:200] = False
+    mask[925:] = False
+    mask[800:, :690] = False
+    mask[:, 2010:] = False
+    mask[625:925, 1080:1460] = False
+    return mask
+
+
+def _contrast_candidates(image, *, delta=12, radius=24):
+    """Neutral rocks set apart from their surroundings by brightness, either way.
+
+    Live 4K Vidofnir: grey rocks lit on dark space, dark ones in front of a bright
+    planet or a pale nebula; both differ by 12+ from a 49 px box average, while
+    smooth nebula and planet surfaces do not.
+    """
+    rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
+    gray = image.convert("L")
+    luma = np.asarray(gray, dtype=np.int16)
+    around = np.asarray(gray.filter(ImageFilter.BoxBlur(radius)), dtype=np.int16)
+    chroma = rgb.max(axis=2) - rgb.min(axis=2)
+    mask = _hud_free((np.abs(luma - around) >= delta) & (chroma <= 45) & (luma <= 230))
+    closed = _close(mask)
+    candidates = []
+    for left, top, right, bottom, area in _components(closed):
+        width, height = right-left, bottom-top
+        if not (14 <= width <= 300 and 12 <= height <= 300 and area >= 110
+                and area / (width * height) >= .3 and max(width, height) <= 3.5 * min(width, height)):
+            continue
+        if float(luma[top:bottom, left:right].std()) < 6:
+            continue
+        # Names, markers, quest and sector text are saturated ink of any colour.
+        near = rgb[max(0, top-10):bottom+10, max(0, left-10):right+10]
+        if np.count_nonzero(near.max(axis=2) - near.min(axis=2) > 90) > 15:
+            continue
+        ys, xs = np.where(mask[top:bottom, left:right])
+        index = np.argmin((xs-width/2)**2 + (ys-height/2)**2)
+        x, y = left+int(xs[index]), top+int(ys[index])
+        signature = hashlib.sha256(image.crop((left, top, right, bottom)).resize((12, 12)).tobytes()).hexdigest()[:16]
+        candidates.append({"x": x, "y": y, "box": [left, top, right, bottom],
+                           "signature": signature, "area": area})
+    return candidates
+
+
+def _brown_candidates(image):
     rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
     red, green, blue = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
     luma = np.asarray(image.convert("L"))
@@ -75,9 +138,9 @@ def _native_candidates(image):
     mask[:, 2010:] = False
     mask[625:925, 1080:1460] = False
     # Close small texture gaps; proposals still require substantial source ink.
-    closed = Image.fromarray(mask.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.MinFilter(5))
+    closed = _close(mask)
     candidates = []
-    for left, top, right, bottom, area in _components(np.asarray(closed) > 0):
+    for left, top, right, bottom, area in _components(closed):
         width, height = right-left, bottom-top
         if not (12 <= width <= 105 and 10 <= height <= 105 and area >= 90
                 and area / (width * height) >= .35):
@@ -153,9 +216,9 @@ def scanned_rocks(image, resources=None, *, minimum_area=60):
 
 
 def dense_heading(image, *, radius=350, minimum=3):
-    """An empty-space point inside the densest cluster of brown rocks, or None.
+    """An empty-space point inside the densest cluster of proposed rocks, or None.
 
-    Scanned rocks are coloured and never proposed, so brown proposals are the
+    Scanned rocks are coloured and never proposed, so the proposals are the
     unscanned (or out-of-range) ones. A left click on empty space steers the
     ship toward it, so the point keeps clear of every proposal's box and sits on
     dark pixels; a click on a rock would select it instead. Returns
