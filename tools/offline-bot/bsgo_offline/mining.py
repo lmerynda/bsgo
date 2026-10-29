@@ -356,7 +356,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         dispatcher = dispatcher_factory(backend, diagnostic.journal)
         diagnostic.attach_dispatcher(dispatcher)
         dispatcher.start()
-        rescanned, empty_moves = False, 0
+        rescanned, empty_moves, restarts = False, 0, 0
         while not canceled() and (targets is None or len(result["targets"]) < targets):
             wait_energy()
             publish("choosing")
@@ -376,6 +376,11 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 result["scans"] += 1
                 if "not foreground" in str(outcome.get("reason")) and not canceled():
                     continue  # the pass lost the game's focus: wait for it and scan again
+                if outcome.get("reason") == "view_changed_restart_scan" and restarts < 3 and not canceled():
+                    # Live: a passing ship ended the pass after one rock and the run roamed away.
+                    restarts += 1
+                    continue
+                restarts = 0
                 far = [row for row in (outcome.get("visible_scan") or {}).get("rows", ())
                        if row.get("status") == "outside_scanner_range" and row.get("distance")]
                 nearest_far[0] = min(far, key=lambda row: row["distance"]) if far else None

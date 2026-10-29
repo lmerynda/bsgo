@@ -222,6 +222,14 @@ class MiningRoamTests(unittest.TestCase):
             self.assertEqual(away["polls"], 2)
             self.assertFalse(result["weapons_left_on"])
 
+    def test_a_pass_cut_short_by_a_view_change_scans_again_before_roaming(self):
+        with scratch_directory() as directory:
+            field, reasons = Field({}), iter(["view_changed_restart_scan", "visible_pass_complete"])
+            result, passes = self.run_mining(directory, field, roam_moves=0,
+                                             scans=lambda: {"reason": next(reasons)})
+            self.assertEqual((len(passes), result["moves"]), (2, 0))
+            self.assertEqual(result["reason"], "no_targets_in_reach")
+
     def test_empty_moves_in_a_row_end_the_run(self):
         with scratch_directory() as directory:
             field = Field({})

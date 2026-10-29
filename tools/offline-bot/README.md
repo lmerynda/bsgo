@@ -1042,7 +1042,7 @@ G on at 1 km and presses PageDown when range minus the coast (v^2 / 5.5 m) is
 700 m, to end 600-800 m out. HP is watched: when the asteroid is gone G goes off
 (G stays on after a kill), and HP not falling for 12 s gives the target up.
 Energy recovers to 80% between targets. With nothing in reach it runs one scan
-pass, then flies up to 1 km toward the nearest rock that pass measured (else the
+pass (again, up to 3 times, when something moving through the view cut it short), then flies up to 1 km toward the nearest rock that pass measured (else the
 densest rocks), at most five empty moves in a row. Half the hull or less ends
 it; G off and PageDown get through after a stop. When the game is not in front
 it waits for it, up to 5 minutes; G off and PageDown wait too, even after a stop
