@@ -18,7 +18,7 @@ class ReadLoadout(Program):
     name = "loadout"
     initial = "read"
 
-    def __init__(self, *, slots=tuple(PLATES), settle=1.5, tries=2):
+    def __init__(self, *, slots=tuple(PLATES), settle=1.5, tries=3):
         super().__init__()
         self.slots, self.settle, self.tries = slots, settle, tries
         self.weapons = {}
@@ -31,11 +31,15 @@ class ReadLoadout(Program):
         image = ship.capture()
         scale = ship.scale(ship.latest()) or image.size[1] / 1658
         font = TooltipFont()
+        away = (image.size[0] // 2, image.size[1] // 8)  # over the top of the view, clear of the HUD
         for slot in self.slots:
             x, y = (int(round(v)) for v in slot_centre(slot, image.size, scale))
             stats = None
             for attempt in range(self.tries):
-                # Two moves: a tooltip shows once the cursor has come to rest on the slot.
+                # Off the HUD first: live, sliding from slot 1 straight to slot 2 showed no tooltip
+                # for 2, 3 and 6-8. Then two moves, so the cursor comes to rest on the slot.
+                ship.hover(away[0], away[1], reason="loadout_away")
+                time.sleep(.3)
                 ship.hover(x - 6, y - 6, reason="loadout_slot")
                 ship.hover(x, y, reason="loadout_slot")
                 time.sleep(self.settle * (attempt + 1))
@@ -46,7 +50,7 @@ class ReadLoadout(Program):
             self.weapons[slot] = {"range": reach, "optimal": optimal}
             self.decide("weapon_read", slot=slot, range=reach, optimal=optimal)
         # Off the HUD, over the top of the view, so no tooltip stays up.
-        ship.hover(image.size[0] // 2, image.size[1] // 8, reason="loadout_done")
+        ship.hover(away[0], away[1], reason="loadout_done")
         self.result.update(state="recorded", reason="read")
         return None
 
