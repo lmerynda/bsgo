@@ -140,14 +140,15 @@ class DiagnosticRun:
     backpressure and writer errors are distinct and visible. Use a new directory.
     """
     def __init__(self, directory, *, mode, configuration, frame_capacity=3,
-                 max_frames=64, max_frame_bytes=32*1024*1024, status_interval=.5,
-                 report_filename="report.json"):
+                 max_frames=64, max_failed_frames=32, max_frame_bytes=32*1024*1024,
+                 status_interval=.5, report_filename="report.json"):
         for name, value in (("frame_capacity", frame_capacity),
                             ("max_frame_bytes", max_frame_bytes)):
             if type(value) is not int or value < 1:
                 raise ValueError(name)
-        if max_frames is not None and (type(max_frames) is not int or max_frames < 1):
-            raise ValueError("max_frames")
+        for name, value in (("max_frames", max_frames), ("max_failed_frames", max_failed_frames)):
+            if value is not None and (type(value) is not int or value < 1):
+                raise ValueError(name)
         if type(status_interval) not in (int, float) or not 0 < status_interval <= 60:
             raise ValueError("status_interval")
         if report_filename not in ("report.json", "diagnostics-report.json"):
@@ -162,7 +163,7 @@ class DiagnosticRun:
             "started_utc": datetime.now(timezone.utc).isoformat(),
             "configuration": plain(freeze(configuration)), **source_manifest(),
             "retention": {"frame_queue_capacity": frame_capacity, "max_frames": max_frames,
-                          "failed_recognition_frames": "all; no count budget; raw pixels and JSON sidecar",
+                          "failed_recognition_frames": max_failed_frames, "failed_recognition_format": "raw pixels and JSON sidecar",
                           "max_frame_bytes": max_frame_bytes, "status_interval_real_seconds": status_interval},
             "time_domains": {"observations": "component control clock", "worker_durations": "real monotonic",
                              "utc": "wall clock"},
@@ -170,12 +171,15 @@ class DiagnosticRun:
         _write_json(self.directory / "manifest.json", self.manifest)
         self.journal = TraceJournal(self.directory / "trace")
         self.frame_capacity, self.max_frames, self.max_frame_bytes = frame_capacity, max_frames, max_frame_bytes
+        # A run that fails to read every frame once wrote all of them: 158 sessions filled 879 GB.
+        self.max_failed_frames = max_failed_frames
         self._condition, self._status_lock = Condition(), Lock()
         self._queue = deque()
         self._closing = self._finished = False
         self._accepted = self._written = self._dropped = self._skipped = self._unavailable = 0
         self._routine_accepted = 0
         self._failed_observed = self._failed_accepted = self._failed_written = self._failed_dropped = 0
+        self._failed_skipped = 0
         self._frame_error = None
         self._status_errors = 0
         self._status_error = None
@@ -220,9 +224,10 @@ class DiagnosticRun:
                 "error": self._frame_error, "writer_running": self._writer.is_alive(),
                 "failed_recognition": {"observed": self._failed_observed,
                     "accepted": self._failed_accepted, "written": self._failed_written,
-                    "missing": self._failed_observed - self._failed_written,
-                    "dropped": self._failed_dropped, "count_budget": None,
-                    "complete": self._finished and self._failed_observed == self._failed_written
+                    "missing": self._failed_observed - self._failed_written - self._failed_skipped,
+                    "dropped": self._failed_dropped, "budget_skipped": self._failed_skipped,
+                    "count_budget": self.max_failed_frames,
+                    "complete": self._finished and self._failed_observed == self._failed_written + self._failed_skipped
                         and not self._frame_error},
                 "write_complete": self._finished and self._accepted == self._written
                     and not self._dropped and not self._skipped and not self._frame_error}
@@ -290,6 +295,10 @@ class DiagnosticRun:
                   and self._routine_accepted >= self.max_frames):
                 self._skipped += 1
                 state, reason = "skipped", "frame_retention_budget"
+            elif (failures and self.max_failed_frames is not None
+                  and self._failed_accepted >= self.max_failed_frames):
+                self._failed_skipped += 1
+                return {**reference, "state": "skipped", "reason": "failed_frame_retention_budget"}
             elif native and len(sample.rgb) > self.max_frame_bytes:
                 self._dropped += 1
                 state, reason = "dropped", "frame_byte_limit"

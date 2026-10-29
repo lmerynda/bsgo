@@ -191,7 +191,7 @@ class DiagnosticTests(unittest.TestCase):
             self.assertTrue(report["complete_diagnostics"], report)
             failed = report["frames"]["failed_recognition"]
             self.assertEqual((failed["observed"], failed["written"], failed["missing"]), (20, 20, 0))
-            self.assertIsNone(failed["count_budget"])
+            self.assertEqual(failed["count_budget"], 32)
             self.assertTrue(failed["complete"])
             for sequence in range(2, 22):
                 stem = directory / "run" / "failed-recognition" / f"observation-{sequence:08d}"
@@ -201,6 +201,26 @@ class DiagnosticTests(unittest.TestCase):
                 self.assertEqual(metadata["snapshot"]["sequence"], sequence)
                 self.assertEqual(metadata["run_id"], report["run_id"])
                 self.assertIn("hud-reader/hud_reader.py", metadata["source_sha256"])
+
+    def test_failed_images_stop_at_their_own_budget(self):
+        with scratch_directory() as directory:
+            source = NativeFixtureSource(10)
+            run = DiagnosticRun(directory / "run", mode="fixture", configuration={},
+                                max_failed_frames=3, frame_capacity=32)
+            for sequence in range(1, 11):
+                snapshot = observation(sequence, fields={"speed":
+                    FieldValue(None, 1., False, "incomplete_speed_four")})
+                run.observation(snapshot, (), source.next_sample(Event()), {})
+            report = run.close(shutdown={})
+            failed = report["frames"]["failed_recognition"]
+            self.assertEqual((failed["observed"], failed["written"], failed["budget_skipped"], failed["missing"]),
+                             (10, 3, 7, 0))
+            self.assertTrue(failed["complete"])
+            self.assertEqual(len(list((directory / "run" / "failed-recognition").glob("*.png"))), 3)
+        with scratch_directory() as directory:
+            for value in (0, True, 1.5):
+                with self.assertRaisesRegex(ValueError, "max_failed_frames"):
+                    DiagnosticRun(directory / "run", mode="fixture", configuration={}, max_failed_frames=value)
 
     def test_unimplemented_fields_and_absent_target_are_not_recognition_failures(self):
         snapshot = observation(fields={

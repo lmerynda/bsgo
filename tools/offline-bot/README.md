@@ -141,8 +141,9 @@ identity, plus frame retention and action lifecycle events. Captured pixels go
 through a bounded background writer into `frames/`; the trace records their
 SHA-256 hashes. A missing frame, queue overflow or writer failure is explicit.
 Every rejected image read is queued into `failed-recognition/` instead of the
-routine frame folder, bypassing the routine `max_frames` count limit. These raw,
-unfiltered images are not rotated or deleted. Each has a JSON sidecar with field
+routine frame folder, up to its own `max_failed_frames` limit (32 per run by
+default; later failures are counted in `budget_skipped`). Without it a session
+that misread every frame kept them all: 158 sessions filled an 879 GB drive. Each has a JSON sidecar with field
 rejection reasons, acquisition/context identity, the full observation including
 OCR evidence, image SHA-256, run ID and source-code hashes. Native RGB frames are
 saved as lossless PNG; replay images are byte-exact source copies. Unimplemented
@@ -1216,7 +1217,7 @@ with a **PASSIVE OBSERVATION** banner, image-reading health, field rejection
 reasons, and saved failure images. Stop this reader with Ctrl+C or its separate
 `passive-observer-stop.request` marker. The first 64 routine frames are saved by
 default; later routine frames are budget-skipped and diagnostic completeness
-reflects that limit, while failed-recognition images remain retained. This
+reflects that limit; failed-recognition images stop at their own limit. This
 cancel marker is separate from the mining pause marker.
 
 ### Observation API for local LLM agents
