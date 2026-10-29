@@ -241,6 +241,37 @@ class VisibleVisionTests(unittest.TestCase):
         self.assertFalse(any(x-30<=heading['x']<=x+70 and y-30<=heading['y']<=y+70 for x,y in cluster))
         self.assertIsNone(dense_heading(Image.new('RGB',(2560,1440))))
 
+    def test_a_chosen_heading_may_be_any_cluster_of_three(self):
+        # Rocks are everywhere: Auto-mine heads for a cluster picked at random, not the densest.
+        from bsgo_offline.visible_scan_vision import dense_heading
+        image=Image.new('RGB',(2560,1440))
+        rgb=np.zeros((40,40,3),np.uint8); rgb[:]=(110,90,70); rgb[::2]=(70,56,44)
+        patch=Image.fromarray(rgb)
+        dense,small=[(1500,400),(1600,420),(1560,520),(1660,540),(1720,450)],[(500,450),(600,480),(560,560)]
+        for point in dense+small:
+            image.paste(patch,point)
+        offered=[]
+        def last(clusters):
+            offered.append(len(clusters))
+            return min(clusters,key=len)
+        heading=dense_heading(image,choose=last)
+        self.assertEqual(heading['rocks'],3)
+        self.assertTrue(450<=heading['x']<=700 and 400<=heading['y']<=640,heading)
+        self.assertGreaterEqual(offered[0],2,'both fields are offered')
+        self.assertEqual(dense_heading(image)['rocks'],5,'without a choice: the densest')
+
+    def test_a_turn_point_is_dark_space_at_the_right_edge_clear_of_rocks(self):
+        from bsgo_offline.visible_scan_vision import turn_point
+        image=Image.new('RGB',(3840,2160))
+        point=turn_point(image)
+        self.assertEqual(point,{'x':2925,'y':840},'native 1950, 560 at 4K')
+        rgb=np.zeros((60,60,3),np.uint8); rgb[:]=(110,90,70); rgb[::2]=(70,56,44)
+        image.paste(Image.fromarray(rgb),(2900,810))  # a rock right there
+        moved=turn_point(image)
+        self.assertNotEqual(moved,point)
+        self.assertFalse(2900-45<=moved['x']<=2960+45 and 810-45<=moved['y']<=870+45,moved)
+        self.assertIsNone(turn_point(Image.new('RGB',(2560,1440),(90,90,90))),'no dark space: no click')
+
     def test_texture_proposals_exclude_hud_own_ship_and_other_geometry(self):
         image=self.image()
         rows=visible_rock_candidates(image)

@@ -447,13 +447,14 @@ const scenarios={
     // Idle: the Auto-mine graph, short names only (the rules are tooltips), nothing lit.
     await boot(connected(),readyActions({routines:{...readyActions().routines,auto_mine:{...idleRoutine}}}));
     assert.equal(el('graphsec').hidden,false);assert.equal(el('graph-title').textContent,'Auto-mine loop');
-    assert.deepEqual(el('graph').children.map(li=>li.dataset.step),['recharging','choosing','scanning','roaming','approaching','mining','collecting']);
-    assert.deepEqual(el('graph').children.map(li=>li.children[0].textContent),['Recharge','Pick','Scan','Move','Approach','Mine','Collect']);
+    assert.deepEqual(el('graph').children.map(li=>li.dataset.step),['recharging','choosing','scanning','turning','roaming','approaching','mining','collecting']);
+    assert.deepEqual(el('graph').children.map(li=>li.children[0].textContent),['Recharge','Pick','Scan','Turn','Move','Approach','Mine','Collect']);
     assert.deepEqual(el('graph').children.map(li=>[li.className,li.style.gridColumn]),[['node main','1'],['node main','2'],
-      ['node branch down','2'],['node branch left','3'],['node main','3'],['node main','4'],['node main last','5']],'left to right, fallbacks under 2');
+      ['node branch down','2'],['node branch left','3'],['node branch left','4'],['node main','3'],['node main','4'],['node main last','5']],
+      'left to right, fallbacks in a row from Pick');
     assert.equal(el('graph').style.gridTemplateColumns,'repeat(5,minmax(0,1fr))');
-    assert.equal(el('graph').children[1].title,'Click a scanned chosen rock within 3,500 m');
-    assert.deepEqual(live(),['','','','','','',''],'no reading while idle');
+    assert.equal(el('graph').children[1].title,'Click a scanned chosen rock within 2,000 m');
+    assert.deepEqual(live(),['','','','','','','',''],'no reading while idle');
     assert.deepEqual(graphNow(),[]);assert.equal(el('graph-goal').hidden,true);
     // Approaching: that box lit with its range, the mini goal says from where to where, the trail says why.
     S.actions=mining({step:'approaching',distance:1350,target:{resource:'Tylium',distance:1840},scans:1,
@@ -461,11 +462,11 @@ const scenarios={
         {at:at+6,kind:'picked',resource:'Tylium',distance:1840,approach:true}]});await poll();
     assert.deepEqual(graphNow(),['approaching']);
     assert.equal(el('graph-goal').textContent,'Close in on the Tylium rock · 1,350 m → 700 m');
-    assert.deepEqual(live(),['','','','','1,350 m','','']);assert.equal(el('graph-goal').hidden,false);
+    assert.deepEqual(live(),['','','','','','1,350 m','','']);assert.equal(el('graph-goal').hidden,false);
     assert.equal(el('graph').children[1].title,'Click a scanned Tylium, Titanium rock within 3,500 m');
     assert.deepEqual(trail(),['10:15:13 Picked Tylium at 1,840 m → approach','10:15:11 Scan found 3 rocks · 1 out of range',
       '10:15:07 No scanned rock in reach → scan']);
-    assert.equal(el('graph-stats').textContent,'0 mined · 1 scan · 0 moves');
+    assert.equal(el('graph-stats').textContent,'0 mined · 0 rocks scanned here · 0 moves');
     // A rock given up on the approach shows that exit; the others stay out of sight.
     S.actions=mining({step:'choosing',decisions:[{at,kind:'skipped',step:'approaching',outcome:'not_closing',resource:'Tylium'}]});await poll();
     const exits=el('graph').children.filter(li=>li.children[2]).map(li=>[li.dataset.step,li.children[2].classes.has('hit')]);
@@ -475,7 +476,13 @@ const scenarios={
     S.actions=mining({step:'mining',hp:4200,resource:'Titanium',mined:{Tylium:1},yield:{Tylium:7873},
       decisions:[{at,kind:'mined',resource:'Tylium',amount:7873}]});await poll();
     assert.deepEqual(graphNow(),['mining']);assert.equal(el('graph-goal').textContent,'Break the Titanium rock · HP 4,200');
-    assert.equal(el('graph-stats').textContent,'1 Tylium (+7,873) · 0 scans · 0 moves');assert.equal(trail()[0],'10:15:07 Mined Tylium +7,873');
+    assert.equal(el('graph-stats').textContent,'1 Tylium (+7,873) · 0 rocks scanned here · 0 moves');assert.equal(trail()[0],'10:15:07 Mined Tylium +7,873');
+    // Looking around: the Turn box shows which view is next; the trail says when it went all around.
+    S.actions=mining({step:'turning',spot:{turns:2,scanned:17},decisions:[{at,kind:'turned',view:3,around:false},
+      {at:at+9,kind:'none_after_scan',turns:8,scanned:24}]});await poll();
+    assert.deepEqual(graphNow(),['turning']);assert.equal(live()[3],'View 4');
+    assert.equal(el('graph-goal').textContent,'Turn to view 4 · 17 rocks scanned here');
+    assert.deepEqual(trail(),['10:15:16 Nothing left after 8 turns · 24 scanned here → move','10:15:07 Turned to view 3']);
     S.actions=mining({step:'waiting_for_game_focus'});await poll();
     assert.deepEqual(graphNow(),[]);assert.equal(el('graph-goal').textContent,'Wait for the game window to be in front');
     // Ended: the last run's loop stays, with why it ended.

@@ -4,23 +4,27 @@ Per target: find scanned rocks of an enabled resource by their scan colour
 (visible_scan_vision.scanned_rocks), click one and confirm on the HUD that it is
 an asteroid, of an enabled resource when the marker colour reads. Within
 `fire_from` (1.2 km) the ship stays and fires. Farther out (up to
-`max_target_distance`) a click on dark space beside the rock steers toward it
-while keeping it selected, PageUp gives full throttle, G goes on at `fire_on`
+`max_target_distance`, 2 km) a right-click on the rock turns the ship to it,
+PageUp gives full throttle, G goes on at `fire_on`
 (1 km) while still moving, and PageDown comes when the range minus the coast
 (v^2 / 2a with a = 2.75 m/s^2, measured live: ~160 m from 30 m/s) reaches
 `stop_at` (700 m), to end 600-800 m out.
 Mining is watched by the target's HP; when the asteroid is gone G goes off
 (G is a toggle that stays on after a kill), and HP not falling for
 `stall_seconds` gives the target up. Energy is let recover between targets.
-With no target left, one visible scan pass looks for respawned rocks; still
-none and the ship flies up to `roam_distance` toward the densest rocks
-(dense_heading, as Scan field) and looks again; `roam_moves` empty moves in a
-row end the run. A hull below half ends it at once; mining goes on while the
+With no target left in view, one visible scan pass scans it; still none and
+the stopped ship turns in place to the next view (a click on dark space at the
+right edge) and does the same there, until it has looked all around (the first
+view comes back, or `turn_views` turns). Rocks are everywhere, so only then it
+flies up to `roam_distance` toward a cluster of rocks picked at random
+(dense_heading) and looks around again; `roam_moves` empty moves in a row end
+the run. A turn that does not change the view falls back to that move. A hull below half ends it at once; mining goes on while the
 hull regenerates. G off and PageDown are always
 allowed through, also after a stop request.
 """
 from collections import Counter, deque
 from pathlib import Path
+import random
 import time
 
 from .artifacts import plain
@@ -29,17 +33,18 @@ from .input import RecordingInputBackend
 from .manual_assist import hull_ok
 from .combat_log import read_last_yield
 from .selected_scan_vision import read_selected_marker
-from .visible_scan_vision import dense_heading, scanned_rocks
+from .visible_scan_vision import dense_heading, same_view, scanned_rocks, turn_point, view_fingerprint
 
 RESOURCES = ("Tylium", "Water", "Titanium")
 
 
 def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_runner, configuration,
                profile, frame_size, cancel_file, scope="native", targets=None, fire_from=1200.,
-               fire_on=1000., stop_at=700., max_target_distance=3500., stall_seconds=12.,
+               fire_on=1000., stop_at=700., max_target_distance=2000., stall_seconds=12.,
                approach_seconds=120., energy_ready=.8, energy_wait=60., stop_timeout=30.,
-               turn_seconds=1., deceleration=2.75, roam_distance=1000., roam_moves=5, lost_seconds=1.5, yield_delay=1.5,
-               focused=None, focus_wait=300., delivery_timeout=1.5, weapons_state=None, moving_state=None):
+               turn_seconds=1., deceleration=2.75, roam_distance=1000., roam_moves=5, turn_views=8, turn_settle=8., lost_seconds=1.5, yield_delay=1.5,
+               focused=None, focus_wait=300., delivery_timeout=1.5, weapons_state=None, moving_state=None,
+               choose=None):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns)."""
     resources = tuple(name for name in RESOURCES if name in (resources or ()))
@@ -67,12 +72,14 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
               "unverified": ["cargo", "flight_corridor"]}
     shutdown, error, dispatcher = {}, None, None
     tried = []  # identities given up in this run
-    nearest_far = [None]  # the closest out-of-range rock the last pass measured
+    choose = choose or random.choice  # which cluster a move heads for
+    # This spot: views turned to, scanned rocks seen, the first view (a full circle brings it back).
+    spot = {"turns": 0, "scanned": 0, "first": None, "turning": True}
     # The panel's decision graph: the rock being worked on and the latest choices, newest last.
     decisions, current = deque(maxlen=12), [None]
     limits = {"resources": list(resources), "fire_on": fire_on, "stop_at": stop_at,
               "max_target_distance": max_target_distance, "roam_distance": roam_distance,
-              "energy_ready": energy_ready}
+              "energy_ready": energy_ready, "turn_views": turn_views}
 
     def canceled():
         try:
@@ -130,7 +137,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     def publish(step, **extra):
         result["loop"] = {"step": step, "mined": dict(mined), "yield": dict(yields), "targets": len(result["targets"]),
                           "scans": result["scans"], "moves": result["moves"], "target": current[0],
-                          "decisions": list(decisions), "limits": limits, **extra}
+                          "decisions": list(decisions), "limits": limits,
+                          "spot": {"turns": spot["turns"], "scanned": spot["scanned"]}, **extra}
         diagnostic.update_execution(phase=step, loop=plain(result["loop"]),
             progress=f"{sum(mined.values())} asteroids mined", processing="mining scanned asteroids",
             waiting_for=step, expected_next_step="stop with F8 or the panel")
@@ -367,46 +375,51 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 return "hp_not_falling"
             publish("mining", distance=now["distance"], hp=hp, resource=target["resource"])
 
-    def steer_beside(image, point, box=None):
-        """Click dark space beside a rock: that steers toward it and keeps the selection.
-
-        Just outside the rock's box first: live, a click 110 px off set a heading
-        that passed a rock at 1.1 km. The fixed offsets remain the fallback."""
-        if image is None:
+    def turn():
+        """Turn the stopped ship to the next view: a click on dark space at the right
+        edge, then wait for the view to change and hold still for the next pass.
+        False when the view did not change (the camera may be held on a selected
+        target): the caller moves instead of turning in circles."""
+        image = capture()
+        point = turn_point(image) if image is not None else None
+        if point is None:
+            decide("turn_failed", reason="no_clear_space_to_click")
             return False
-        luma = image.convert("L")
-        offsets = []
-        if box:
-            pad = round(14 * image.width / 2560)
-            half_w, half_h = (box[2] - box[0]) / 2, (box[3] - box[1]) / 2
-            offsets = [(0, -round(half_h + pad)), (round(half_w + pad), 0), (-round(half_w + pad), 0),
-                       (0, round(half_h + pad))]
-        for dx, dy in offsets + [(0, -110), (110, 0), (-110, 0), (0, 110), (80, -80), (-80, -80)]:
-            x, y = point[0] + dx, point[1] + dy
-            if not (8 <= x < image.width - 8 and 8 <= y < image.height - 8):
-                continue
-            histogram = luma.crop((x - 8, y - 8, x + 8, y + 8)).histogram()
-            if sum(count * level for level, count in enumerate(histogram)) / 256 < 25:
-                click(x, y, "mining_steer")
-                return True
-        return False
+        before = view_fingerprint(image)
+        if spot["first"] is None:
+            spot["first"] = before
+        publish("turning")
+        click(point["x"], point["y"], "mining_turn")
+        changed, last, still = False, None, 0
+        deadline = time.monotonic() + turn_settle
+        while time.monotonic() < deadline and not canceled():
+            time.sleep(.3)
+            current = view_fingerprint(capture())
+            changed = changed or not same_view(before, current)
+            still = still + 1 if last is not None and same_view(last, current) else 0
+            last = current
+            if changed and still >= 2:
+                break
+        if field(latest(), "speed"):
+            moving_state["on"] = True  # the click set the ship moving: stop it before scanning
+            stop_ship()
+        if not changed:
+            decide("turn_failed", reason="view_did_not_change")
+            return False
+        spot["turns"] += 1
+        around = same_view(spot["first"], last)
+        decide("turned", view=spot["turns"] + 1, around=around)
+        return not around
 
     def roam():
-        """Fly up to `roam_distance` toward the nearest rock the last pass measured
-        beyond scanner range, else toward the densest rocks; distance from the HUD speed."""
+        """Fly up to `roam_distance` toward a cluster of rocks picked at random (any
+        field will do: rocks are everywhere); distance from the HUD speed."""
         image = capture()
-        heading = None
-        if nearest_far[0] is not None:
-            heading = {"x": nearest_far[0]["point"][0], "y": nearest_far[0]["point"][1],
-                       "distance": nearest_far[0]["distance"], "kind": "nearest_measured_rock"}
-            if not steer_beside(image, nearest_far[0]["point"]):
-                heading = None
-        if heading is None:
-            heading = dense_heading(image) if image is not None else None
-            if heading:
-                heading = {**heading, "kind": "densest_rocks"}
-                click(heading["x"], heading["y"], "mining_roam_heading")
-        nearest_far[0] = None  # measured from the old spot; the next pass measures anew
+        heading = dense_heading(image, choose=choose) if image is not None else None
+        if heading:
+            heading = {**heading, "kind": "random_rocks"}
+            click(heading["x"], heading["y"], "mining_roam_heading")
+        spot.update(turns=0, scanned=0, first=None, turning=True)
         if heading:
             time.sleep(turn_seconds)
         moving_state["on"] = True
@@ -472,10 +485,16 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             target = pick_target()
             if target is None:
                 if rescanned:
+                    # Look all around before flying anywhere: moves cost more time than turns.
+                    if spot["turning"] and spot["turns"] < turn_views:
+                        if turn():
+                            rescanned = False
+                            continue
+                        spot["turning"] = False  # all around, or turning does not change the view here
                     if empty_moves >= roam_moves:
                         result.update(state="recorded", reason="no_targets_in_reach")
                         break
-                    decide("none_after_scan", moves=empty_moves + 1)
+                    decide("none_after_scan", moves=empty_moves + 1, turns=spot["turns"], scanned=spot["scanned"])
                     roam()
                     empty_moves += 1
                     rescanned = False
@@ -500,7 +519,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 restarts = 0
                 rows = (outcome.get("visible_scan") or {}).get("rows", ())
                 far = [row for row in rows if row.get("status") == "outside_scanner_range" and row.get("distance")]
-                nearest_far[0] = min(far, key=lambda row: row["distance"]) if far else None
+                spot["scanned"] += sum(row.get("status") in ("scan_color_observed", "already_scanned") for row in rows)
                 decide("scanned", found=sum(row.get("status") == "scan_color_observed" for row in rows),
                        far=len(far))
                 rescanned = True

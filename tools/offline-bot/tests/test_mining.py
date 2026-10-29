@@ -79,7 +79,7 @@ class MiningTests(unittest.TestCase):
                 configuration={}, profile="test", frame_size=(2560, 1440), cancel_file=directory / "cancel",
                 scope="synthetic", fire_from=120, fire_on=100, stop_at=70, max_target_distance=250,
                 stall_seconds=1, turn_seconds=.05, deceleration=10, roam_distance=170,
-                **{"yield_delay": 0, **kwargs})
+                **{"yield_delay": 0, "turn_settle": .4, **kwargs})
         return result, passes
 
     def test_a_rock_in_range_is_mined_in_place_and_g_goes_off_after(self):
@@ -267,23 +267,48 @@ class MiningRoamTests(unittest.TestCase):
             # The panel's decision graph replays the same story, ending on the reason.
             decisions = result["loop"]["decisions"]
             self.assertEqual([row["kind"] for row in decisions],
-                             ["no_scanned_rock", "scanned", "none_after_scan", "roamed", "no_scanned_rock", "scanned",
-                              "picked", "mined", "ended"])
-            self.assertEqual(decisions[6]["resource"], "Tylium")
+                             ["no_scanned_rock", "scanned", "turn_failed", "none_after_scan", "roamed", "no_scanned_rock",
+                              "scanned", "picked", "mined", "ended"])
+            self.assertEqual(decisions[2]["reason"], "view_did_not_change", "a blank view never changes: move instead")
+            self.assertEqual(decisions[7]["resource"], "Tylium")
             self.assertEqual(decisions[-1]["reason"], "target_limit_reached")
             self.assertEqual((result["loop"]["step"], result["loop"]["target"]), ("ended", None))
 
-    def test_roams_toward_the_nearest_rock_the_pass_measured(self):
+    def test_looks_all_around_before_moving(self):
+        # The user: rocks are everywhere, so moving costs more than turning to the next view.
+        from PIL import ImageDraw
         with scratch_directory() as directory:
             field = Field({})
-            far = {"visible_scan": {"rows": [
-                {"point": [900, 400], "status": "outside_scanner_range", "distance": 5200},
-                {"point": [300, 700], "status": "outside_scanner_range", "distance": 4300}]},
-                "reason": "visible_pass_complete"}
-            result, _ = self.run_mining(directory, field, scans=lambda: far, roam_moves=1)
-            heading = result["roams"][0]["heading"]
-            self.assertEqual((heading["kind"], heading["x"], heading["y"]), ("nearest_measured_rock", 300, 700))
-            self.assertEqual(field.steers, 1, "a click beside it, not on it")
+            def frame():
+                # Each turn click shows another view; the third turn brings the first one back.
+                image = Image.new("RGB", (2560, 1440))
+                ImageDraw.Draw(image).rectangle((200 + 500 * (field.steers % 3), 500, 500 + 500 * (field.steers % 3), 700),
+                                                fill=(200, 200, 200))
+                return image
+            scanned = {"reason": "visible_pass_complete", "visible_scan": {"rows": [
+                {"status": "scan_color_observed"}, {"status": "already_scanned"}, {"status": "outside_scanner_range",
+                                                                                  "distance": 4500}]}}
+            result, passes = self.run_mining(directory, field, frame=frame, scans=lambda: scanned, roam_moves=0,
+                                             turn_settle=2.)
+            self.assertEqual([row["kind"] for row in result["loop"]["decisions"]],
+                             ["no_scanned_rock", "scanned", "turned"] * 3 + ["ended"])
+            turns = [row for row in result["loop"]["decisions"] if row["kind"] == "turned"]
+            self.assertEqual([row["around"] for row in turns], [False, False, True], "the first view came back")
+            self.assertEqual(result["loop"]["spot"], {"turns": 3, "scanned": 6}, "two scanned rocks in each view")
+            self.assertEqual((len(passes), result["moves"], field.steers), (3, 0, 3))
+            self.assertNotIn("PageUp", field.dispatcher.keys, "no thrust while looking around")
+
+    def test_a_move_heads_for_a_cluster_picked_by_the_given_choice(self):
+        with scratch_directory() as directory:
+            field, seen = Field({}), {}
+            def heading(image, choose):
+                seen["choose"] = choose
+                return {"x": 900, "y": 400, "rocks": 4}
+            pick = lambda clusters: clusters[0]
+            with patch("bsgo_offline.mining.dense_heading", side_effect=heading):
+                result, _ = self.run_mining(directory, field, roam_moves=1, choose=pick)
+            self.assertIs(seen["choose"], pick)
+            self.assertEqual(result["roams"][0]["heading"], {"x": 900, "y": 400, "rocks": 4, "kind": "random_rocks"})
 
     def test_the_stop_after_a_move_waits_for_the_game_to_be_in_front(self):
         # Live: focus left during a roam; PageDown went at once and the dispatcher refused it.

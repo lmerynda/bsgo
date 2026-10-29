@@ -1069,7 +1069,7 @@ Titanium toggles, remembered per browser; CLI `start auto_mine --resources
 Tylium`) mines scanned asteroids of the chosen resources (`mining.py`). It finds
 scanned rocks by their scan colour (`visible_scan_vision.scanned_rocks`), clicks
 one and checks the HUD: an asteroid, of a chosen resource when the marker colour
-reads. Within 1.2 km the ship stays and fires (G). Up to 3.5 km it right-clicks
+reads. Within 1.2 km the ship stays and fires (G). Up to 2 km it right-clicks
 the rock where its selection brackets are now (the camera follows the selected
 target, so where it was picked goes stale), which turns the ship toward it, and
 right-clicks it again when the range stops falling for 3 s; live, a left click on
@@ -1088,8 +1088,20 @@ stop at their limit and vanish when done. A click or key refused by the half-hul
 gate at the instant of delivery is sent again on a fresh image, twice.
 Energy recovers to 80% between targets. With nothing in reach it runs one scan
 pass (again, up to 3 times, when something moving through the view cut it short
-or the pass was refused for want of a readable still scene), then flies up to 1 km toward the nearest rock that pass measured (else the
-densest rocks), at most five empty moves in a row. Half the hull or less ends
+or the pass was refused for want of a readable still scene). Rocks are
+everywhere now, so moving costs more time than looking around:
+- **Turn before moving.** Still nothing in reach, the stopped ship turns in
+  place to the next view and scans and mines that view. The turn is a click on
+  dark space near the right edge, clear of rocks and the target card
+  (`visible_scan_vision.turn_point`).
+- **Checked turns.** A turn counts only when the view changes and then holds
+  still. It stops after a full circle (the first view at this spot comes back)
+  or 8 turns. A turn that does not change the view (the camera can stay on a
+  selected target) falls back to a move.
+- **Random move.** Only after looking all around does it fly up to 1 km,
+  toward a rock cluster picked at random (`dense_heading(choose=...)`), at most
+  five empty moves in a row.
+Half the hull or less ends
 it; G off and PageDown get through after a stop. When the game is not in front
 it waits for it, up to 5 minutes; G off and PageDown wait too, even after a stop
 (the input dispatcher refuses any key, fatally, while another window is in front).
@@ -1098,7 +1110,7 @@ it waits for it, up to 5 minutes; G off and PageDown wait too, even after a stop
 or Scan field, as a row of boxes left to right under a bracket back to the start
 (`dock.html`, `renderGraph`):
 - **Steps.** Auto-mine is Recharge → Pick → Approach → Mine → Collect, with Scan →
-  Move as the fallback row under Pick. Scan field is Scan → Turn → Move → Stop.
+  Turn → Move as the fallback row under Pick. Scan field is Scan → Turn → Move → Stop.
   Boxes carry a short name; each box's rule is its tooltip.
 - **Current step.** The current box is lit and shows only its live reading
   (range, HP, metres flown, energy).

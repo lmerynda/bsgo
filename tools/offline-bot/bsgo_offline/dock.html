@@ -436,17 +436,19 @@ function renderLoop(){
 const pct=v=>Number.isFinite(v)?`${Math.round(100*v)}%`:'—';
 const list=a=>Array.isArray(a)&&a.length?a.join(', '):'chosen';
 const count=(n,word)=>`${fmt(n||0)} ${word}${(n||0)===1?'':'s'}`;
-const HEADING={nearest_measured_rock:'the nearest measured rock',densest_rocks:'the densest rocks'};
+const HEADING={random_rocks:'a field picked at random'};
 const GAVE_UP={target_lost:'lost the target',not_closing:'not closing in',approach_timeout:'approach took too long',
   hp_not_falling:'HP not falling',stopped:'stopped'};
 const GRAPHS={
   // Boxes carry a short name; the rule is the tooltip, the live reading shows on the current step only.
   auto_mine:{title:'Auto-mine loop',nodes:[
     {step:'recharging',label:'Recharge',hint:L=>`Wait while energy is under ${pct(L.energy_ready??.8)}`,live:l=>pct(l.energy)},
-    {step:'choosing',label:'Pick',hint:L=>`Click a scanned ${list(L.resources)} rock within ${fmt(L.max_target_distance??3500)} m`},
-    // Fallbacks of Pick, drawn in a row under it.
+    {step:'choosing',label:'Pick',hint:L=>`Click a scanned ${list(L.resources)} rock within ${fmt(L.max_target_distance??2000)} m`},
+    // Fallbacks of Pick, drawn in a row under it: scan this view, turn to the next, move only after looking all around.
     {step:'scanning',branch:{col:2,edge:'down',text:'↓'},label:'Scan',hint:()=>'None in reach: scan this view, then pick again'},
-    {step:'roaming',branch:{col:3,edge:'left',text:'→'},label:'Move',hint:L=>`Still none: fly up to ${fmt(L.roam_distance??1000)} m, scan, pick`,
+    {step:'turning',branch:{col:3,edge:'left',text:'→'},label:'Turn',hint:L=>`Still none: turn in place to the next view, up to ${fmt(L.turn_views??8)} times`,
+      live:l=>`View ${fmt((l.spot?.turns||0)+2)}`},
+    {step:'roaming',branch:{col:4,edge:'left',text:'→'},label:'Move',hint:L=>`Looked all around: fly up to ${fmt(L.roam_distance??1000)} m toward a field picked at random`,
       live:l=>`${fmt(l.travelled_m)} m`},
     {step:'approaching',label:'Approach',hint:L=>`Turn to it, thrust, lasers on at ${fmt(L.fire_on??1000)} m; gives up when lost or not closing`,
       live:l=>`${fmt(l.distance)} m`,exit:{step:'approaching',text:'↩ gave up'}},
@@ -456,12 +458,13 @@ const GRAPHS={
     goal:(l,L)=>({recharging:`Recharge energy to ${pct(L.energy_ready)} · now ${pct(l.energy)}`,
       choosing:`Pick a scanned ${list(L.resources)} rock within ${fmt(L.max_target_distance)} m`,
       scanning:`Scan the rocks in view for ${list(L.resources)}`,
+      turning:`Turn to view ${fmt((l.spot?.turns||0)+2)} · ${fmt(l.spot?.scanned||0)} rocks scanned here`,
       roaming:`Fly toward ${HEADING[l.heading?.kind]||'open space'} · ${fmt(l.travelled_m)} / ${fmt(L.roam_distance)} m`,
       approaching:`Close in on the ${l.target?.resource||''} rock · ${fmt(l.distance)} m → ${fmt(L.stop_at)} m`,
       mining:`Break the ${l.resource||''} rock · HP ${fmt(l.hp)}`,
       collecting:`Read the ${l.resource||''} yield off the combat log`})[l.step],
     stats:l=>{ const mined=Object.entries(l.mined||{}).map(([k,v])=>`${v} ${k}`+(l.yield?.[k]?` (+${fmt(l.yield[k])})`:''));
-      return [mined.length?mined.join(', '):'0 mined',count(l.scans,'scan'),count(l.moves,'move')].join(' · '); }},
+      return [mined.length?mined.join(', '):'0 mined',count(l.spot?.scanned,'rock')+' scanned here',count(l.moves,'move')].join(' · '); }},
   scan_field:{title:'Scan field loop',nodes:[
     {step:'scanning',label:'Scan',hint:()=>'Select and scan each rock in view; again when cut short',live:l=>`View ${fmt((l.cycle||0)+1)}`,
       exit:{kind:'scan_again',text:'↻ again'}},
@@ -479,7 +482,9 @@ const DECISION={
   no_scanned_rock:()=>'No scanned rock in reach → scan',
   scanned:d=>(d.found?`Scan found ${d.found} rock${d.found===1?'':'s'}`:'Scan found nothing new')+(d.far?` · ${d.far} out of range`:''),
   scan_again:d=>`Scan cut short (${human(d.reason).replace(/\.$/,'')}) → again`,
-  none_after_scan:()=>'Still nothing in reach → move',
+  turned:d=>d.around?'Turned all the way around':`Turned to view ${fmt(d.view)}`,
+  turn_failed:d=>d.reason==='no_clear_space_to_click'?'No dark space to turn by → move':'The turn did not change the view → move',
+  none_after_scan:d=>`Nothing left after ${count(d.turns,'turn')} · ${fmt(d.scanned)} scanned here → move`,
   roamed:d=>`Moved ${fmt(d.travelled_m)} m toward ${HEADING[d.heading]||'ahead'}`,
   in_range:d=>`In range of the ${d.resource} rock → mine`,
   mined:d=>`Mined ${d.resource}${Number.isFinite(d.amount)?` +${fmt(d.amount)}`:''}`,
