@@ -16,9 +16,10 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-# The chat text column as fractions of the frame (live 4K: 105-900 x 1480-1990),
-# right of the chat buttons and above the scrolling news ticker.
-LOG_BOX = (105 / 3840, 1480 / 2160, 900 / 3840, 1990 / 2160)
+# The chat text column as fractions of the frame (live 4K: 105-800 x 1480-1990),
+# right of the chat buttons, left of the two round icons at the chat's right edge
+# (inside the box they merged the last lines into one) and above the news ticker.
+LOG_BOX = (105 / 3840, 1480 / 2160, 800 / 3840, 1990 / 2160)
 # The damage values of the template image's lines, top to bottom.
 TEMPLATE_VALUES = (231, 244, 315, 193, 182, 506, 256, 276, 218, 222, 213, 135, 137)
 GLYPH = (12, 18)

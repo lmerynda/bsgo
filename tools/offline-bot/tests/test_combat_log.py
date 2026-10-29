@@ -21,6 +21,10 @@ class CombatLogTests(unittest.TestCase):
         # Live 4K: blue damage lines, the white yield line, then the quest counter line.
         self.assertEqual(read_last_yield(frame("yield-tylium-7873.png"))["amount"], 7873)
 
+    def test_the_round_icons_at_the_chat_edge_do_not_hide_the_last_lines(self):
+        # Live: the two icons right of the text merged the yield line into a block.
+        self.assertEqual(read_last_yield(frame("yield-titanium-13142.png"))["amount"], 13142)
+
     def test_damage_lines_and_an_empty_log_are_no_yield(self):
         self.assertIsNone(read_last_yield(frame("damage-digits.png")))
         self.assertIsNone(read_last_yield(Image.new("RGB", (3840, 2160))))
