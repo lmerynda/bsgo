@@ -12,6 +12,9 @@ try {
     }
     $env:PYTHONPATH = Join-Path $workspacePath 'tools/offline-bot'
     $helperProcess = Start-Process -FilePath $pythonPath -ArgumentList @('-m', 'bsgo_offline.easy_launcher') -WorkingDirectory $workspacePath -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logDirectory "$launchId.stdout.log") -RedirectStandardError $errorLog -PassThru
+    # Without a cached handle ExitCode reads empty once the process is gone, so a
+    # repeat launch (it reopens the panel and exits 0 at once) looked like a failure.
+    $null = $helperProcess.Handle
     if ($helperProcess.WaitForExit(5000) -and $helperProcess.ExitCode -ne 0) {
         throw "The dashboard process exited with code $($helperProcess.ExitCode). Retry once; if it still fails, open the project in Codex."
     }
