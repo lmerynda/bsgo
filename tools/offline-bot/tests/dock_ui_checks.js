@@ -77,10 +77,12 @@ const scenarios={
   async spectris_farm_starts_without_a_token_and_its_graph_follows_the_loop(){
     // No still-scene token: the ship is parked by the player and the farm reads its own images.
     await boot(connected(),readyActions({visible_assessment_context:null,routines:{...readyActions().routines,spectris_farm:{...idleRoutine}}}));
-    assert.equal(small('spectris_farm'),'Ready');
+    assert.equal(small('spectris_farm'),'Ready · Platforms, Drones');
+    el('t-Platforms').checked=false;el('t-Platforms').fire('change');await poll();
+    assert.equal(small('spectris_farm'),'Ready · Drones');
     posts.length=0;await click('k-spectris_farm');
     const start=posts.find(row=>row.body.action==='start');
-    assert.deepEqual(start.body,{action:'start',routine:'spectris_farm',request:{}});
+    assert.deepEqual(start.body,{action:'start',routine:'spectris_farm',request:{targets:['Drones']}});
     const loop={step:'firing',engaged:{left:'platform',right:'platform'},counts:{platforms:3,drones:1,clicks:12},
       limits:{platform_hp:1250,drone_max_hp:1000},decisions:[{at:1,kind:'platform_fired',side:'left',distance:2494},
       {at:2,kind:'platform_fired',side:'right',distance:2617}]};

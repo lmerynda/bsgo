@@ -125,14 +125,13 @@ class SpectrisFarmTests(unittest.TestCase):
             self.assertIn("drone_fired", kinds)
             self.assertEqual(scene.steers, 0)
 
-    def test_a_drone_that_takes_no_damage_has_its_slots_toggled_off(self):
+    def test_a_drone_that_takes_no_damage_is_noted_but_never_toggled_off(self):
         with scratch_directory() as directory:
             scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "dps": 0.}})
-            result = self.farm(directory, scene, timeout=4., stop_when=lambda s: s.dispatcher is not None
-                               and sum(key in SIDE_OF_SLOT for key in s.dispatcher.keys) >= 6)
+            result = self.farm(directory, scene, timeout=2.5, platforms=False)
             keys = [key for key in scene.dispatcher.keys if key != "click"]
-            self.assertEqual(keys[:6], ["6", "7", "8", "6", "7", "8"], "on, then off after the stall")
-            self.assertEqual(result["counts"]["given_up"], 1)
+            self.assertEqual(keys, ["6", "7", "8"], "on once; never pressed again")
+            self.assertEqual(result["counts"]["stalled"], 1)
 
     def test_only_the_spots_own_two_platforms_are_fired_at(self):
         # Live: a third platform at 3409 m on the right got rockets once the right one was down.
@@ -153,6 +152,14 @@ class SpectrisFarmTests(unittest.TestCase):
             self.assertEqual(scene.targets[(1800, 1100)]["hp"], 1250)
             self.assertLess(scene.targets[(1700, 1400)]["hp"], 1250)
             self.assertEqual(result["loop"]["known"], {"right": 2532})
+
+    def test_drones_only_leaves_live_platforms_alone(self):
+        with scratch_directory() as directory:
+            scene = Scene({(900, 1300): {"max_hp": 1250, "side": "left", "distance": 2295},
+                           (1500, 1100): {"max_hp": 800, "side": "right", "distance": 2100}})
+            result = self.farm(directory, scene, platforms=False, stop_when=lambda s: s.targets[(1500, 1100)]["hp"] <= 0)
+            self.assertEqual(scene.targets[(900, 1300)]["hp"], 1250)
+            self.assertEqual(result["counts"]["drones"], 1)
 
     def test_nothing_beyond_rocket_range_is_clicked(self):
         with scratch_directory() as directory:

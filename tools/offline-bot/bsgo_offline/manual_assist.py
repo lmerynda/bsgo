@@ -39,6 +39,7 @@ TOKENLESS = ("npc_fight", "spectris_farm")
 # Routines armed by a still-scene token rather than a selected target.
 VISIBLE_SCANS = ("scan_nearby_unscanned", "scan_field", "auto_mine")
 MINING_RESOURCES = ("Tylium", "Water", "Titanium")
+FARM_TARGETS = ("Platforms", "Drones")
 TARGET_FIELDS = ("speed", "distance", "asteroid_selected", "target_identity",
                  "target_portrait", "target_max_hp", "hull_current", "hull_max")
 
@@ -489,7 +490,7 @@ class ManualAssistController:
         if not isinstance(request, dict):
             return {"accepted": False, "reason": "invalid_action_request", "state": self.actions_snapshot()}
         if name in TOKENLESS:
-            return self._start_tokenless(name)
+            return self._start_tokenless(name, request)
         observation, reading, reason, token = self._current(for_scan=name in ('scan_selected','auto_scan_selected',*VISIBLE_SCANS),
             for_visible=name in VISIBLE_SCANS)
         rejection = self._pause_reason()
@@ -576,9 +577,17 @@ class ManualAssistController:
             return {"accepted": False, "reason": "input_owner_conflict", "state": self.actions_snapshot()}
         return {"accepted": True, "reason": "arming", "state": self.actions_snapshot()}
 
-    def _start_tokenless(self, name):
+    def _start_tokenless(self, name, request=None):
         """No scene token: the routine reads its own images; pause, ownership and focus still gate it."""
         rejection = self._pause_reason()
+        assessment = {}
+        if name == "spectris_farm":
+            # The player's target toggles, as Auto-mine's resources.
+            chosen = (request or {}).get("targets")
+            if not isinstance(chosen, list) or not chosen or any(item not in FARM_TARGETS for item in chosen):
+                rejection = rejection or "farm_targets_required"
+            else:
+                assessment = {"targets": list(dict.fromkeys(chosen))}
         with self._lock:
             if self._closed:
                 rejection = rejection or "controller_closed"
@@ -590,7 +599,7 @@ class ManualAssistController:
                 job_id = "manual-assist-" + uuid4().hex
                 job = {"name": name, "id": job_id, "state": "arming",
                     "cancel": self.directory / (job_id + ".cancel"), "stop": Event(),
-                    "input_acknowledged": False, "status_path": None, "pin": None, "assessment": {},
+                    "input_acknowledged": False, "status_path": None, "pin": None, "assessment": assessment,
                     "deadline": self.clock() + self.arming_seconds}
                 self._job = job
                 job["thread"] = Thread(target=self._run, args=(job,), daemon=True, name="manual-assist-" + name)

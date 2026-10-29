@@ -163,6 +163,10 @@
         <label><input type="checkbox" id="r-Titanium">Titanium</label>
       </div>
       <button class="key toggle" aria-pressed="false" id="k-auto_mine"><span class="label">Auto-mine</span><small></small></button>
+      <div class="minepick" id="farmpick" aria-label="What Spectris farm fires at">
+        <label><input type="checkbox" id="t-Platforms">Platforms</label>
+        <label><input type="checkbox" id="t-Drones">Drones</label>
+      </div>
       <button class="key toggle" aria-pressed="false" id="k-spectris_farm"><span class="label">Spectris farm</span><small></small></button>
     </div>
     <div class="notice" id="notice" role="status"></div>
@@ -238,6 +242,12 @@ function mineChoice(){ return MINE.filter(r=>$('r-'+r).checked); }
 function loadMineChoice(){ let saved=null; try { saved=JSON.parse(localStorage.getItem('wingman-mine')||'null'); } catch {}
   for(const r of MINE) $('r-'+r).checked=Array.isArray(saved)?saved.includes(r):r==='Tylium'; }
 function saveMineChoice(){ try { localStorage.setItem('wingman-mine',JSON.stringify(mineChoice())); } catch {} }
+// What Spectris farm fires at; remembered in this browser only.
+const FARM=['Platforms','Drones'];
+function farmChoice(){ return FARM.filter(t=>$('t-'+t).checked); }
+function loadFarmChoice(){ let saved=null; try { saved=JSON.parse(localStorage.getItem('wingman-farm')||'null'); } catch {}
+  for(const t of FARM) $('t-'+t).checked=Array.isArray(saved)?saved.includes(t):true; }
+function saveFarmChoice(){ try { localStorage.setItem('wingman-farm',JSON.stringify(farmChoice())); } catch {} }
 const LABEL={npc_fight:'Auto-fight',scan_nearby_unscanned:'Scanning this view',approach_current_target:'Approaching target',auto_scan_selected:'Auto-scan on',scan_selected:'Scanning target',scan_field:'Scanning the field',auto_mine:'Mining',spectris_farm:'Farming Spectris'};
 const WORDS={
   game_connection_not_attached:'The game is not connected.',controller_not_attached:'The game is not connected.',
@@ -324,6 +334,7 @@ function readiness(action){
   const name=ROUTINE[action], r=routines()[name]||{}, active=activeRoutine();
   if(active===name) return {ok:true,running:true};
   if(name==='auto_mine' && !mineChoice().length) return {ok:false,why:'Pick at least one resource to mine.'};
+  if(name==='spectris_farm' && !farmChoice().length) return {ok:false,why:'Pick what to fire at.'};
   if(!connected()) return {ok:false,why:'Waiting for the game.'};
   const blocked=sizeBlock(name); if(blocked) return blocked;
   const paused=control().enabled!==true || actions?.paused!==false;
@@ -390,7 +401,7 @@ async function trigger(action,source){
     }
     const bound=TOKENLESS.includes(name)?{}:name==='approach_current_target'?checks[kind]:freshToken(kind);
     if(!bound){ notice(prefix+'Waiting for a still view. Stop the ship.'); return; }
-    const request=TOKENLESS.includes(name)?{}
+    const request=name==='spectris_farm'?{targets:farmChoice()}:TOKENLESS.includes(name)?{}
       :{assessment_token:bound.token,supervisor_assessment,...(name==='auto_mine'?{resources:mineChoice()}:{})};
     const d=await post('/api/manual-actions',{action:'start',routine:name,request});
     if(d.accepted) lastActive=name;
@@ -474,8 +485,8 @@ const GRAPHS={
     {step:'look',label:'Look',hint:L=>`Click markers in view: a platform (${fmt(L.platform_hp??1250)} HP) in a free side's arc gets that side's rockets`},
     {step:'firing',label:'Fire',hint:()=>'Rockets 1-3 at the left platform, 6-8 at the right; wait until one dies',
       live:l=>Object.keys(l.engaged||{}).join(' + ')||'—'},
-    {step:'drone',label:'Drone',hint:L=>`Both platforms down: rockets at one drone under ${fmt(L.drone_max_hp??1000)} HP`,
-      exit:{kind:'drone_given_up',text:'↩ no damage'}},
+    {step:'drone',label:'Drone',hint:L=>`Rockets at one drone under ${fmt(L.drone_max_hp??1000)} HP within ${fmt(L.rocket_range??3000)} m`,live:l=>`HP ${fmt(l.hp)}`,
+      exit:{kind:'drone_stalled',text:'↩ stalled'}},
     {step:'waiting',label:'Wait',hint:()=>'Nothing to shoot: look again in a few seconds'}],
     goal:(l,L)=>({look:'Find a platform for each free side',
       firing:`Rockets on ${Object.entries(l.engaged||{}).map(([s,w])=>`${s} ${w}`).join(' · ')||'—'} · wait for a kill`,
@@ -514,8 +525,7 @@ const DECISION={
   drone_fired:d=>`Rockets at a drone (${fmt(d.max_hp)} HP) on the ${d.side} · ${fmt(d.distance)} m`,
   drone_down:()=>'Drone down',
   platform_out_of_arc:d=>`A platform at ${fmt(d.distance)} m is in no side's arc`,
-  drone_given_up:()=>'The drone took no damage → its rockets off',
-  drone_lost:()=>'The drone moved off → look again',
+  drone_stalled:d=>`The drone's HP stopped dropping (${fmt(d.hp)}) · its side stays on it`,
   nothing_to_fire:d=>`Nothing to fire at · ${count(d.markers,'marker')} in view`,
 };
 const clock=at=>{ const d=new Date(at*1000); return [d.getHours(),d.getMinutes(),d.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':'); };
@@ -683,7 +693,7 @@ function render(){
     el.disabled=inFlight; el.setAttribute('aria-disabled',String(!r.ok)); el.setAttribute('aria-pressed',String(!!r.running));
     // The switch shows on/off and the graph what a run does; the readiness reason is the tooltip.
     el.querySelector('small').textContent=r.running?''
-      :r.ok?({scan_field:'Ready · scans, moves a little, scans again',auto_mine:`Ready · ${mineChoice().join(', ')}`}[action]||'Ready'):r.why;
+      :r.ok?({scan_field:'Ready · scans, moves a little, scans again',auto_mine:`Ready · ${mineChoice().join(', ')}`,spectris_farm:`Ready · ${farmChoice().join(', ')}`}[action]||'Ready'):r.why;
     el.title=el.querySelector('small').textContent;
   }
   const canAct=connected() && layout?.control_supported!==false && ctl.enabled===true;
@@ -760,6 +770,8 @@ $('stateaction').addEventListener('click',stateAction);
 $('fitlink').addEventListener('click',()=>stateAction('fit'));
 loadMineChoice();
 for(const r of MINE) $('r-'+r).addEventListener('change',()=>{ saveMineChoice(); render(); });
+loadFarmChoice();
+for(const t of FARM) $('t-'+t).addEventListener('change',()=>{ saveFarmChoice(); render(); });
 $('c-safe').addEventListener('change',e=>{ if(e.target.checked) bindCheck(); else clearChecks(); render(); });
 for(const id of ['c-corridor','c-heading','c-point']) $(id).addEventListener('change',render);
 $('full').addEventListener('click',()=>window.open('/','wingman-dashboard'));

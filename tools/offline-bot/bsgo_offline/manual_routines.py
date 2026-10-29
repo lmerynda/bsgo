@@ -168,7 +168,9 @@ class GuardedManualRoutines:
         if name == "spectris_farm":
             from .spectris_farm import run_spectris_farm
             on_progress(output / "spectris_farm")
-            return run_spectris_farm(output, dispatcher_factory=dispatcher, observe=self.snapshot_provider,
+            targets = assessment.get("targets") or ()
+            return run_spectris_farm(output, platforms="Platforms" in targets, drones="Drones" in targets,
+                dispatcher_factory=dispatcher, observe=self.snapshot_provider,
                 frame=frame, configuration=self.configuration, profile=self.profile, frame_size=self.frame_size,
                 cancel_file=cancel_file, scope=self.scope,
                 focused=self._game_in_front if self.scope == "native" else None)

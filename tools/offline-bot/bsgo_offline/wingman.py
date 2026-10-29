@@ -86,7 +86,7 @@ class Wingman:
                 return True
         return False
 
-    def start(self, routine, resources=None):
+    def start(self, routine, resources=None, targets=None):
         if not self.focus():
             return {"accepted": False, "reason": "game_window_not_foreground"}
         a = self.get("/api/manual-actions")
@@ -95,7 +95,8 @@ class Wingman:
             if not enabled.get("accepted"): return enabled
             a = self.get("/api/manual-actions")
         if routine in TOKENLESS:
-            return self.post("/api/manual-actions", {"action": "start", "routine": routine, "request": {}})
+            request = {"targets": list(targets or ("Platforms", "Drones"))} if routine == "spectris_farm" else {}
+            return self.post("/api/manual-actions", {"action": "start", "routine": routine, "request": request})
         context = a.get("visible_assessment_context" if routine in ("scan_nearby_unscanned", "scan_field", "auto_mine")
                         else "assessment_context") or {}
         now = a.get("server_monotonic")
@@ -140,6 +141,8 @@ def main(argv=None):
                                       help="seconds to wait for the routine to finish")
     sub.choices["start"].add_argument("--resources", nargs="+", choices=("Tylium", "Water", "Titanium"),
                                       help="auto_mine: which resources to mine")
+    sub.choices["start"].add_argument("--targets", nargs="+", choices=("Platforms", "Drones"),
+                                      help="spectris_farm: what to fire at (default both)")
     args = p.parse_args(argv)
     w = Wingman(args.port)
     if args.command == "status": out = w.status()
@@ -150,7 +153,7 @@ def main(argv=None):
     elif args.command == "shot": out = w.shot(args.path, args.crop)
     elif args.command == "stop": out = {k: v for k, v in w.stop(args.routine).items() if k != "state"}
     else:
-        out = w.start(args.routine, args.resources)
+        out = w.start(args.routine, args.resources, args.targets)
         deadline = time.monotonic()+args.wait
         while out.get("accepted") and time.monotonic() < deadline:
             time.sleep(.5)
