@@ -229,6 +229,16 @@ class WindowedHudTests(unittest.TestCase):
         card = ScaledHudReader().read(image("oct29-4k-card-over-asteroid.png"), 1.2972)["card"]
         self.assertEqual((card["present"], card["current_hp"], card["max_hp"]), (True, 825, 825))
 
+    def test_the_range_under_the_bracket_stands_in_for_an_unreadable_card_range(self):
+        from PIL import ImageDraw
+        frame = image("oct29-4k-asteroid-947-selected.png")
+        self.assertEqual(ScaledHudReader().read(frame, 1.2972)["distance"], 947)
+        # White-lit rock behind the card's range (live): only the bracket's label is left.
+        ImageDraw.Draw(frame).rectangle(scaled((828, 150, 930, 182), 1.2972), fill=(235, 238, 242))
+        raw = ScaledHudReader().read(frame, 1.2972)
+        self.assertIsNone(raw["card"]["distance"])
+        self.assertEqual((raw["asteroid_selected"], raw["distance"]), (True, 947))
+
     def test_speed_reads_with_stars_behind_the_readout(self):
         self.assertEqual(read_speed(image("oct29-4k-speed-0-over-nebula.png"), 1.2972), 0.0)
 

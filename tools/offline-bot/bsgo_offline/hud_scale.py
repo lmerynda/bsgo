@@ -568,7 +568,13 @@ class ScaledHudReader:
             box = shifted(CARD_PORTRAIT, scale, card["card_offset"])
             portrait = (np.asarray(image.crop(box).convert("L").resize((12, 12))) // 32).flatten().tolist()
         maximum = card["max_hp"] if points else None
-        return {"distance": card["distance"], "speed": read_speed(image, scale),
+        distance = card["distance"]
+        if asteroid and distance is None:
+            # The card's range on bright scenery: the range under the rock's bracket instead.
+            from .selected_scan_vision import read_label_distance, read_selected_marker
+            box, _, _ = read_selected_marker(image, selected_asteroid_verified=True, hud_scale=scale)
+            distance = read_label_distance(image, box, scale, self.font) if box else None
+        return {"distance": distance, "speed": read_speed(image, scale),
                 "asteroid_selected": asteroid,
                 "target_max_hp": maximum, "target_current_hp": card["current_hp"] if points else None,
                 "target_identity": f"asteroid:hp:{maximum}" if maximum is not None else None,

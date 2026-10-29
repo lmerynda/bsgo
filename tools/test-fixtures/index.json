@@ -5356,6 +5356,45 @@
     1440
    ]
   },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct29-4k-asteroid-947-selected.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      1700,
+      280
+     ],
+     "box": [
+      0,
+      0,
+      1700,
+      280
+     ],
+     "sheet": "sheet-08.png"
+    },
+    {
+     "at": [
+      0,
+      280,
+      360,
+      300
+     ],
+     "box": [
+      1400,
+      780,
+      1760,
+      1080
+     ],
+     "sheet": "sheet-08.png"
+    }
+   ],
+   "size": [
+    3840,
+    2160
+   ]
+  },
   "tools/offline-bot/tests/fixtures/hud_scale/oct29-4k-card-over-asteroid.png": {
    "frame": true,
    "parts": [

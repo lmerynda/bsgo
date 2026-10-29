@@ -110,6 +110,36 @@ def _selection_bar(image, x, y):
     return np.count_nonzero((red >= 120) & (red >= 2*green+20) & (red >= 2*blue+10)) >= 150
 
 
+def read_label_distance(image, box, scale, font):
+    """The range the game prints under the selected rock's bracket (`box`), or None.
+
+    The fallback when the target card's range sits on bright scenery (live: a white-lit
+    asteroid behind the card hid it, and an approach 1 km out dropped its rock). The
+    label is neutral grey just under the bracket's lower-left corner; it is cut out by
+    colour (bright, or grey and less blue than a nebula) and read as digits."""
+    from .hud_scale import despeckle
+    k = scale / 1.2972
+    x0, y0, x1, y1 = box
+    area = (int(x0 - 60 * k), int(y1 + 28 * k), int(x0 + 90 * k), int(y1 + 78 * k))
+    rgb = np.asarray(image.crop(area).convert("RGB")).astype(int)
+    high, low = rgb.max(2), rgb.min(2)
+    for mask in ((low > 140) & (high - low < 25), (high - low < 14) & (high > 110) & (high < 215)):
+        mask = despeckle(mask, round(5 * scale * scale))
+        columns = np.flatnonzero(np.diff(np.r_[False, mask.any(0), False]))
+        text = ""
+        for left, right in zip(columns[::2], columns[1::2]):
+            rows = np.flatnonzero(mask[:, left:right].any(1))
+            glyph = mask[rows[0]:rows[-1] + 1, left:right]
+            if glyph.shape[0] < 12 * k:
+                continue
+            char = font.classify(glyph, scale, margin=0)
+            text += char if char and char.isdigit() else " "
+        numbers = [int(t) for t in text.split() if 3 <= len(t) <= 5 and t[0] != "0"]
+        if numbers:
+            return numbers[0]
+    return None
+
+
 def read_selected_marker(image, *, selected_asteroid_verified=False, hud_scale=None):
     """(box in image pixels or None, MarkerClassification or None, reason).
 
