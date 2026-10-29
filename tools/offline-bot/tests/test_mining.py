@@ -65,7 +65,7 @@ def rows(field, resources=None):
 
 
 class MiningTests(unittest.TestCase):
-    def run_mining(self, directory, field, *, resources=("Tylium",), scans=None, **kwargs):
+    def run_mining(self, directory, field, *, resources=("Tylium",), scans=None, frame=None, **kwargs):
         passes = []
         def scan(path):
             passes.append(path)
@@ -75,10 +75,11 @@ class MiningTests(unittest.TestCase):
             return field.dispatcher
         with patch("bsgo_offline.mining.scanned_rocks", side_effect=lambda image, wanted: rows(field, wanted)):
             result = run_mining(directory / "run", resources=resources, dispatcher_factory=dispatcher,
-                observe=field.observe, frame=lambda: Image.new("RGB", (2560, 1440)), pass_runner=scan,
+                observe=field.observe, frame=frame or (lambda: Image.new("RGB", (2560, 1440))), pass_runner=scan,
                 configuration={}, profile="test", frame_size=(2560, 1440), cancel_file=directory / "cancel",
                 scope="synthetic", fire_from=120, fire_on=100, stop_at=70, max_target_distance=250,
-                stall_seconds=1, turn_seconds=.05, deceleration=10, roam_distance=170, **kwargs)
+                stall_seconds=1, turn_seconds=.05, deceleration=10, roam_distance=170,
+                **{"yield_delay": 0, **kwargs})
         return result, passes
 
     def test_a_rock_in_range_is_mined_in_place_and_g_goes_off_after(self):
@@ -90,6 +91,23 @@ class MiningTests(unittest.TestCase):
             self.assertEqual(keys, ["G", "G"])  # no thrust: within 1.2 km (scaled) it just fires
             self.assertEqual(result["mined"], {"Tylium": 1})
             self.assertEqual(result["reason"], "no_targets_in_reach")
+            self.assertIsNone(result["targets"][0]["yield"], "no combat log line in a blank frame")
+
+    def test_the_yield_is_read_off_the_combat_log_after_a_kill(self):
+        from pathlib import Path
+        sample = Path(__file__).parents[1] / "bsgo_offline" / "data" / "combat-log" / "yield-tylium-7873.png"
+        log = Image.new("RGB", (3840, 2160))
+        log.paste(Image.open(sample), (105, 1480))
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 900,
+                                        "resource": "Tylium"},
+                           (900, 500): {"identity": "asteroid:hp:4000", "distance": 110, "hp": 900,
+                                        "resource": "Tylium"}})
+            result, _ = self.run_mining(directory, field, frame=lambda: log.copy(), roam_moves=0)
+            self.assertEqual([entry["yield"] for entry in result["targets"]], [7873, None],
+                             "the same line after the second kill is not counted twice")
+            self.assertEqual(result["yield"], {"Tylium": 7873})
+            self.assertEqual(list((directory / "run").rglob("yield-*.png")), [], "no screenshots kept")
             self.assertFalse(result["weapons_left_on"])
             self.assertTrue(all(result["shutdown"].values()))
 
@@ -120,6 +138,25 @@ class MiningTests(unittest.TestCase):
             result, _ = self.run_mining(directory, field, targets=1)
             entry = result["targets"][0]
             self.assertEqual((entry["approach"], entry["outcome"]), ("in_range", "mined"))
+
+    def test_a_click_refused_by_the_gate_once_is_sent_again(self):
+        # Live: one selecting click was refused (no readable half hull at that
+        # instant) and ended a run after five rocks.
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 900,
+                                        "resource": "Tylium"}})
+            original, blanked = field.observe, {"n": 0}
+            def unreadable_hull_at_first_click():
+                snapshot = original()
+                if field.dispatcher and not field.dispatcher.keys and blanked["n"] < 3:
+                    blanked["n"] += 1
+                    now = snapshot.acquired_at
+                    return Snapshot(snapshot.sequence, 1, snapshot.sequence, now, now, "test", (2560, 1440),
+                                    {**snapshot.fields, "hull_current": FieldValue(None, now)}, window_id="42:17")
+                return snapshot
+            field.observe = unreadable_hull_at_first_click
+            result, _ = self.run_mining(directory, field, roam_moves=0)
+            self.assertEqual(result["mined"], {"Tylium": 1}, result["reason"])
 
     def test_one_unreadable_frame_does_not_lose_the_target(self):
         with scratch_directory() as directory:

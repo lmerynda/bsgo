@@ -1069,6 +1069,13 @@ G on at 1 km and presses PageDown when range minus the coast (v^2 / 5.5 m) is
 (G stays on after a kill), and HP not falling for 12 s gives the target up.
 The target counts as lost or gone only after 1.5 s without a reading: live, one
 unreadable frame stopped an approach 1.95 km out.
+After each kill it reads the yield off the chat's Combat Log tab (switch the chat
+to it): the white line "+ 7873 X Tylium (Faction bonus: +715)", whose amount
+already includes the bonus (`combat_log.py`; digit templates cut from real 4K
+damage lines, an unmatched glyph is not guessed, no image is kept). The panel
+shows rocks and units per resource; the quest counters are no record, as they
+stop at their limit and vanish when done. A click or key refused by the half-hull
+gate at the instant of delivery is sent again on a fresh image, twice.
 Energy recovers to 80% between targets. With nothing in reach it runs one scan
 pass (again, up to 3 times, when something moving through the view cut it short
 or the pass was refused for want of a readable still scene), then flies up to 1 km toward the nearest rock that pass measured (else the

@@ -27,6 +27,7 @@ from .artifacts import plain
 from .diagnostics import DiagnosticRun, _write_json
 from .input import RecordingInputBackend
 from .manual_assist import hull_ok
+from .combat_log import read_last_yield
 from .visible_scan_vision import dense_heading, scanned_rocks
 
 RESOURCES = ("Tylium", "Water", "Titanium")
@@ -36,7 +37,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                profile, frame_size, cancel_file, scope="native", targets=None, fire_from=1200.,
                fire_on=1000., stop_at=700., max_target_distance=3500., stall_seconds=12.,
                approach_seconds=120., energy_ready=.8, energy_wait=60., stop_timeout=30.,
-               turn_seconds=1., deceleration=2.75, roam_distance=1000., roam_moves=5, lost_seconds=1.5,
+               turn_seconds=1., deceleration=2.75, roam_distance=1000., roam_moves=5, lost_seconds=1.5, yield_delay=1.5,
                focused=None, focus_wait=300., delivery_timeout=1.5, weapons_state=None, moving_state=None):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns)."""
@@ -58,11 +59,11 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     weapons_state = weapons_state if weapons_state is not None else {}
     moving_state = moving_state if moving_state is not None else {}
     weapons_state["on"] = moving_state["on"] = False
-    mined, skipped = Counter(), Counter()
+    mined, skipped, yields, last_yield = Counter(), Counter(), Counter(), [None]
     result = {"state": "blocked", "reason": "not_started", "resources_enabled": list(resources),
-              "mined": {}, "targets": [], "skipped": {}, "scans": 0, "moves": 0, "loop": None,
+              "mined": {}, "yield": {}, "targets": [], "skipped": {}, "scans": 0, "moves": 0, "loop": None,
               "final_stop_observed": True, "weapons_left_on": False,
-              "unverified": ["yield", "cargo", "flight_corridor"]}
+              "unverified": ["cargo", "flight_corridor"]}
     shutdown, error, dispatcher = {}, None, None
     tried = []  # identities given up in this run
     nearest_far = [None]  # the closest out-of-range rock the last pass measured
@@ -118,7 +119,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     backend.set_delivery_contract(allowed)
 
     def publish(step, **extra):
-        result["loop"] = {"step": step, "mined": dict(mined), "targets": len(result["targets"]),
+        result["loop"] = {"step": step, "mined": dict(mined), "yield": dict(yields), "targets": len(result["targets"]),
                           "scans": result["scans"], **extra}
         diagnostic.update_execution(phase=step, loop=plain(result["loop"]),
             progress=f"{sum(mined.values())} asteroids mined", processing="mining scanned asteroids",
@@ -156,15 +157,34 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         if not canceled() and not cleanup:
             raise RuntimeError("game_window_not_in_front")
 
+    def retried(send):
+        """Live: one click was refused by the gate above (no fresh half-hull image
+        at that instant) and ended a run that had mined five rocks. Try again on a
+        fresh image, twice; a stop or a real hull loss still ends it."""
+        for attempt in range(3):
+            try:
+                return send()
+            except RuntimeError as exc:
+                if "skipped_dependency" not in str(exc) or canceled() or attempt == 2:
+                    raise
+                snapshot = fresh(time.monotonic())
+                if snapshot is not None and hull_lost(snapshot):
+                    raise
+
     def press(key):
-        wait_focus(cleanup=key == "PageDown" or key == "G" and weapons_state["on"])
-        down, up = backend.press_key(key, reason="mining_" + key.lower())
-        return delivered(down, up, key)
+        cleanup = key == "PageDown" or key == "G" and weapons_state["on"]
+        def send():
+            wait_focus(cleanup=cleanup)
+            down, up = backend.press_key(key, reason="mining_" + key.lower())
+            return delivered(down, up, key)
+        return send() if cleanup else retried(send)
 
     def click(x, y, reason):
-        wait_focus()
-        record = backend.click_mouse(x, y, reason=reason)
-        return delivered(record, record, reason)
+        def send():
+            wait_focus()
+            record = backend.click_mouse(x, y, reason=reason)
+            return delivered(record, record, reason)
+        return retried(send)
 
     def weapons(on):
         if weapons_state["on"] != on:
@@ -364,6 +384,22 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         stop_ship()
         result.setdefault("roams", []).append({"heading": heading, "travelled_m": round(travelled)})
 
+    def read_yield(resource):
+        """Read "+ 7873 X Tylium" off the combat log after a kill (the chat must be on
+        its Combat Log tab); the player's quest counters stop at their limit and
+        vanish when done. Nothing is kept but the number."""
+        time.sleep(yield_delay)
+        try:
+            image = capture()
+            reading = read_last_yield(image) if image is not None else None
+        except Exception:
+            return None  # a reading only: never ends the run
+        if reading is None or reading == last_yield[0]:
+            return None  # no line, or still the previous kill's line
+        last_yield[0] = reading
+        yields[resource] += reading["amount"]
+        return reading["amount"]
+
     def wait_energy():
         until = time.monotonic() + energy_wait
         while time.monotonic() < until and not canceled():
@@ -434,6 +470,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             weapons(False)
             if entry["outcome"] == "mined":
                 mined[target["resource"]] += 1
+                entry["yield"] = read_yield(target["resource"])
             else:
                 tried.append(target["identity"])
                 skipped[entry["outcome"]] += 1
@@ -465,6 +502,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             error = error or f"input_cancel_failure: {type(exc).__name__}: {exc}"
         shutdown["input_idle"] = not backend.pending_requests and not backend.held_keys
         shutdown["recognition"] = shutdown["source"] = True  # passes own and close their own
+    result["yield"] = dict(yields)
     result.update(mined=dict(mined), skipped=dict(skipped), weapons_left_on=weapons_state["on"],
                   final_stop_observed=not moving_state["on"], cancel_requested=canceled())
     report = diagnostic.close(shutdown=shutdown, result=result, error=error)

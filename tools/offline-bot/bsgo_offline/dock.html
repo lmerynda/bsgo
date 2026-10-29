@@ -281,7 +281,8 @@ function mineLine(){
   const loop=routines().auto_mine?.loop; if(!loop) return 'Starting · press again to stop';
   const step={choosing:'Choosing an asteroid',approaching:'Approaching',mining:'Mining',recharging:'Recharging energy',scanning:'Scanning for more',roaming:'Moving toward rocks'}[loop.step]||'Running';
   const where=loop.distance?` · ${fmt(loop.distance)} m`:loop.travelled_m?` · ${fmt(loop.travelled_m)} m flown`:'';
-  const done=Object.entries(loop.mined||{}).map(([k,v])=>`${k} ${v}`).join(', ');
+  // Rocks mined, and the units read off the combat log when it is shown.
+  const done=Object.entries(loop.mined||{}).map(([k,v])=>`${k} ${v}`+(loop.yield?.[k]?` (${fmt(loop.yield[k])})`:'')).join(', ');
   return `${step}${where} · ${done||'none mined yet'}`;
 }
 function readiness(action){
