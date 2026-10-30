@@ -120,15 +120,73 @@ class MiningTests(unittest.TestCase):
             self.assertLess(time.monotonic() - started, 6)
             self.assertFalse(result["weapons_left_on"])
 
-    def test_a_rock_no_laser_reaches_is_faced_then_given_up(self):
+    def test_a_rock_no_laser_reaches_is_given_up_without_turning_the_ship(self):
+        # Live in Hatir: turning in place by big rocks twice cost about 2500 hull.
         with scratch_directory() as directory:
             field = LaserField({(500, 500): {"identity": "asteroid:hp:5000", "distance": 100, "hp": 900,
                                              "resource": "Tylium", "reach": set()}})
             result, _ = self.run_mining(directory, field, targets=1, laser_slots=(2, 3, 4, 5, 6, 7),
                                         read_slots=field.read_slots)
             self.assertEqual(result["targets"][0]["outcome"], "out_of_arcs")
-            self.assertIn(((500, 500), "right"), field.dispatcher.buttons, "turned to the rock first")
+            self.assertNotIn("right", [button for _, button in field.dispatcher.buttons])
             self.assertEqual([key for key in field.dispatcher.keys if key != "click"], [])
+
+    def test_water_rocks_too_near_are_left_alone_and_farther_ones_mined(self):
+        # Live in Hatir: Water rocks breaking within ~600 m hit the ship for 2500-2800 hull.
+        with scratch_directory() as directory:
+            field = LaserField({(500, 500): {"identity": "asteroid:hp:5000", "distance": 30, "hp": 900,
+                                             "resource": "Water", "reach": {2, 3, 4, 5, 6, 7}},
+                                (900, 300): {"identity": "asteroid:hp:4000", "distance": 90, "hp": 900,
+                                             "resource": "Water", "reach": {2, 3, 4, 5, 6, 7}}})
+            result, _ = self.run_mining(directory, field, resources=("Water",), targets=1,
+                                        laser_slots=(2, 3, 4, 5, 6, 7), read_slots=field.read_slots,
+                                        keep_clear={"Water": 60})
+            self.assertEqual([entry["identity"] for entry in result["targets"]], ["asteroid:hp:4000"])
+            self.assertEqual(result["skipped"].get("too_close"), 1)
+            self.assertGreater(field.rocks[(500, 500)]["hp"], 0, "the near rock untouched")
+
+    def test_an_approach_to_a_rock_to_keep_clear_of_stops_outside_that_distance(self):
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 200, "hp": 1500,
+                                        "resource": "Water", "reach": 200}})
+            result, _ = self.run_mining(directory, field, resources=("Water",), targets=1, keep_clear={"Water": 140})
+            entry = result["targets"][0]
+            self.assertEqual(entry["approach"], "in_range")
+            self.assertGreaterEqual(entry["settled_m"], 140)
+
+    def test_a_stop_mid_volley_turns_the_lasers_off_by_their_keys_never_g(self):
+        # Live: the off press was refused after a stop, G went instead and four lasers kept firing.
+        with scratch_directory() as directory:
+            field = LaserField({(500, 500): {"identity": "asteroid:hp:5000", "distance": 100, "hp": 1e9,
+                                             "resource": "Tylium", "reach": {2, 3, 6, 7}}})
+            original = field.observe
+            def stop_once_firing():
+                if any(field.lasers.values()):
+                    (directory / "cancel").touch()
+                return original()
+            field.observe = stop_once_firing
+            result, _ = self.run_mining(directory, field, laser_slots=(2, 3, 4, 5, 6, 7), read_slots=field.read_slots)
+            self.assertEqual(result["reason"], "stopped")
+            self.assertNotIn("G", field.dispatcher.keys)
+            original()  # the field takes in the last key presses
+            self.assertFalse(any(field.lasers.values()), "every laser off")
+            self.assertFalse(result["weapons_left_on"])
+
+    def test_a_hull_drop_between_readings_far_apart_still_counts_as_a_hit(self):
+        # Live: a collision during a 4 s turn wait fell between two readings 5 s apart.
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 1e9,
+                                        "resource": "Tylium"}})
+            original, reads = field.observe, [0]
+            def hit_after_a_pause():
+                reads[0] += 1
+                if field.dispatcher and "G" in field.dispatcher.keys and reads[0] > 20:
+                    time.sleep(.3)
+                    field.hull = 2600
+                return original()
+            field.observe = hit_after_a_pause
+            result, _ = self.run_mining(directory, field, hull_window=.2)
+            self.assertEqual(result["reason"], "under_attack")
 
     def run_mining(self, directory, field, *, resources=("Tylium",), scans=None, frame=None, rocks_in_view=True,
                    **kwargs):

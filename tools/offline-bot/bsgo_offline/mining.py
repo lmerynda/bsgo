@@ -54,14 +54,18 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                turn_seconds=4., deceleration=2.75, roam_distance=1000., roam_moves=5, turn_views=8, turn_settle=8., lost_seconds=1.5, yield_delay=1.5,
                focused=None, focus_wait=300., delivery_timeout=1.5, weapons_state=None, moving_state=None,
                choose=None, hull_drop=200, hull_window=4., threat_every=2., player_range=3000,
-               laser_slots=(), read_slots=None, rock_seconds=180.):
+               laser_slots=(), read_slots=None, rock_seconds=180., keep_clear=None):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns).
 
     `laser_slots`: the mining lasers' slot numbers. Given, each laser goes on by its own key, only
     at a rock it can reach, and the idle ones on further scanned rocks in view (volley): G puts
     every laser on one rock, and live in Hatir only the 2 of 6 whose arc held it fired.
-    `read_slots(image, scale)` reads the slots (weapon_slots.slot_states)."""
+    `read_slots(image, scale)` reads the slots (weapon_slots.slot_states).
+
+    `keep_clear`: {resource: metres} rocks of that resource nearer than this are left alone.
+    Live in Hatir, Water rocks breaking within ~600 m hit the ship for 2500-2800 hull, four
+    times ("Asteroid deals 2819 damage to you" right after "Asteroid has been destroyed")."""
     resources = tuple(name for name in RESOURCES if name in (resources or ()))
     if scope not in ("native", "synthetic"):
         raise ValueError("scope")
@@ -95,13 +99,19 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     # The panel's decision graph: the rock being worked on and the latest choices, newest last.
     decisions, current, shown = deque(maxlen=12), [None], [None]
     laser_slots = tuple(laser_slots or ())
+    keep_clear = dict(keep_clear or {})
+
+    def too_close(target, resource=None):
+        return target["distance"] < keep_clear.get(target["resource"] or resource, 0)
     slot_keys = {str(slot) for slot in laser_slots}
     if laser_slots and read_slots is None:
         from .weapon_slots import slot_states as read_slots
     lit, rocks, cleaning = {}, [], {"on": False}  # laser slot -> its rock; rocks under fire; cleanup
+    g_on = {"on": False}  # G pressed on (all weapons; never in the per-laser mode)
     limits = {"resources": list(resources), "fire_on": fire_on, "stop_at": stop_at,
               "max_target_distance": max_target_distance, "roam_distance": roam_distance,
-              "energy_ready": energy_ready, "turn_views": turn_views, "laser_slots": list(laser_slots)}
+              "energy_ready": energy_ready, "turn_views": turn_views, "laser_slots": list(laser_slots),
+              "keep_clear": dict(keep_clear or {})}
 
     def canceled():
         try:
@@ -146,7 +156,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         hull, now = field(snapshot, "hull_current"), time.monotonic()
         if type(hull) in (int, float):
             guard["hull"].append((now, hull))
-            while guard["hull"] and now - guard["hull"][0][0] > hull_window:
+            # The reading before this one stays however old: live, a collision during a 4 s
+            # turn wait fell between two readings 5 s apart and went unseen.
+            while len(guard["hull"]) > 2 and now - guard["hull"][0][0] > hull_window:
                 guard["hull"].popleft()
             if guard["hull"] and max(h for _, h in guard["hull"]) - hull > hull_drop:
                 raise Threat("under_attack")
@@ -182,7 +194,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
 
     # Clicks, thrust and G on need a fresh image with at least half the hull; G off and PageDown always go.
     def allowed(record):
-        if record.key == "PageDown" or (record.key == "G" and weapons_state["on"]) or (
+        if record.key == "PageDown" or (record.key == "G" and g_on["on"]) or (
                 record.key in slot_keys and (cleaning["on"] or int(record.key) in lit)):
             return True
         if record.key in slot_keys:
@@ -263,7 +275,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     raise
 
     def press(key):
-        cleanup = key == "PageDown" or key == "G" and weapons_state["on"] or key in slot_keys and (
+        cleanup = key == "PageDown" or key == "G" and g_on["on"] or key in slot_keys and (
             cleaning["on"] or int(key) in lit)
         def send():
             wait_focus(cleanup=cleanup)
@@ -279,11 +291,12 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         return retried(send)
 
     def weapons(on):
-        if weapons_state["on"] != on:
+        if g_on["on"] != on:
             # The flag changes only once G is delivered: while it is still on, the
             # gates let the off press through even after a stop or a hull below half.
             press("G")
-            weapons_state["on"] = on
+            g_on["on"] = on
+            weapons_state["on"] = on or bool(lit)
 
     def stop_ship():
         if not moving_state["on"]:
@@ -329,7 +342,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         # because its tint went unseen; the marker of the selected rock reads the resource.
         now = selected(latest())
         if (now is not None and now["identity"] not in tried and now["resource"] in resources
-                and now["distance"] <= max_target_distance):
+                and now["distance"] <= max_target_distance and not too_close(now)):
             point = on_screen(now)
             if point:
                 prefer[0] = None
@@ -358,6 +371,10 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 continue
             if target["distance"] > max_target_distance:
                 skipped["too_far"] += 1
+                continue
+            if too_close(target, row["resource"]):
+                tried.append(target["identity"])
+                skipped["too_close"] += 1
                 continue
             return {**target, "resource": target["resource"] or row["resource"], "point": [row["x"], row["y"]],
                     "box": row.get("box")}
@@ -432,7 +449,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             speed = field(snapshot, "speed") or 0
             if now["distance"] <= fire_on and not laser_slots:
                 weapons(True)
-            if now["distance"] - speed * speed / (2 * deceleration) <= stop_at:
+            # Rocks to keep clear of stop that far out at least (keep_clear), plus a margin.
+            if now["distance"] - speed * speed / (2 * deceleration) <= max(
+                    stop_at, keep_clear.get(target["resource"], -100) + 100):
                 decide("braking", distance=now["distance"], speed=speed)
                 return "in_range"
             if now["distance"] > best + 150:
@@ -493,20 +512,24 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
 
     def light(slots, rock):
         for slot in slots:
+            if canceled():
+                break  # a stop between two presses: nothing more goes on
             press(str(slot))
             lit[slot] = rock
-        weapons_state["on"] = bool(lit)
+        weapons_state["on"] = g_on["on"] or bool(lit)
 
     def douse(slots, view):
         """These lasers off: the key of each one still on (it toggles)."""
-        cleaning["on"] = True
+        # The caller's stop gate lets the keys through while this flag is on: live, a stop
+        # refused the off press and left four lasers firing.
+        cleaning["on"] = weapons_state["on"] = True
         try:
             for slot in slots:
                 if view[slot]["active"] if view else slot in lit:
                     press(str(slot))
                 lit.pop(slot, None)
         finally:
-            weapons_state["on"] = bool(lit)
+            weapons_state["on"] = g_on["on"] or bool(lit)
             cleaning["on"] = False
 
     def lights_out():
@@ -520,6 +543,10 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         light(slots, rock)
         rocks.append(rock)
         decide("lasers_on", resource=target["resource"], distance=round(target["distance"]), slots=list(slots))
+
+    def busy_rings():
+        got = slot_view()
+        return {slot for slot in laser_slots if got and got[0][slot]["active"]}
 
     def reachable(idle):
         got = slot_view()
@@ -537,6 +564,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             at = click(row["x"], row["y"], "mining_select")
             target = selected(fresh(at + .3))
             if (target is None or target["identity"] in tried or target["distance"] > fire_from
+                    or too_close(target, row["resource"])
                     or any(rock["identity"] == target["identity"] for rock in rocks)
                     or target["resource"] is not None and target["resource"] not in resources):
                 continue
@@ -555,17 +583,10 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         """`first` (selected) gets the lasers that reach it; the idle ones go on further scanned
         rocks in view; a rock counts as mined when its lasers go off by themselves (the game
         drops a laser's autofire when its target breaks). Returns when no laser is on."""
-        reach = reachable(laser_slots)
-        if len(reach) < len(laser_slots):
-            # Some lasers' arcs miss it (live: a Water rock at 709 m took 56 s on 2 of 6 lasers,
-            # and one above the nose was in no arc): turn the nose to it, which brings the front
-            # pair and often a side pair round, then take what reaches.
-            face(first)
-            time.sleep(turn_seconds)
-            if field(latest(), "speed"):
-                moving_state["on"] = True
-                stop_ship()
-            reach = reachable(laser_slots)
+        # Only lasers that reach it already: the ship is not turned to the rock. Live in Hatir,
+        # turning in place by big rocks twice cost about 2500 hull; the idle lasers go on other
+        # rocks instead.
+        reach = reachable([slot for slot in laser_slots if slot not in busy_rings()])
         if not reach:
             tried.append(first["identity"])
             skipped["out_of_arcs"] += 1
@@ -593,7 +614,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 if done:
                     for slot in rock["slots"]:
                         lit.pop(slot, None)
-                    weapons_state["on"] = bool(lit)
+                    weapons_state["on"] = g_on["on"] or bool(lit)
                     mined[rock["resource"]] += 1
                     rock["entry"]["outcome"] = "mined"
                     rock["entry"]["yield"] = read_yield(rock["resource"])
@@ -606,7 +627,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     skipped["rock_not_breaking"] += 1
                     rock["entry"]["outcome"] = "rock_not_breaking"
                     decide("skipped", step="mining", outcome="rock_not_breaking", resource=rock["resource"])
-            idle = [slot for slot in laser_slots if slot not in lit]
+            idle = [slot for slot in laser_slots if slot not in lit and not view[slot]["active"]]
             if idle and time.monotonic() >= next_fill:
                 fill(idle, image)
                 next_fill = time.monotonic() + 3
@@ -872,7 +893,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         shutdown["input_idle"] = not backend.pending_requests and not backend.held_keys
         shutdown["recognition"] = shutdown["source"] = True  # passes own and close their own
     result["yield"] = dict(yields)
-    result.update(mined=dict(mined), skipped=dict(skipped), weapons_left_on=weapons_state["on"] or bool(lit),
+    result.update(mined=dict(mined), skipped=dict(skipped), weapons_left_on=g_on["on"] or bool(lit),
                   final_stop_observed=not moving_state["on"], cancel_requested=canceled())
     current[0] = None
     decide("ended", reason=result["reason"])
