@@ -13,8 +13,8 @@ Mining is watched by the target's HP; when the asteroid is gone G goes off
 (G is a toggle that stays on after a kill), and HP not falling for
 `stall_seconds` gives the target up. Energy is let recover between targets.
 With no target left in view, one visible scan pass scans it; still none and
-the stopped ship turns in place to the next view (a click on dark space at the
-right edge) and does the same there, until it has looked all around (the first
+the stopped ship turns in place to the next view (a right-click on empty space at
+the edge) and does the same there, until it has looked all around (the first
 view comes back, or `turn_views` turns). Rocks are everywhere, so only then it
 flies up to `roam_distance` toward a cluster of rocks picked at random
 (dense_heading) and looks around again (no cluster in view ends the run); `roam_moves` empty moves in a row end
@@ -453,7 +453,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         if spot["first"] is None:
             spot["first"] = before
         publish("turning")
-        click(point["x"], point["y"], "mining_turn")
+        # Right-click: it sets the ship's orientation, also while stopped. Live, left clicks on
+        # empty space barely turned the stopped line ship in ten minutes.
+        click(point["x"], point["y"], "mining_turn", button="right")
         changed, last, still = False, None, 0
         deadline = time.monotonic() + turn_settle
         while time.monotonic() < deadline and not canceled():
@@ -491,7 +493,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             # took the ship from 4 to 5.2 km off the nearest rock). The run ends instead.
             return False
         heading = {**heading, "kind": "random_rocks"}
-        click(heading["x"], heading["y"], "mining_roam_heading")
+        click(heading["x"], heading["y"], "mining_roam_heading", button="right")
         spot.update(turns=0, scanned=0, first=None, turning=True, dark_turns=0)
         time.sleep(turn_seconds)
         check_threats()

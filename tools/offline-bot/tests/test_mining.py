@@ -383,6 +383,7 @@ class MiningRoamTests(unittest.TestCase):
             kinds = [d["kind"] for d in result["loop"]["decisions"]]
             self.assertEqual(kinds[:3], ["no_scanned_rock", "darker_view", "turned"])
             self.assertLess(field.dispatcher.buttons[0][0][0], 900, "the click turns toward the darker side")
+            self.assertEqual(field.dispatcher.buttons[0][1], "right", "a right-click sets the stopped ship's heading")
             self.assertTrue(passes, "then it scans")
 
     def test_a_bright_card_area_alone_turns_toward_darker_sky(self):
