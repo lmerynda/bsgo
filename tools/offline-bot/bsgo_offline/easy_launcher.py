@@ -20,6 +20,7 @@ from .observer_ui import UnattachedManualActions,make_server
 from .side_panel import SidePanel
 from .dock_window import DockFollower,open_panel
 from .startup_layout import CALIBRATED_SIZE,PROFILE,StartupLayout
+from .stats import DB as STATS_DB
 from .game_observation import game_state_view
 
 
@@ -446,7 +447,7 @@ class EasyLauncher:
                 dispatcher_factory=dispatcher,profile=PROFILE,window_id=f"{geometry.pid}:{geometry.hwnd}",
                 frame_size=geometry.client_size,configuration=configuration,
                 scope="synthetic" if self.synthetic else "native",wheel_point=wheel_point,
-                flight_point_assessed=False)
+                flight_point_assessed=False,stats_db=None if self.synthetic else STATS_DB)
             runner.stats_directory=self.stats_directory
             def connected(controller,server):
                 with self._lock:

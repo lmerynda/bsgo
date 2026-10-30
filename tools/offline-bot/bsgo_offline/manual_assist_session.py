@@ -326,6 +326,7 @@ def main():
     from .observer_ui import make_server
     from .selected_scan_vision import read_selected_marker
     from .visible_scan_probe import hud_scale
+    from .stats import DB as STATS_DB
     geometry,source,recognizer,dispatcher,ready,handover=native_binding(args.hwnd,args.pid,args.profile,
         allow_focus_handover=args.allow_action_focus_handover)
     if not args.wheel_x < geometry.client_size[0] or not args.wheel_y < geometry.client_size[1]:
@@ -352,7 +353,7 @@ def main():
     runner=GuardedManualRoutines(source_factory=source,recognizer_factory=recognizer,
         dispatcher_factory=dispatcher,profile=args.profile,window_id=f"{args.pid}:{args.hwnd}",
         frame_size=geometry.client_size,configuration=configuration,wheel_point=(args.wheel_x,args.wheel_y),
-        flight_point_assessed=args.flight_point_assessed)
+        flight_point_assessed=args.flight_point_assessed,stats_db=STATS_DB)
     continuous_recognizer=SelectionEvidenceRecognizer(recognizer(),marker_reader=marker_reader)
     report=run_manual_assist_session(args.output,source_factory=lambda:source(.5,action=False),
         recognizer_factory=lambda:continuous_recognizer, selection_track_provider=continuous_recognizer.track_for,

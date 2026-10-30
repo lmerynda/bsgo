@@ -114,7 +114,7 @@ class GuardedManualRoutines:
     def __init__(self, *, source_factory, recognizer_factory, dispatcher_factory,
                  profile, window_id, frame_size, configuration=None, scope="native",
                  wheel_point=None, flight_point_assessed=False, sample_seconds=5.,
-                 snapshot_provider=None, clock=time.monotonic):
+                 snapshot_provider=None, clock=time.monotonic, stats_db=None):
         if scope not in ("native", "synthetic") or sample_seconds != 5:
             raise ValueError("guarded_manual_approach_requires_five_second_checks")
         self.source_factory, self.recognizer_factory = source_factory, recognizer_factory
@@ -124,9 +124,21 @@ class GuardedManualRoutines:
         self.wheel_point, self.flight_point_assessed = wheel_point, flight_point_assessed
         self.sample_seconds, self.snapshot_provider, self.clock = sample_seconds, snapshot_provider, clock
         self.weapons = None  # the start-up read of the weapon tooltips (loadout.py), once per window
+        self.stats_db = stats_db  # SQLite history (stats.py) each finished run is loaded into
 
-    def __call__(self, name, *, output, cancel_file, expected_target, assessment,
-                 on_progress, on_delivery, may_deliver):
+    def __call__(self, name, **kwargs):
+        try:
+            return self._run(name, **kwargs)
+        finally:
+            if self.stats_db:
+                try:
+                    from .stats import ingest
+                    ingest(kwargs["output"], self.stats_db)
+                except Exception:
+                    pass  # the history is a reading only: never fails a run
+
+    def _run(self, name, *, output, cancel_file, expected_target, assessment,
+             on_progress, on_delivery, may_deliver):
         output = Path(output)
         legs = []
         def dispatcher(backend, journal):

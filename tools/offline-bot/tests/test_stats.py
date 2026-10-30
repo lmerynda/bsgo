@@ -1,0 +1,80 @@
+"""stats: Wingman's runs loaded into SQLite, and daily totals from them."""
+import json
+import os
+import unittest
+
+from bsgo_offline.stats import connect, daily, ingest
+from test_trace import scratch_directory
+
+
+def mining_run(logs, name, started, ended, targets, timeline=()):
+    folder = logs / name / "mining"
+    folder.mkdir(parents=True)
+    (folder / "manifest.json").write_text(json.dumps({"started_utc": started}))
+    (folder / "report.json").write_text(json.dumps({"run_id": name, "mode": "native_mining", "ended_utc": ended,
+        "result": {"state": "recorded", "reason": "stopped", "targets": targets}}))
+    (folder / "timeline.jsonl").write_text("".join(json.dumps(row) + "\n" for row in timeline))
+    scan = logs / name / "scan-001"
+    scan.mkdir()
+    (scan / "visible-scan.json").write_text(json.dumps({"reason": "visible_pass_complete",
+        "visible_scan": {"clicks_sent": 4, "scan_inputs_sent": 1, "rows": [{"status": "selection_unverified"}]}}))
+    (scan / "report.json").write_text("{}")  # a pass's own report is no run
+    return folder
+
+
+class StatsTests(unittest.TestCase):
+    def test_runs_load_once_and_again_when_changed_and_add_up_per_day(self):
+        with scratch_directory() as logs:
+            db = logs / "w.sqlite"
+            mining_run(logs, "a", "2026-10-29T12:00:00+00:00", "2026-10-29T12:12:00+00:00",
+                       [{"identity": "x", "resource": "Water", "distance": 500, "outcome": "mined", "yield": 3000},
+                        {"identity": "y", "resource": "Water", "distance": 700, "outcome": "mined", "yield": 2000},
+                        {"identity": "z", "resource": "Water", "distance": 900, "outcome": "out_of_arcs"}],
+                       [{"at": 0, "step": "scanning"}, {"at": 30, "decision": "picked", "resource": "Water"},
+                        {"at": 30, "step": "mining"}, {"at": 90, "step": "ended"}])
+            mining_run(logs, "b", "2026-10-29T13:00:00+00:00", "2026-10-29T13:12:00+00:00",
+                       [{"identity": "t", "resource": "Tylium", "distance": 400, "outcome": "mined", "yield": 9000}])
+            self.assertEqual(ingest(logs, db), 2)
+            self.assertEqual(ingest(logs, db), 0, "unchanged runs are not loaded again")
+            connection = connect(db)
+            self.assertEqual(connection.execute("SELECT count(*) FROM runs").fetchone()[0], 2)
+            self.assertEqual(connection.execute("SELECT step, seconds FROM steps WHERE run_id='a' ORDER BY seconds DESC")
+                             .fetchall(), [("mining", 60.0), ("scanning", 30.0)])
+            self.assertEqual(connection.execute("SELECT kind FROM events WHERE run_id='a'").fetchall(), [("picked",)])
+            self.assertEqual(connection.execute("SELECT clicks, z, no_asteroid FROM passes WHERE run_id='a'")
+                             .fetchall(), [(4, 1, 1)])
+            connection.close()
+            (day,) = daily(db)
+            self.assertEqual(day["runs"], 2)
+            self.assertEqual(day["mined"], {"Tylium": {"rocks": 1, "yield": 9000}, "Water": {"rocks": 2, "yield": 5000}})
+            self.assertEqual(day["rocks_per_12_min"], 1.5)  # 3 rocks over two 12-minute runs
+            # A changed report is loaded again, replacing its rows.
+            report = logs / "b" / "mining" / "report.json"
+            data = json.loads(report.read_text())
+            data["result"]["targets"].append({"identity": "u", "resource": "Tylium", "outcome": "mined", "yield": 1})
+            report.write_text(json.dumps(data))
+            os.utime(report, (report.stat().st_atime, report.stat().st_mtime + 5))
+            self.assertEqual(ingest(logs, db), 1)
+            self.assertEqual(daily(db)[0]["mined"]["Tylium"]["rocks"], 2)
+
+
+class RunnerHistoryTests(unittest.TestCase):
+    def test_a_finished_run_is_loaded_into_the_history_even_when_it_failed(self):
+        from bsgo_offline.manual_routines import GuardedManualRoutines
+        with scratch_directory() as directory:
+            db = directory / "w.sqlite"
+            runner = GuardedManualRoutines(source_factory=None, recognizer_factory=None, dispatcher_factory=None,
+                                           profile="test", window_id="1:2", frame_size=(10, 10), stats_db=db)
+            def run(name, *, output, **kwargs):
+                mining_run(output, "r1", "2026-10-29T12:00:00+00:00", "2026-10-29T12:05:00+00:00",
+                           [{"identity": "x", "resource": "Water", "outcome": "mined", "yield": 3000}])
+                raise RuntimeError("boom")
+            runner._run = run
+            with self.assertRaises(RuntimeError):
+                runner("auto_mine", output=directory / "job", cancel_file=None, expected_target=None,
+                       assessment={}, on_progress=None, on_delivery=None, may_deliver=None)
+            self.assertEqual(daily(db)[0]["mined"], {"Water": {"rocks": 1, "yield": 3000}})
+
+
+if __name__ == "__main__":
+    unittest.main()
