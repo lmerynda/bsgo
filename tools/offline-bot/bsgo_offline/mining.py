@@ -89,7 +89,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     tried = []  # identities given up in this run
     choose = choose or random.choice  # which cluster a move heads for
     guard = {"on": True, "hull": deque(), "looked": 0.}  # the threat watch (watch()); off for cleanup
-    prefer = [None]  # screen point of the nearest wanted rock the last scan pass found
+    prefer = [None]  # the nearest wanted rock the last scan pass found: its row (point, resource, distance)
     # This spot: views turned to, scanned rocks seen, the first view (a full circle brings it back).
     spot = {"turns": 0, "scanned": 0, "first": None, "turning": True, "dark_turns": 0, "pitches": 0}
     # The panel's decision graph: the rock being worked on and the latest choices, newest last.
@@ -324,11 +324,24 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         """Click scanned rocks of enabled resources until one verifies; None when none does.
         The nearest wanted rock the last scan pass found is tried first (live: a Water rock
         at 477 m ended the pass and the run flew to one at 947 m)."""
+        # The rock selected now, when it is a scanned one of a wanted resource: the pass that just
+        # scanned it leaves it selected. Live, a Water rock scanned in range was dropped for a turn
+        # because its tint went unseen; the marker of the selected rock reads the resource.
+        now = selected(latest())
+        if (now is not None and now["identity"] not in tried and now["resource"] in resources
+                and now["distance"] <= max_target_distance):
+            point = on_screen(now)
+            if point:
+                prefer[0] = None
+                return {**now, "point": point, "box": None}
         image = capture()
         rows = scanned_rocks(image, resources) if image is not None else []
         if prefer[0]:
-            px, py = prefer[0]
+            px, py = prefer[0]["point"]
             rows = sorted(rows, key=lambda row: (row["x"] - px) ** 2 + (row["y"] - py) ** 2)
+            if not rows or (rows[0]["x"] - px) ** 2 + (rows[0]["y"] - py) ** 2 > 60 ** 2:
+                # No tint seen where the pass read the colour: click there all the same.
+                rows.insert(0, {"x": px, "y": py, "resource": prefer[0]["resource"], "box": None})
             prefer[0] = None
         for row in rows[:8]:
             if canceled():
@@ -780,7 +793,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 rows = (outcome.get("visible_scan") or {}).get("rows", ())
                 near = [row for row in rows if row.get("status") == "scan_color_observed" and row.get("point")
                         and row.get("resource") in resources and type(row.get("distance")) in (int, float)]
-                prefer[0] = min(near, key=lambda row: row["distance"])["point"] if near else None
+                prefer[0] = min(near, key=lambda row: row["distance"]) if near else None
                 far = [row for row in rows if row.get("status") == "outside_scanner_range" and row.get("distance")]
                 spot["scanned"] += sum(row.get("status") in ("scan_color_observed", "already_scanned") for row in rows)
                 decide("scanned", found=sum(row.get("status") == "scan_color_observed" for row in rows),

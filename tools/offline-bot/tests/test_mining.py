@@ -140,7 +140,7 @@ class MiningTests(unittest.TestCase):
         with patch("bsgo_offline.mining.dense_heading", side_effect=heading):
             return self._run_mining(directory, field, resources=resources, scans=scans, frame=frame, **kwargs)
 
-    def _run_mining(self, directory, field, *, resources=("Tylium",), scans=None, frame=None, **kwargs):
+    def _run_mining(self, directory, field, *, resources=("Tylium",), scans=None, frame=None, tinted=True, **kwargs):
         passes = []
         def scan(path, stop_when=None, colour_within=None):
             passes.append(path)
@@ -148,7 +148,8 @@ class MiningTests(unittest.TestCase):
         def dispatcher(backend, journal):
             field.dispatcher = KeyDispatcher(backend, on_click=field.on_click)
             return field.dispatcher
-        with patch("bsgo_offline.mining.scanned_rocks", side_effect=lambda image, wanted: rows(field, wanted)):
+        with patch("bsgo_offline.mining.scanned_rocks",
+                   side_effect=lambda image, wanted: rows(field, wanted) if tinted else []):
             result = run_mining(directory / "run", resources=resources, dispatcher_factory=dispatcher,
                 observe=field.observe, frame=frame or (lambda: Image.new("RGB", (2560, 1440))), pass_runner=scan,
                 configuration={}, profile="test", frame_size=(2560, 1440), cancel_file=directory / "cancel",
@@ -184,6 +185,26 @@ class MiningTests(unittest.TestCase):
                     stall_seconds=1, turn_seconds=.05, deceleration=10, roam_distance=170, yield_delay=0,
                     turn_settle=.4, targets=1)
             self.assertEqual(result["targets"][0]["identity"], "asteroid:hp:4000")
+
+    def test_a_wanted_rock_the_pass_read_is_clicked_where_it_was_though_no_tint_shows(self):
+        # Live: a Water rock scanned in range was dropped for a turn, its blue tint unseen.
+        with scratch_directory() as directory:
+            field = Field({(900, 500): {"identity": "asteroid:hp:4000", "distance": 60, "hp": 900, "resource": "Water"}})
+            def scans():
+                return {"reason": "wanted_rock_scanned", "visible_scan": {"rows": [
+                    {"point": [900, 500], "status": "scan_color_observed", "resource": "Water", "distance": 60}]}}
+            result, _ = self._run_mining(directory, field, resources=("Water",), scans=scans, targets=1, tinted=False)
+            self.assertEqual(result["targets"][0]["identity"], "asteroid:hp:4000")
+            self.assertEqual(result["mined"], {"Water": 1})
+
+    def test_the_wanted_rock_the_pass_left_selected_is_mined_at_once(self):
+        with scratch_directory() as directory:
+            field = Field({(900, 500): {"identity": "asteroid:hp:4000", "distance": 60, "hp": 900, "resource": "Water"}})
+            field.selected = field.rocks[(900, 500)]  # scanned and still selected
+            with patch("bsgo_offline.mining.read_selected_marker", return_value=((880, 480, 920, 520), None, "")):
+                result, passes = self._run_mining(directory, field, resources=("Water",), targets=1, tinted=False)
+            self.assertEqual(passes, [], "no scan pass: the selected rock was enough")
+            self.assertEqual(result["mined"], {"Water": 1})
 
     def test_a_rock_in_range_is_mined_in_place_and_g_goes_off_after(self):
         with scratch_directory() as directory:
