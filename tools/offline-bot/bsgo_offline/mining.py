@@ -93,7 +93,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     shutdown, error, dispatcher = {}, None, None
     tried = []  # identities given up in this run
     choose = choose or random.choice  # which cluster a move heads for
-    guard = {"on": True, "hull": deque(), "looked": 0.}  # the threat watch (watch()); off for cleanup
+    guard = {"on": True, "hull": deque(), "looked": 0., "enemies": []}  # the threat watch (watch()); off for cleanup
     prefer = [None]  # the nearest wanted rock the last scan pass found: its row (point, resource, distance)
     # This spot: views turned to, scanned rocks seen, the first view (a full circle brings it back).
     # skip: points the passes from here learnt to leave (nothing there, not wanted, out of reach, empty).
@@ -173,7 +173,14 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 # Enemies by colour (factions.py): blue players and yellow NPCs; red are allies.
                 markers = [m for m in enemy_markers(image, scale or image.size[1] / 1665)
                            if m["distance"] <= player_range]
-                if markers:
+                # The same enemy (its colour, within 500 m of where it was) on two looks in a row:
+                # one misread label stopped a run (a yellow "3915" read as 391 m).
+                again = [m for m in markers if any(m["colour"] == seen["colour"]
+                                                   and abs(m["distance"] - seen["distance"]) <= 500
+                                                   for seen in guard["enemies"])]
+                guard["enemies"] = markers
+                if again:
+                    markers = again
                     keep_threat_frame(image, markers)
                     nearest = min(markers, key=lambda m: m["distance"])
                     raise Threat(f"hostile_near: {nearest['colour']} enemy at {nearest['distance']} m")

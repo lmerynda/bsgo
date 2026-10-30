@@ -62,6 +62,12 @@ class MarkerTests(unittest.TestCase):
         self.assertFalse([m for m in markers if 1370 <= m["label"][1] <= 1400], "nothing on the name's row")
         self.assertIn(2487, [m["distance"] for m in markers])
 
+    def test_the_live_3915_label_with_a_rock_on_its_5_is_not_read_as_391(self):
+        # Live 4K Hatir (threat.png): the guard stopped Auto-mine for an enemy "at 391 m".
+        from bsgo_offline.spectris_vision import colour_markers
+        frame = Image.open(ROOT / "oct30-4k-yellow-3915-rock-on-digit.png").convert("RGB")
+        self.assertNotIn(391, [m["distance"] for m in colour_markers(frame, 1.2972, "yellow")])
+
     def test_a_label_spoiled_by_scenery_against_a_digit_is_dropped_not_cut_short(self):
         # Live: a rock against the last digit of "3915" left "391", a threat stop at 391 m.
         import json

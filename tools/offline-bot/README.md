@@ -1103,7 +1103,10 @@ tooltip (`loadout.py`); the mining lasers' ranges set the distances.
   distance label within 3 km ends the run, the ship stopped and the lasers off.
   Enemies go by marker colour (`factions.py`): we are Cylon, drawn red, so red
   labels are allies and never stop a run; blue (Colonial players) and yellow (NPC
-  enemies) are enemies. The frame a threat stop was judged on is kept as
+  enemies) are enemies. The stop needs the same enemy (its colour, within 500 m)
+  in range on two looks in a row, and a distance label with scenery spoiling a
+  digit is not read at all (live, a rock on the last digit of "3915" read as 391 m).
+  The frame a threat stop was judged on is kept as
   `mining/threat.png` with the labels found in `threat.json`, the only frame a run
   keeps. When the game is not in front it waits for it, up to 5 minutes.
 - **Timing and history.** `python -m bsgo_offline.run_timing <run folder>` sums a

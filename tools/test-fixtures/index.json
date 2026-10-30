@@ -8091,6 +8091,30 @@
     2560,
     1440
    ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct30-4k-yellow-3915-rock-on-digit.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      600,
+      250
+     ],
+     "box": [
+      150,
+      1200,
+      750,
+      1450
+     ],
+     "sheet": "sheet-09.png"
+    }
+   ],
+   "size": [
+    3840,
+    2160
+   ]
   }
  }
 }

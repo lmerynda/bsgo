@@ -522,6 +522,16 @@ class MiningTests(unittest.TestCase):
                 self.assertEqual(threat.size, (2560, 1440))
             self.assertEqual(json.loads((kept / "threat.json").read_text())["markers"][0]["distance"], 449)
 
+    def test_an_enemy_on_one_look_only_does_not_stop_the_run(self):
+        # Live: one misread label (a yellow "3915" read as 391 m) stopped a run.
+        with scratch_directory() as directory:
+            field = Field({})
+            looks = iter([[{"x": 900, "y": 500, "distance": 391, "colour": "yellow"}]])
+            with patch("bsgo_offline.mining.enemy_markers", side_effect=lambda image, scale: next(looks, [])):
+                result, _ = self.run_mining(directory, field, roam_moves=1)
+            self.assertNotIn("hostile_near", result["reason"])
+            self.assertFalse((directory / "run" / "mining" / "threat.png").exists())
+
     def test_a_stop_while_mining_still_turns_g_off(self):
         with scratch_directory() as directory:
             field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 1e9,
