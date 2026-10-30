@@ -36,12 +36,28 @@ def native_view(image):
     return image.resize((2560, 1440), Image.BILINEAR), image.width / 2560
 
 
+def _lit_speck(view, row, pad=8):
+    """Small, bright and brighter than around it in the native view: lit debris no click
+    selects. Live in Hatir, the clicks after which nothing changed were on proposals 16 px
+    tall at brightness 47 (median), the asteroids' 40 px at 15. A small rock before a bright
+    planet is bright too, but not brighter than the planet around it."""
+    left, top, right, bottom = row["box"]
+    if bottom - top >= 24:
+        return False
+    luma = np.asarray(view.convert("L").crop((left - pad, top - pad, right + pad, bottom + pad)), dtype=np.float32)
+    inner = luma[pad:-pad, pad:-pad]
+    if inner.size == 0:
+        return False
+    ring = (luma.sum() - inner.sum()) / max(1, luma.size - inner.size)
+    return bool(float(inner.mean()) > 25 and float(inner.mean()) > ring + 10)
+
+
 def visible_rock_candidates(image):
     full = image
     image, factor = native_view(image)
     if image is None:
         return []
-    rows = _native_candidates(image)
+    rows = [row for row in _native_candidates(image) if not _lit_speck(image, row)]
     if factor != 1.:
         rows = [{**row, "x": round(row["x"] * factor), "y": round(row["y"] * factor),
                  "box": [round(value * factor) for value in row["box"]]} for row in rows]

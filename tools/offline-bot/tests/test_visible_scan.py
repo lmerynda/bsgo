@@ -444,6 +444,16 @@ class VisibleVisionTests(unittest.TestCase):
         found=sorted((row['x']//100,row['y']//100) for row in visible_rock_candidates(image))
         self.assertEqual(found,[(5,5)])
 
+    def test_a_small_lit_speck_on_dark_space_is_not_a_rock(self):
+        # Live in Hatir: clicks on small bright debris (16 px, brightness 47) selected nothing.
+        image=Image.new('RGB',(2560,1440),(8,9,12))
+        rock=np.zeros((40,40,3),np.uint8); rock[:]=(70,72,84); rock[::2]=(40,41,50)
+        image.paste(Image.fromarray(rock),(500,500))   # a rock, 40 px
+        speck=np.zeros((16,16,3),np.uint8); speck[:]=(150,140,130); speck[::2]=(90,84,80)
+        image.paste(Image.fromarray(speck),(1500,500))  # lit debris, 16 px
+        found=sorted((row['x']//100,row['y']//100) for row in visible_rock_candidates(image))
+        self.assertEqual(found,[(5,5)])
+
     def test_small_rocks_in_front_of_a_planet_but_not_its_clouds(self):
         # Live 4K Vidofnir: 10-25 px rocks before the planet; the box shows planet too.
         image=Image.new('RGB',(2560,1440),(8,9,12))
