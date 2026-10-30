@@ -91,16 +91,32 @@ def _blue(rgb):
     return (b > 160) & (b > r + 60) & (g > r + 15) & (g < b - 30)
 
 
+def _red(rgb):
+    """Red marker text, (220, 70, 70) live: allied (Cylon) ships and players."""
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    return (r > 150) & (g < .5 * r) & (b < .5 * r)
+
+
+COLOURS = {"blue": _blue, "yellow": _yellow, "red": _red}
+
+
 def player_markers(image, scale, font=None):
     """Blue (hostile player) distance labels outside the HUD panels: [{"x", "y", "distance"}].
 
     For threat checks, not for clicking: live, a Colonial player closed to 449 m and
     destroyed the mining ship in 40 s while Auto-mine flew on."""
+    return [{k: v for k, v in marker.items() if k != "colour"} for marker in colour_markers(image, scale, "blue", font)]
+
+
+def colour_markers(image, scale, colour, font=None):
+    """Distance labels of one marker colour ("blue", "yellow", "red") outside the HUD panels:
+    [{"x", "y", "distance", "colour"}], (x, y) the label's centre. Which colour is friend or
+    foe is factions.py's."""
     from .hud_scale import ScaledFont
     font = font or ScaledFont()
     rgb = np.asarray(image.convert("RGB"), dtype=int)
     height, width = rgb.shape[:2]
-    mask = _blue(rgb)
+    mask = COLOURS[colour](rgb)
     for left, top, right, bottom in PANELS:
         mask[int(top * height):int(bottom * height), int(left * width):int(right * width)] = False
     found = []
@@ -110,7 +126,7 @@ def player_markers(image, scale, font=None):
             continue
         for left, label_top, right, label_bottom, distance in _labels(mask[top:bottom], scale, font):
             found.append({"x": int((left + right) / 2), "y": int(top + (label_top + label_bottom) / 2),
-                          "distance": distance})
+                          "distance": distance, "colour": colour})
     return found
 
 

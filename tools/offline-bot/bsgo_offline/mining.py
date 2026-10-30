@@ -37,7 +37,7 @@ from .manual_assist import hull_ok
 from .combat_log import read_last_yield
 from .sector import read_sector
 from .selected_scan_vision import read_selected_marker
-from .spectris_vision import player_markers
+from .factions import enemy_markers
 from .visible_scan_vision import (card_brightness, darkest_turn_point, dense_heading, pitch_point, same_view, scanned_rocks,
                                   too_bright, turn_point, view_brightness, view_fingerprint)
 
@@ -170,11 +170,13 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             except Exception:
                 image = None
             if image is not None:
-                markers = [m for m in player_markers(image, scale or image.size[1] / 1665)
+                # Enemies by colour (factions.py): blue players and yellow NPCs; red are allies.
+                markers = [m for m in enemy_markers(image, scale or image.size[1] / 1665)
                            if m["distance"] <= player_range]
                 if markers:
                     keep_threat_frame(image, markers)
-                    raise Threat(f"hostile_near: player at {min(m['distance'] for m in markers)} m")
+                    nearest = min(markers, key=lambda m: m["distance"])
+                    raise Threat(f"hostile_near: {nearest['colour']} enemy at {nearest['distance']} m")
 
     def keep_threat_frame(image, markers):
         """The one image a threat stop was judged on, with the labels found, beside the run's

@@ -1094,9 +1094,13 @@ tooltip (`loadout.py`); the mining lasers' ranges set the distances.
   debris are not proposed. Still nothing: it turns in place to the next view (up
   to 8, or a full circle), then flies up to 1 km toward a rock cluster, at most
   five empty moves in a row; with no cluster in view it pitches up, then down.
-- **Safety.** Half the hull or less, a hull drop of 200 in 4 s, or a blue (player)
-  label within 3 km ends the run, the ship stopped and the lasers off. When the
-  game is not in front it waits for it, up to 5 minutes.
+- **Safety.** Half the hull or less, a hull drop of 200 in 4 s, or an enemy's
+  distance label within 3 km ends the run, the ship stopped and the lasers off.
+  Enemies go by marker colour (`factions.py`): we are Cylon, drawn red, so red
+  labels are allies and never stop a run; blue (Colonial players) and yellow (NPC
+  enemies) are enemies. The frame a threat stop was judged on is kept as
+  `mining/threat.png` with the labels found in `threat.json`, the only frame a run
+  keeps. When the game is not in front it waits for it, up to 5 minutes.
 - **Timing and history.** `python -m bsgo_offline.run_timing <run folder>` sums a
   run's steps and scan passes, worst first. Each finished run is loaded into
   `logs/wingman.sqlite` (`stats.py`): `stats daily`, `stats runs` (rocks per 12

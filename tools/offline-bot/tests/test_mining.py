@@ -511,13 +511,15 @@ class MiningTests(unittest.TestCase):
             def frame():
                 image = Image.new("RGB", (2560, 1440))
                 return image
-            with patch("bsgo_offline.mining.player_markers", return_value=[{"x": 900, "y": 500, "distance": 449}]):
+            with patch("bsgo_offline.mining.enemy_markers",
+                       return_value=[{"x": 900, "y": 500, "distance": 449, "colour": "blue"}]):
                 result, _ = self.run_mining(directory, field, frame=frame, roam_moves=1)
-            self.assertEqual(result["reason"], "hostile_near: player at 449 m")
+            self.assertEqual(result["reason"], "hostile_near: blue enemy at 449 m")
             self.assertNotIn("PageUp", field.dispatcher.keys)
             # The frame the stop was judged on is kept beside the report, with the labels found.
             kept = directory / "run" / "mining"
-            self.assertEqual(Image.open(kept / "threat.png").size, (2560, 1440))
+            with Image.open(kept / "threat.png") as threat:
+                self.assertEqual(threat.size, (2560, 1440))
             self.assertEqual(json.loads((kept / "threat.json").read_text())["markers"][0]["distance"], 449)
 
     def test_a_stop_while_mining_still_turns_g_off(self):
