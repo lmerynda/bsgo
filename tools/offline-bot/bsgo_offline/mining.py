@@ -390,11 +390,13 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             if now["distance"] <= fire_on:
                 weapons(True)
             if now["distance"] - speed * speed / (2 * deceleration) <= stop_at:
+                decide("braking", distance=now["distance"], speed=speed)
                 return "in_range"
             if now["distance"] > best + 150:
                 # Thrusting away: the slow ship had not come round yet (live: 947 m grew to
                 # 1179 m at 28 m/s). Cut thrust, aim again, let it turn, then thrust.
                 press("PageDown")
+                decide("reaim", closest=best, now=now["distance"])
                 face(target)
                 time.sleep(turn_seconds)
                 last = press("PageUp")
@@ -619,6 +621,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 publish("approaching", distance=target["distance"])
                 entry["approach"] = approach(target)
                 stop_ship()
+                rest = selected(latest())
+                entry["settled_m"] = rest["distance"] if rest else None
+                decide("settled", distance=entry["settled_m"], aim=round(stop_at))
                 if entry["approach"] not in ("in_range",):
                     weapons(False)
                     tried.append(target["identity"])
