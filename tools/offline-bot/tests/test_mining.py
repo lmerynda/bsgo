@@ -399,6 +399,32 @@ class MiningRoamTests(unittest.TestCase):
             result, _ = self.run_mining(directory, field, frame=frame, roam_moves=0)
             self.assertIn("darker_view", [d["kind"] for d in result["loop"]["decisions"]])
 
+    def test_a_turn_held_by_the_target_camera_drops_the_selection_and_turns_again(self):
+        # Live, in empty sky the turn left the view as it was, twice, and the run ended.
+        from PIL import ImageDraw
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 9000, "hp": 900,
+                                        "resource": "Tylium"}})
+            field.selected = field.rocks[(500, 500)]  # far, unscanned: only holds the camera
+            def frame():
+                keys = field.dispatcher.keys if field.dispatcher else []
+                freed = "C" in keys
+                image = Image.new("RGB", (2560, 1440))
+                if freed and field.steers >= 2:  # the camera moves once the selection is gone
+                    ImageDraw.Draw(image).rectangle((300, 600, 700, 800), fill=(200, 200, 200))
+                return image
+            original = field.observe
+            def observe():
+                if field.dispatcher and "C" in field.dispatcher.keys:
+                    field.selected = None
+                return original()
+            field.observe = observe
+            with patch("bsgo_offline.mining.scanned_rocks", return_value=[]):
+                result, _ = self._run_mining(directory, field, frame=frame, roam_moves=0)
+            kinds = [d["kind"] for d in result["loop"]["decisions"]]
+            self.assertIn("selection_dropped", kinds)
+            self.assertIn("turned", kinds)
+
     def test_looks_all_around_before_moving(self):
         # The user: rocks are everywhere, so moving costs more than turning to the next view.
         from PIL import ImageDraw

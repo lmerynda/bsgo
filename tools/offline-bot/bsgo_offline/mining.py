@@ -171,7 +171,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     def allowed(record):
         if record.key == "PageDown" or (record.key == "G" and weapons_state["on"]):
             return True
-        return (record.kind == "mouse_click" or record.key in ("G", "PageUp")) and not canceled() \
+        return (record.kind == "mouse_click" or record.key in ("G", "PageUp", "C")) and not canceled() \
             and hull_ok_now(latest())
     backend.set_delivery_contract(allowed)
 
@@ -439,7 +439,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 return "hp_not_falling"
             publish("mining", distance=now["distance"], hp=hp, resource=target["resource"])
 
-    def turn(toward=turn_point):
+    def turn(toward=turn_point, released=False):
         """Turn the stopped ship to the next view: a click on empty space at the edge
         (`toward(image)` picks it), then wait for the view to change and hold still for
         the next pass. False when the view did not change (the camera may be held on a
@@ -467,6 +467,12 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         if field(latest(), "speed"):
             moving_state["on"] = True  # the click set the ship moving: stop it before scanning
             stop_ship()
+        if not changed and not released and field(latest(), "distance") is not None:
+            # The game's Target camera holds on a selection (live: in empty sky the turn left
+            # the view as it was, twice, and the run ended). C drops it; turn once more.
+            press("C")
+            decide("selection_dropped")
+            return turn(toward=toward, released=True)
         if not changed:
             decide("turn_failed", reason="view_did_not_change")
             return False
