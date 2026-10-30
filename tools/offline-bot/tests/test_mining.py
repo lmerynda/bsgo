@@ -144,6 +144,16 @@ class MiningTests(unittest.TestCase):
             self.assertNotIn("right", [button for _, button in field.dispatcher.buttons])
             self.assertEqual([key for key in field.dispatcher.keys if key != "click"], [])
 
+    def test_without_flying_a_rock_beyond_firing_range_is_left_and_the_run_ends(self):
+        # Live in Hatir: approaches to rocks 1.7-2 km out rammed rocks on the way.
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 200, "hp": 1500,
+                                        "resource": "Water"}})
+            result, _ = self.run_mining(directory, field, resources=("Water",), fly=False)
+            self.assertEqual(result["reason"], "nothing_in_reach_here")
+            self.assertNotIn("PageUp", field.dispatcher.keys)
+            self.assertEqual(result["targets"], [])
+
     def test_an_approach_brakes_at_brake_at_whatever_the_coast_estimate_says(self):
         # The user: brake at 1 km; live in Hatir, braking by the estimate rammed rocks.
         with scratch_directory() as directory:

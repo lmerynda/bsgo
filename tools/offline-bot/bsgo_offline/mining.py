@@ -54,7 +54,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                turn_seconds=4., deceleration=2.75, roam_distance=1000., roam_moves=5, turn_views=8, turn_settle=8., lost_seconds=1.5, yield_delay=1.5,
                focused=None, focus_wait=300., delivery_timeout=1.5, weapons_state=None, moving_state=None,
                choose=None, hull_drop=200, hull_window=4., threat_every=2., player_range=3000,
-               laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None):
+               laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None, fly=True):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns).
 
@@ -62,6 +62,10 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     at a rock it can reach, and the idle ones on further scanned rocks in view (volley): G puts
     every laser on one rock, and live in Hatir only the 2 of 6 whose arc held it fired.
     `read_slots(image, scale)` reads the slots (weapon_slots.slot_states).
+
+    `fly`: off, the ship stays where it is: rocks beyond `fire_from` are left alone and no move
+    is made; with nothing in reach after looking all around, the run ends. Live in Hatir,
+    approaches to rocks 1.7-2 km out rammed rocks on the way for 1500-2800 hull.
 
     `brake_at`: PageDown on an approach once the rock is this near, whatever the coast estimate
     says. The user: brake at 1 km and the line ship comes to rest about 300 m out; live in Hatir,
@@ -107,7 +111,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     g_on = {"on": False}  # G pressed on (all weapons; never in the per-laser mode)
     limits = {"resources": list(resources), "fire_on": fire_on, "stop_at": stop_at,
               "max_target_distance": max_target_distance, "roam_distance": roam_distance,
-              "turn_views": turn_views, "laser_slots": list(laser_slots),
+              "turn_views": turn_views, "laser_slots": list(laser_slots), "fly": fly,
               "brake_at": brake_at}
 
     def canceled():
@@ -339,7 +343,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         # because its tint went unseen; the marker of the selected rock reads the resource.
         now = selected(latest())
         if (now is not None and now["identity"] not in tried and now["resource"] in resources
-                and now["distance"] <= max_target_distance):
+                and now["distance"] <= (max_target_distance if fly else fire_from)):
             point = on_screen(now)
             if point:
                 prefer[0] = None
@@ -366,7 +370,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 tried.append(target["identity"])
                 skipped["other_resource"] += 1
                 continue
-            if target["distance"] > max_target_distance:
+            if target["distance"] > (max_target_distance if fly else fire_from):
                 skipped["too_far"] += 1
                 continue
             return {**target, "resource": target["resource"] or row["resource"], "point": [row["x"], row["y"]],
@@ -758,6 +762,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                         spot["turning"] = False  # all around, or turning does not change the view here
                     if empty_moves >= roam_moves:
                         result.update(state="recorded", reason="no_targets_in_reach")
+                        break
+                    if not fly:
+                        result.update(state="recorded", reason="nothing_in_reach_here")
                         break
                     decide("none_after_scan", moves=empty_moves + 1, turns=spot["turns"], scanned=spot["scanned"])
                     if not roam():
