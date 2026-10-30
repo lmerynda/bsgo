@@ -385,6 +385,20 @@ class MiningRoamTests(unittest.TestCase):
             self.assertLess(field.dispatcher.buttons[0][0][0], 900, "the click turns toward the darker side")
             self.assertTrue(passes, "then it scans")
 
+    def test_a_bright_card_area_alone_turns_toward_darker_sky(self):
+        # Live: the view read 36 while the card's text sat on a bright rock (103) and failed.
+        from PIL import ImageDraw
+        with scratch_directory() as directory:
+            field = Field({})
+            def frame():
+                image = Image.new("RGB", (2560, 1440), (10, 10, 14))
+                if not field.steers:
+                    ImageDraw.Draw(image).rectangle((600, 0, 1100, 220), fill=(200, 205, 210))  # rock behind the card
+                ImageDraw.Draw(image).rectangle((1900, 300, 2000, 400), fill=(22, 22, 26))
+                return image
+            result, _ = self.run_mining(directory, field, frame=frame, roam_moves=0)
+            self.assertIn("darker_view", [d["kind"] for d in result["loop"]["decisions"]])
+
     def test_looks_all_around_before_moving(self):
         # The user: rocks are everywhere, so moving costs more than turning to the next view.
         from PIL import ImageDraw

@@ -366,6 +366,21 @@ def view_brightness(image):
     return int(np.median(luma[20:160, 40:300]))
 
 
+BRIGHT_CARD = 90   # median luma behind the target card: live 13-31 in dark space, 103-189 when its text failed
+
+
+def card_brightness(image):
+    """Median brightness behind the target card, top centre-left of the view. Live, the
+    view's median read 36 while the card's text sat on a bright rock (103) and failed."""
+    luma = np.asarray(image.convert("L"), dtype=np.int16)
+    height, width = luma.shape
+    return int(np.median(luma[int(.02 * height):int(.13 * height), int(.26 * width):int(.39 * width)]))
+
+
+def too_bright(image):
+    return view_brightness(image) > BRIGHT_VIEW or card_brightness(image) > BRIGHT_CARD
+
+
 def darkest_turn_point(image):
     """The clear turn point (as turn_point's, either edge) with the darkest sky around it,
     or None. Before a bright nebula every white-on-dark reading fails (live: the rock card's

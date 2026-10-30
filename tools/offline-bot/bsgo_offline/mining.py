@@ -35,8 +35,8 @@ from .manual_assist import hull_ok
 from .combat_log import read_last_yield
 from .selected_scan_vision import read_selected_marker
 from .spectris_vision import player_markers
-from .visible_scan_vision import (BRIGHT_VIEW, darkest_turn_point, dense_heading, same_view, scanned_rocks,
-                                  turn_point, view_brightness, view_fingerprint)
+from .visible_scan_vision import (card_brightness, darkest_turn_point, dense_heading, same_view, scanned_rocks,
+                                  too_bright, turn_point, view_brightness, view_fingerprint)
 
 RESOURCES = ("Tylium", "Water", "Titanium")
 
@@ -570,11 +570,10 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     continue
                 decide("no_scanned_rock")
                 image = capture()
-                brightness = view_brightness(image) if image is not None else 0
-                if brightness > BRIGHT_VIEW and spot["dark_turns"] < 3:
-                    # Bright nebula behind the HUD: no reading holds there. Face darker sky first.
+                if image is not None and too_bright(image) and spot["dark_turns"] < 3:
+                    # Bright nebula or rock behind the HUD: no reading holds there. Face darker sky first.
                     spot["dark_turns"] += 1
-                    decide("darker_view", brightness=brightness)
+                    decide("darker_view", brightness=view_brightness(image), card=card_brightness(image))
                     if turn(toward=darkest_turn_point):
                         continue
                 publish("scanning")
