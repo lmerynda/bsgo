@@ -458,21 +458,19 @@ const GAVE_UP={readings_lost:'readings stopped, braked',target_lost:'lost the ta
 const GRAPHS={
   // Boxes carry a short name; the rule is the tooltip, the live reading shows on the current step only.
   auto_mine:{title:'Auto-mine loop',nodes:[
-    {step:'recharging',label:'Recharge',hint:L=>`Wait while energy is under ${pct(L.energy_ready??.8)}`,live:l=>pct(l.energy)},
     {step:'choosing',label:'Pick',hint:L=>`Click a scanned ${list(L.resources)} rock within ${fmt(L.max_target_distance??2000)} m`},
     // Fallbacks of Pick, drawn in a row under it: scan this view, turn to the next, move only after looking all around.
-    {step:'scanning',branch:{col:2,edge:'down',text:'↓'},label:'Scan',hint:()=>'None in reach: scan this view, then pick again'},
-    {step:'turning',branch:{col:3,edge:'left',text:'→'},label:'Turn',hint:L=>`Still none: turn in place to the next view, up to ${fmt(L.turn_views??8)} times`,
+    {step:'scanning',branch:{col:1,edge:'down',text:'↓'},label:'Scan',hint:()=>'None in reach: scan this view, then pick again'},
+    {step:'turning',branch:{col:2,edge:'left',text:'→'},label:'Turn',hint:L=>`Still none: turn in place to the next view, up to ${fmt(L.turn_views??8)} times`,
       live:l=>`View ${fmt((l.spot?.turns||0)+2)}`},
-    {step:'roaming',branch:{col:4,edge:'left',text:'→'},label:'Move',hint:L=>`Looked all around: fly up to ${fmt(L.roam_distance??1000)} m toward a field picked at random`,
+    {step:'roaming',branch:{col:3,edge:'left',text:'→'},label:'Move',hint:L=>`Looked all around: fly up to ${fmt(L.roam_distance??1000)} m toward a field picked at random`,
       live:l=>`${fmt(l.travelled_m)} m`},
     {step:'approaching',label:'Approach',hint:L=>`Turn to it, thrust, lasers on at ${fmt(L.fire_on??1000)} m; gives up when lost or not closing`,
       live:l=>`${fmt(l.distance)} m`,exit:{step:'approaching',text:'↩ gave up'}},
     {step:'mining',label:'Mine',hint:()=>'Lasers until it breaks; gives up when HP stops falling',live:l=>`HP ${fmt(l.hp)}`,
       exit:{step:'mining',text:'↩ gave up'}},
     {step:'collecting',label:'Collect',hint:()=>'Read the yield off the combat log'}],
-    goal:(l,L)=>({recharging:`Recharge energy to ${pct(L.energy_ready)} · now ${pct(l.energy)}`,
-      choosing:`Pick a scanned ${list(L.resources)} rock within ${fmt(L.max_target_distance)} m`,
+    goal:(l,L)=>({choosing:`Pick a scanned ${list(L.resources)} rock within ${fmt(L.max_target_distance)} m`,
       scanning:`Scan the rocks in view for ${list(L.resources)}`,
       turning:`Turn to view ${fmt((l.spot?.turns||0)+2)} · ${fmt(l.spot?.scanned||0)} rocks scanned here`,
       roaming:`Fly toward ${HEADING[l.heading?.kind]||'open space'} · ${fmt(l.travelled_m)} / ${fmt(L.roam_distance)} m`,

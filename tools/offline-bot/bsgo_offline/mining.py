@@ -11,7 +11,7 @@ PageUp gives full throttle, G goes on at `fire_on`
 `stop_at` (700 m), to end 600-800 m out.
 Mining is watched by the target's HP; when the asteroid is gone G goes off
 (G is a toggle that stays on after a kill), and HP not falling for
-`stall_seconds` gives the target up. Energy is let recover between targets.
+`stall_seconds` gives the target up. Energy is not waited for: it comes back in the breaks.
 With no target left in view, one visible scan pass scans it; still none and
 the stopped ship turns in place to the next view (a right-click on empty space at
 the edge) and does the same there, until it has looked all around (the first
@@ -50,7 +50,7 @@ class Threat(RuntimeError):
 def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_runner, configuration,
                profile, frame_size, cancel_file, scope="native", targets=None, fire_from=1200.,
                fire_on=1000., stop_at=700., max_target_distance=2000., stall_seconds=12.,
-               approach_seconds=120., energy_ready=.8, energy_wait=60., stop_timeout=30.,
+               approach_seconds=120., stop_timeout=30.,
                turn_seconds=4., deceleration=2.75, roam_distance=1000., roam_moves=5, turn_views=8, turn_settle=8., lost_seconds=1.5, yield_delay=1.5,
                focused=None, focus_wait=300., delivery_timeout=1.5, weapons_state=None, moving_state=None,
                choose=None, hull_drop=200, hull_window=4., threat_every=2., player_range=3000,
@@ -107,7 +107,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     g_on = {"on": False}  # G pressed on (all weapons; never in the per-laser mode)
     limits = {"resources": list(resources), "fire_on": fire_on, "stop_at": stop_at,
               "max_target_distance": max_target_distance, "roam_distance": roam_distance,
-              "energy_ready": energy_ready, "turn_views": turn_views, "laser_slots": list(laser_slots),
+              "turn_views": turn_views, "laser_slots": list(laser_slots),
               "brake_at": brake_at}
 
     def canceled():
@@ -734,15 +734,6 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         yields[resource] += reading["amount"]
         return reading["amount"]
 
-    def wait_energy():
-        until = time.monotonic() + energy_wait
-        while time.monotonic() < until and not canceled():
-            level = energy(latest())
-            if level is None or level >= energy_ready:
-                return
-            publish("recharging", energy=round(level, 2))
-            time.sleep(.5)
-
     try:
         diagnostic.attach(worker=None, store=None, coordinator=None, backend=backend)
         start = latest()
@@ -753,7 +744,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         dispatcher.start()
         rescanned, empty_moves, restarts = False, 0, 0
         while not canceled() and (targets is None or len(result["targets"]) < targets):
-            wait_energy()
+            # No wait for energy: the user mines on low energy, which comes back in the breaks.
             check_threats()
             publish("choosing")
             target = pick_target()
