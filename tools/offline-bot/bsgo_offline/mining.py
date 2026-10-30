@@ -54,7 +54,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                turn_seconds=4., deceleration=2.75, roam_distance=1000., roam_moves=5, turn_views=8, turn_settle=8., lost_seconds=1.5, yield_delay=1.5,
                focused=None, focus_wait=300., delivery_timeout=1.5, weapons_state=None, moving_state=None,
                choose=None, hull_drop=200, hull_window=4., threat_every=2., player_range=3000,
-               laser_slots=(), read_slots=None, rock_seconds=180., keep_clear=None):
+               laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns).
 
@@ -63,9 +63,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     every laser on one rock, and live in Hatir only the 2 of 6 whose arc held it fired.
     `read_slots(image, scale)` reads the slots (weapon_slots.slot_states).
 
-    `keep_clear`: {resource: metres} rocks of that resource nearer than this are left alone.
-    Live in Hatir, Water rocks breaking within ~600 m hit the ship for 2500-2800 hull, four
-    times ("Asteroid deals 2819 damage to you" right after "Asteroid has been destroyed")."""
+    `brake_at`: PageDown on an approach once the rock is this near, whatever the coast estimate
+    says. The user: brake at 1 km and the line ship comes to rest about 300 m out; live in Hatir,
+    braking at 650-710 m by the estimate rammed rocks for 2500-2800 hull."""
     resources = tuple(name for name in RESOURCES if name in (resources or ()))
     if scope not in ("native", "synthetic"):
         raise ValueError("scope")
@@ -99,10 +99,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     # The panel's decision graph: the rock being worked on and the latest choices, newest last.
     decisions, current, shown = deque(maxlen=12), [None], [None]
     laser_slots = tuple(laser_slots or ())
-    keep_clear = dict(keep_clear or {})
 
-    def too_close(target, resource=None):
-        return target["distance"] < keep_clear.get(target["resource"] or resource, 0)
     slot_keys = {str(slot) for slot in laser_slots}
     if laser_slots and read_slots is None:
         from .weapon_slots import slot_states as read_slots
@@ -111,7 +108,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     limits = {"resources": list(resources), "fire_on": fire_on, "stop_at": stop_at,
               "max_target_distance": max_target_distance, "roam_distance": roam_distance,
               "energy_ready": energy_ready, "turn_views": turn_views, "laser_slots": list(laser_slots),
-              "keep_clear": dict(keep_clear or {})}
+              "brake_at": brake_at}
 
     def canceled():
         try:
@@ -342,7 +339,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         # because its tint went unseen; the marker of the selected rock reads the resource.
         now = selected(latest())
         if (now is not None and now["identity"] not in tried and now["resource"] in resources
-                and now["distance"] <= max_target_distance and not too_close(now)):
+                and now["distance"] <= max_target_distance):
             point = on_screen(now)
             if point:
                 prefer[0] = None
@@ -371,10 +368,6 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 continue
             if target["distance"] > max_target_distance:
                 skipped["too_far"] += 1
-                continue
-            if too_close(target, row["resource"]):
-                tried.append(target["identity"])
-                skipped["too_close"] += 1
                 continue
             return {**target, "resource": target["resource"] or row["resource"], "point": [row["x"], row["y"]],
                     "box": row.get("box")}
@@ -449,9 +442,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             speed = field(snapshot, "speed") or 0
             if now["distance"] <= fire_on and not laser_slots:
                 weapons(True)
-            # Rocks to keep clear of stop that far out at least (keep_clear), plus a margin.
-            if now["distance"] - speed * speed / (2 * deceleration) <= max(
-                    stop_at, keep_clear.get(target["resource"], -100) + 100):
+            if (brake_at is not None and now["distance"] <= brake_at
+                    or now["distance"] - speed * speed / (2 * deceleration) <= stop_at):
                 decide("braking", distance=now["distance"], speed=speed)
                 return "in_range"
             if now["distance"] > best + 150:
@@ -564,7 +556,6 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             at = click(row["x"], row["y"], "mining_select")
             target = selected(fresh(at + .3))
             if (target is None or target["identity"] in tried or target["distance"] > fire_from
-                    or too_close(target, row["resource"])
                     or any(rock["identity"] == target["identity"] for rock in rocks)
                     or target["resource"] is not None and target["resource"] not in resources):
                 continue

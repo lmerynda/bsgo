@@ -131,28 +131,15 @@ class MiningTests(unittest.TestCase):
             self.assertNotIn("right", [button for _, button in field.dispatcher.buttons])
             self.assertEqual([key for key in field.dispatcher.keys if key != "click"], [])
 
-    def test_water_rocks_too_near_are_left_alone_and_farther_ones_mined(self):
-        # Live in Hatir: Water rocks breaking within ~600 m hit the ship for 2500-2800 hull.
+    def test_an_approach_brakes_at_brake_at_whatever_the_coast_estimate_says(self):
+        # The user: brake at 1 km; live in Hatir, braking by the estimate rammed rocks.
         with scratch_directory() as directory:
-            field = LaserField({(500, 500): {"identity": "asteroid:hp:5000", "distance": 30, "hp": 900,
-                                             "resource": "Water", "reach": {2, 3, 4, 5, 6, 7}},
-                                (900, 300): {"identity": "asteroid:hp:4000", "distance": 90, "hp": 900,
-                                             "resource": "Water", "reach": {2, 3, 4, 5, 6, 7}}})
-            result, _ = self.run_mining(directory, field, resources=("Water",), targets=1,
-                                        laser_slots=(2, 3, 4, 5, 6, 7), read_slots=field.read_slots,
-                                        keep_clear={"Water": 60})
-            self.assertEqual([entry["identity"] for entry in result["targets"]], ["asteroid:hp:4000"])
-            self.assertEqual(result["skipped"].get("too_close"), 1)
-            self.assertGreater(field.rocks[(500, 500)]["hp"], 0, "the near rock untouched")
-
-    def test_an_approach_to_a_rock_to_keep_clear_of_stops_outside_that_distance(self):
-        with scratch_directory() as directory:
-            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 200, "hp": 1500,
-                                        "resource": "Water", "reach": 200}})
-            result, _ = self.run_mining(directory, field, resources=("Water",), targets=1, keep_clear={"Water": 140})
-            entry = result["targets"][0]
-            self.assertEqual(entry["approach"], "in_range")
-            self.assertGreaterEqual(entry["settled_m"], 140)
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 240, "hp": 1500,
+                                        "resource": "Water", "reach": 240}})
+            result, _ = self.run_mining(directory, field, resources=("Water",), targets=1, brake_at=200)
+            braking = [row for row in result["loop"]["decisions"] if row["kind"] == "braking"]
+            self.assertGreaterEqual(braking[0]["distance"], 180, "PageDown at about 200, not at the estimate's 70")
+            self.assertEqual(result["targets"][0]["approach"], "in_range")
 
     def test_a_stop_mid_volley_turns_the_lasers_off_by_their_keys_never_g(self):
         # Live: the off press was refused after a stop, G went instead and four lasers kept firing.
