@@ -1106,6 +1106,11 @@ tooltip (`loadout.py`); the mining lasers' ranges set the distances.
   enemies) are enemies. The stop needs the same enemy (its colour, within 500 m)
   in range on two looks in a row, and a distance label with scenery spoiling a
   digit is not read at all (live, a rock on the last digit of "3915" read as 391 m).
+  On a confirmed threat, or the hull falling fast, the ship **retreats** (the user's
+  choice, over fighting or sitting still): lasers off, a right-click away from the
+  enemy's label (mirrored through the view's centre), full throttle until no enemy is
+  in range and the hull has held for 8 s (at most 60 s), then it brakes. Live, a ship
+  left stopped after a threat stop was destroyed by an NPC in 2 minutes.
   The frame a threat stop was judged on is kept as
   `mining/threat.png` with the labels found in `threat.json`, the only frame a run
   keeps. When the game is not in front it waits for it, up to 5 minutes.

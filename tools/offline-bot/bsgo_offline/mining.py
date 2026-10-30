@@ -45,7 +45,24 @@ RESOURCES = ("Tylium", "Water", "Titanium")
 
 
 class Threat(RuntimeError):
-    """A hostile player near, or the hull falling fast: the run ends at once."""
+    """A hostile player near, or the hull falling fast: the ship retreats and the run ends.
+    `marker`: the enemy's label {"x", "y", ...} when one was seen, to turn away from."""
+    def __init__(self, reason, marker=None):
+        super().__init__(reason)
+        self.marker = marker
+
+
+def away_point(size, marker):
+    """Where a right-click turns the ship away from `marker`: its mirror image through the
+    view's centre, kept inside the view clear of the HUD edges; with no marker (or one at the
+    centre), the right side of the view."""
+    width, height = size
+    cx, cy = width / 2, height * .53
+    if not marker or abs(marker["x"] - cx) + abs(marker["y"] - cy) < .05 * width:
+        return round(width * .78), round(cy)
+    x = min(max(2 * cx - marker["x"], .2 * width), .8 * width)
+    y = min(max(2 * cy - marker["y"], .25 * height), .7 * height)
+    return round(x), round(y)
 
 
 def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_runner, configuration,
@@ -55,6 +72,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                turn_seconds=4., deceleration=2.75, roam_distance=1000., roam_moves=5, turn_views=8, turn_settle=8., lost_seconds=1.5, yield_delay=1.5,
                focused=None, focus_wait=300., delivery_timeout=1.5, weapons_state=None, moving_state=None,
                choose=None, hull_drop=200, hull_window=4., threat_every=2., player_range=3000,
+               retreat_seconds=60., retreat_calm=8.,
                laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns).
@@ -107,6 +125,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         from .weapon_slots import slot_states as read_slots
     lit, rocks, cleaning = {}, [], {"on": False}  # laser slot -> its rock; rocks under fire; cleanup
     g_on = {"on": False}  # G pressed on (all weapons; never in the per-laser mode)
+    retreating = {"on": False}  # a threat's retreat: its turn and thrust pass the hull gate
     limits = {"resources": list(resources), "fire_on": fire_on, "stop_at": stop_at,
               "max_target_distance": max_target_distance, "roam_distance": roam_distance,
               "turn_views": turn_views, "laser_slots": list(laser_slots),
@@ -183,7 +202,51 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     markers = again
                     keep_threat_frame(image, markers)
                     nearest = min(markers, key=lambda m: m["distance"])
-                    raise Threat(f"hostile_near: {nearest['colour']} enemy at {nearest['distance']} m")
+                    raise Threat(f"hostile_near: {nearest['colour']} enemy at {nearest['distance']} m", nearest)
+
+    def retreat(marker):
+        """The user: on a confirmed threat retreat, not fight and not sit still. Lasers off, a
+        right-click away from the enemy (away_point), full throttle; on until no enemy is in
+        range and the hull has not fallen for `retreat_calm` s, at most `retreat_seconds`; the
+        cleanup then brakes. Live, a stopped ship was destroyed by an NPC in 2 minutes."""
+        guard["on"] = False  # the retreat watches for itself
+        weapons(False)
+        lights_out()
+        retreating["on"] = True
+        try:
+            image = capture()
+            if image is not None and marker is not None:
+                x, y = away_point(image.size, marker)
+                click(x, y, "mining_retreat_turn", button="right")
+            moving_state["on"] = True
+            result["final_stop_observed"] = False
+            last = press("PageUp")
+            started = calm = time.monotonic()
+            hull, looked = None, 0.
+            while time.monotonic() - started < retreat_seconds and not canceled():
+                snapshot = fresh(last)
+                if snapshot is not None:
+                    last = snapshot.acquired_at
+                    now_hull = field(snapshot, "hull_current")
+                    if type(now_hull) in (int, float):
+                        if hull is not None and now_hull < hull - 5:
+                            calm = time.monotonic()
+                        hull = now_hull
+                if time.monotonic() - looked >= threat_every:
+                    looked = time.monotonic()
+                    image = capture()
+                    if image is not None:
+                        scale = field(latest(), "hud_scale")
+                        scale = scale.get("scale") if hasattr(scale, "get") else None
+                        if [m for m in enemy_markers(image, scale or image.size[1] / 1665)
+                                if m["distance"] <= player_range]:
+                            calm = time.monotonic()
+                if time.monotonic() - calm >= retreat_calm:
+                    break
+                publish("retreating", hull=hull)
+            decide("retreated", seconds=round(time.monotonic() - started), hull=hull)
+        finally:
+            retreating["on"] = False
 
     def keep_threat_frame(image, markers):
         """The one image a threat stop was judged on, with the labels found, beside the run's
@@ -213,6 +276,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
 
     # Clicks, thrust and G on need a fresh image with at least half the hull; G off and PageDown always go.
     def allowed(record):
+        if retreating["on"] and (record.kind == "mouse_click" or record.key == "PageUp"):
+            return True  # a retreat goes whatever the hull reads
         if record.key == "PageDown" or (record.key == "G" and g_on["on"]) or (
                 record.key in slot_keys and (cleaning["on"] or int(record.key) in lit)):
             return True
@@ -910,6 +975,10 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     except Threat as exc:
         decide("threat", reason=str(exc))
         result.update(state="recorded", reason=str(exc))
+        try:
+            retreat(exc.marker)
+        except Exception as fault:
+            error = f"retreat_failure: {type(fault).__name__}: {fault}"
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
         result.update(state="blocked", reason=error)

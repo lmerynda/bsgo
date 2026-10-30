@@ -263,7 +263,7 @@ class MiningTests(unittest.TestCase):
                 configuration={}, profile="test", frame_size=(2560, 1440), cancel_file=directory / "cancel",
                 scope="synthetic", fire_from=120, fire_on=100, stop_at=70, max_target_distance=250,
                 stall_seconds=1, turn_seconds=.05, deceleration=10, roam_distance=170,
-                **{"yield_delay": 0, "turn_settle": .4, **kwargs})
+                **{"yield_delay": 0, "turn_settle": .4, "retreat_seconds": 2, "retreat_calm": .5, **kwargs})
         return result, passes
 
     def test_the_nearest_wanted_rock_the_scan_found_is_picked_first(self):
@@ -503,6 +503,17 @@ class MiningTests(unittest.TestCase):
             self.assertEqual(result["reason"], "under_attack")
             self.assertEqual(field.dispatcher.keys.count("G"), 2, "lasers off")
             self.assertGreater(field.hull, 2502, "ended before the half-hull floor")
+            # The user: retreat, not sit still. No enemy marker seen, so no turn: full throttle on.
+            keys = [key for key in field.dispatcher.keys if key != "click"]
+            self.assertEqual(keys[keys.index("PageUp"):], ["PageUp", "PageDown"], "thrust, then the cleanup brakes")
+            self.assertIn("retreated", [row["kind"] for row in result["loop"]["decisions"]])
+            self.assertTrue(result["final_stop_observed"])
+
+    def test_the_retreat_turns_away_through_the_view_centre(self):
+        from bsgo_offline.mining import away_point
+        self.assertEqual(away_point((2560, 1440), {"x": 900, "y": 500}), (1660, 1008))
+        self.assertEqual(away_point((2560, 1440), {"x": 100, "y": 100}), (2048, 1008), "kept in the view")
+        self.assertEqual(away_point((2560, 1440), None), (1997, 763), "no enemy seen: the right side")
 
     def test_a_player_label_in_range_ends_the_run(self):
         from PIL import ImageDraw
@@ -515,7 +526,12 @@ class MiningTests(unittest.TestCase):
                        return_value=[{"x": 900, "y": 500, "distance": 449, "colour": "blue"}]):
                 result, _ = self.run_mining(directory, field, frame=frame, roam_moves=1)
             self.assertEqual(result["reason"], "hostile_near: blue enemy at 449 m")
-            self.assertNotIn("PageUp", field.dispatcher.keys)
+            # The user: retreat. A right-click away from the enemy (mirrored through the view's
+            # centre), then full throttle until it is out of range or the hull holds; then brake.
+            self.assertIn(((1660, 1008), "right"), field.dispatcher.buttons)
+            keys = [key for key in field.dispatcher.keys if key != "click"]
+            self.assertEqual(keys[-2:], ["PageUp", "PageDown"])
+            self.assertIn("retreated", [row["kind"] for row in result["loop"]["decisions"]])
             # The frame the stop was judged on is kept beside the report, with the labels found.
             kept = directory / "run" / "mining"
             with Image.open(kept / "threat.png") as threat:
