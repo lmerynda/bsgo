@@ -77,6 +77,11 @@ def gun_optimal(weapons):
     return min(optimal) if optimal else None
 
 
+def laser_slots(weapons):
+    """The slots of the guns and mining lasers (they show an optimal range), in order."""
+    return tuple(sorted(int(slot) for slot, w in weapons.items() if w.get("optimal")))
+
+
 def mining_ranges(weapons, *, fire_from=1200., fire_on=1000., stop_at=700.):
     """Auto-mine's distances from the mining weapons when they read: fire from where the ship
     is up to 90% of their maximum range (less damage past the optimal range, but no flight:

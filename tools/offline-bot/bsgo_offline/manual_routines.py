@@ -204,9 +204,10 @@ class GuardedManualRoutines:
                 frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope, moving_state=moving,
                 frame=frame, focused=self._game_in_front if self.scope == "native" else None)
         if name == "auto_mine":
-            from .loadout import mining_ranges
+            from .loadout import laser_slots, mining_ranges
             from .mining import run_mining
-            distances = mining_ranges(weapons())
+            loadout = weapons()
+            distances = mining_ranges(loadout)
             on_progress(output / "mining")
             guns, moving = {"on": False}, {"on": False}
             def mining_dispatcher(backend, journal):
@@ -217,7 +218,7 @@ class GuardedManualRoutines:
                 observe=self.snapshot_provider, frame=frame, pass_runner=scan_view,
                 configuration=self.configuration, profile=self.profile, frame_size=self.frame_size,
                 cancel_file=cancel_file, scope=self.scope, weapons_state=guns, moving_state=moving, **distances,
-                focused=self._game_in_front if self.scope == "native" else None)
+                laser_slots=laser_slots(loadout), focused=self._game_in_front if self.scope == "native" else None)
         if name == "scan_nearby_unscanned":
             from .visible_scan_probe import run_visible_scan_pass
             on_progress(output)

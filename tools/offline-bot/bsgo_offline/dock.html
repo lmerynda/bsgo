@@ -517,6 +517,7 @@ const DECISION={
   settled:d=>`Came to rest at ${fmt(d.distance)} m (aimed for ${fmt(d.aim)} m)`,
   reaim:d=>`Range grew ${fmt(d.closest)} → ${fmt(d.now)} m → aim again`,
   selection_dropped:()=>'The view held still: selection dropped (C) to free the camera',
+  lasers_on:d=>`${d.resource} at ${d.distance} m → lasers ${(d.slots||[]).join(', ')} on`,
   pitched:d=>`No rocks on this plane → pitched ${d.up?'up':'down'}, looking around again`,
   turn_failed:d=>d.reason==='no_clear_space_to_click'?'No dark space to turn by → move':'The turn did not change the view → move',
   none_after_scan:d=>`Nothing left after ${count(d.turns,'turn')} · ${fmt(d.scanned)} scanned here → move`,

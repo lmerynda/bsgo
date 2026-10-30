@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from bsgo_offline.loadout import gun_optimal, mining_ranges, read_loadout, rocket_range
+from bsgo_offline.loadout import gun_optimal, laser_slots, mining_ranges, read_loadout, rocket_range
 from bsgo_offline.weapon_tooltip import ranges, read_tooltip
 from test_npc_fight import KeyDispatcher
 from test_spectris_farm import Scene
@@ -60,6 +60,11 @@ class LoadoutTests(unittest.TestCase):
             self.assertEqual(scene.dispatcher.keys, [], "hovers only: no click, no key")
             self.assertEqual(rocket_range(weapons, 2680), 2688.89)
             self.assertEqual(gun_optimal(weapons), 1271.11)
+
+    def test_laser_slots_are_the_ones_with_an_optimal_range(self):
+        weapons = {1: {"range": 2688.89, "optimal": None}, 2: {"range": 1595., "optimal": 816.67},
+                   5: {"range": 1595., "optimal": 816.67}, 3: {"range": None, "optimal": None}}
+        self.assertEqual(laser_slots(weapons), (2, 5))
 
     def test_mining_fires_from_most_of_the_reach_and_flies_only_past_it(self):
         self.assertEqual(mining_ranges({}), {"fire_from": 1200., "fire_on": 1000., "stop_at": 700.})

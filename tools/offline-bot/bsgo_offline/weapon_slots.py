@@ -10,6 +10,10 @@ Per slot:
   (inner colour ~(142, 117, 46), green/red ~.82); one that cannot, and every
   slot without a target, is red ((119, 63, 27), ~.53). Gold is the arc, not
   the range: a platform at 3409 m lit rockets gold with a range of 2689 m.
+- `reach`: mining-laser icons say it with red diagonal stripes instead: striped when
+  the laser cannot hit the selected target (out of its arc or its range), plain when
+  it can. Measured 2026-10-29 in Hatir: red-stripe share ~.40 striped and ~.01 plain
+  with the laser off, ~.30 against ~.12-.18 with it firing.
 `slot_centre` is where the mouse rests to show a slot's tooltip (weapon_tooltip).
 """
 import numpy as np
@@ -22,6 +26,7 @@ PLATE_TO_HEX = (4.4, 7.9)    # the hexagon centre is up and left of its plate's 
 RING = (26, 36)              # outline ring radii, native px
 ACTIVE_RING = .2             # share of ring pixels white for an active slot
 GOLD_RATIO = .72             # inner green/red above this: target in the slot's arc
+STRIPES = .22                # red-stripe share below this: a mining laser reaches the target
 SIDES = {"left": (1, 2, 3), "right": (6, 7, 8)}
 
 
@@ -31,7 +36,7 @@ def slot_centre(slot, size, scale):
 
 
 def slot_states(image, scale):
-    """{slot: {"active": bool, "in_arc": bool}} for slots 1-8."""
+    """{slot: {"active": bool, "in_arc": bool, "reach": bool}} for slots 1-8."""
     rgb = np.asarray(image.convert("RGB"), dtype=int)
     size = image.size
     radius = int(round((RING[1] + 4) * scale))
@@ -40,18 +45,22 @@ def slot_states(image, scale):
     ring = (distance > RING[0] * scale) & (distance < RING[1] * scale)
     # Upper inner area: clear of the ammo plate in the middle.
     inner = (distance < 24 * scale) & (yy < -10 * scale)
+    icon_area = (np.abs(xx) < 28 * scale) & (np.abs(yy) < 28 * scale)  # the square the stripes were measured in
     states = {}
     for slot in PLATES:
         cx, cy = slot_centre(slot, size, scale)
         x0, y0 = int(round(cx)) - radius, int(round(cy)) - radius
         patch = rgb[y0:y0 + 2 * radius, x0:x0 + 2 * radius]
         if patch.shape[:2] != ring.shape:
-            states[slot] = {"active": False, "in_arc": False}
+            states[slot] = {"active": False, "in_arc": False, "reach": False}
             continue
         white = patch.min(2) > 215
         mean = patch[inner].mean(0)
+        icon = patch[icon_area]
+        stripes = np.mean((icon[:, 0] > 120) & (icon[:, 1] < .45 * icon[:, 0]))
         states[slot] = {"active": bool(white[ring].mean() > ACTIVE_RING),
-                        "in_arc": bool(mean[1] > GOLD_RATIO * mean[0])}
+                        "in_arc": bool(mean[1] > GOLD_RATIO * mean[0]),
+                        "reach": bool(stripes < STRIPES)}
     return states
 
 

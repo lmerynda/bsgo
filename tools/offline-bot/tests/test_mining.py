@@ -64,7 +64,72 @@ def rows(field, resources=None):
             for p, r in field.rocks.items() if r["hp"] > 0 and (resources is None or r["resource"] in resources)]
 
 
+class LaserField(Field):
+    """Mining lasers on their own keys (2-7): a key toggles its laser, which goes on only at the
+    selected rock and only if that rock is in the laser's `reach`; each laser takes 300 HP/s off
+    its rock, and a rock's lasers go off when it breaks."""
+    def __init__(self, rocks):
+        super().__init__(rocks)
+        self.lasers, self.seen = {slot: None for slot in range(2, 8)}, 0
+
+    def observe(self):
+        with self.lock:
+            keys = self.dispatcher.keys if self.dispatcher else []
+            for key in keys[self.seen:]:
+                if key in ("2", "3", "4", "5", "6", "7"):
+                    slot = int(key)
+                    rock = self.selected
+                    self.lasers[slot] = None if self.lasers[slot] else (
+                        rock if rock and slot in rock["reach"] else None)
+            self.seen = len(keys)
+            now = time.monotonic()
+            for slot, rock in self.lasers.items():
+                if rock:
+                    rock["hp"] -= 300 * (now - self.clock)
+            for slot, rock in self.lasers.items():
+                if rock and rock["hp"] <= 0:
+                    self.lasers[slot] = None
+        return super().observe()
+
+    def read_slots(self, image, scale):
+        self.observe()
+        rock = self.selected
+        return {slot: {"active": self.lasers[slot] is not None, "reach": bool(rock and slot in rock["reach"])}
+                for slot in range(2, 8)}
+
+
 class MiningTests(unittest.TestCase):
+    def test_each_laser_goes_on_a_rock_it_reaches_and_two_rocks_break_together(self):
+        # Live in Hatir: G put all six lasers on one rock and only the 2 whose arc held it fired.
+        with scratch_directory() as directory:
+            field = LaserField({(500, 500): {"identity": "asteroid:hp:5000", "distance": 100, "hp": 900,
+                                             "resource": "Tylium", "reach": {2, 3}},
+                                (900, 300): {"identity": "asteroid:hp:4000", "distance": 90, "hp": 1800,
+                                             "resource": "Water", "reach": {4, 5, 6, 7}}})
+            started = time.monotonic()
+            result, _ = self.run_mining(directory, field, resources=("Tylium", "Water"), targets=2,
+                                        laser_slots=(2, 3, 4, 5, 6, 7), read_slots=field.read_slots)
+            self.assertEqual(result["mined"], {"Tylium": 1, "Water": 1})
+            # Each laser key once, to turn it on; they went off by themselves as the rocks broke.
+            keys = sorted(key for key in field.dispatcher.keys if key != "click")
+            self.assertEqual(keys, ["2", "3", "4", "5", "6", "7"])
+            self.assertNotIn("G", field.dispatcher.keys)
+            on = [row for row in result["loop"]["decisions"] if row["kind"] == "lasers_on"]
+            self.assertEqual([sorted(row["slots"]) for row in on], [[2, 3], [4, 5, 6, 7]])
+            # Together: 900 HP at 600/s and 1800 HP at 1200/s break within about 1.5 s of each other.
+            self.assertLess(time.monotonic() - started, 6)
+            self.assertFalse(result["weapons_left_on"])
+
+    def test_a_rock_no_laser_reaches_is_faced_then_given_up(self):
+        with scratch_directory() as directory:
+            field = LaserField({(500, 500): {"identity": "asteroid:hp:5000", "distance": 100, "hp": 900,
+                                             "resource": "Tylium", "reach": set()}})
+            result, _ = self.run_mining(directory, field, targets=1, laser_slots=(2, 3, 4, 5, 6, 7),
+                                        read_slots=field.read_slots)
+            self.assertEqual(result["targets"][0]["outcome"], "out_of_arcs")
+            self.assertIn(((500, 500), "right"), field.dispatcher.buttons, "turned to the rock first")
+            self.assertEqual([key for key in field.dispatcher.keys if key != "click"], [])
+
     def run_mining(self, directory, field, *, resources=("Tylium",), scans=None, frame=None, rocks_in_view=True,
                    **kwargs):
         """`rocks_in_view`: a blank fixture frame has no rock cluster to fly to; stand one in
@@ -134,16 +199,24 @@ class MiningTests(unittest.TestCase):
     def test_the_yield_is_read_off_the_combat_log_after_a_kill(self):
         from pathlib import Path
         sample = Path(__file__).parents[1] / "bsgo_offline" / "data" / "combat-log" / "yield-tylium-7873.png"
-        log = Image.new("RGB", (3840, 2160))
-        log.paste(Image.open(sample), (105, 1480))
+        # The line scrolls up the log as damage lines come in (live: one 3105 line read for two rocks).
+        logs = []
+        for top in (1480, 1444):
+            log = Image.new("RGB", (3840, 2160))
+            log.paste(Image.open(sample), (105, top))
+            logs.append(log)
+        calls = [0]
+        def frame():
+            calls[0] += 1
+            return logs[calls[0] % 2].copy()
         with scratch_directory() as directory:
             field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 900,
                                         "resource": "Tylium"},
                            (900, 500): {"identity": "asteroid:hp:4000", "distance": 110, "hp": 900,
                                         "resource": "Tylium"}})
-            result, _ = self.run_mining(directory, field, frame=lambda: log.copy(), roam_moves=0)
+            result, _ = self.run_mining(directory, field, frame=frame, roam_moves=0)
             self.assertEqual([entry["yield"] for entry in result["targets"]], [7873, None],
-                             "the same line after the second kill is not counted twice")
+                             "the same line after the second kill is not counted twice, scrolled or not")
             self.assertEqual(result["yield"], {"Tylium": 7873})
             self.assertEqual(list((directory / "run").rglob("yield-*.png")), [], "no screenshots kept")
             self.assertFalse(result["weapons_left_on"])
