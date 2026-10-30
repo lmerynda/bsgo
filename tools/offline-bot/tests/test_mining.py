@@ -144,6 +144,33 @@ class MiningTests(unittest.TestCase):
             self.assertNotIn("right", [button for _, button in field.dispatcher.buttons])
             self.assertEqual([key for key in field.dispatcher.keys if key != "click"], [])
 
+    def test_the_next_pass_from_this_spot_leaves_the_points_the_last_one_learnt(self):
+        # Live: each pass from one spot re-clicked the same empty points and far rocks.
+        with scratch_directory() as directory:
+            # The pass's Water rock is mined, then the next pass looks from the same spot.
+            field = Field({(400, 400): {"identity": "asteroid:hp:4000", "distance": 100, "hp": 900, "resource": "Water"}})
+            calls = []
+            def scan(path, stop_when=None, **options):
+                calls.append(options)
+                return {"reason": "visible_pass_complete", "visible_scan": {"rows": [
+                    {"point": [100, 100], "status": "selection_unverified"},
+                    {"point": [200, 200], "status": "beyond_reach", "distance": 1800},
+                    {"point": [300, 300], "status": "already_scanned", "resource": "Tylium", "distance": 500},
+                    {"point": [400, 400], "status": "already_scanned", "resource": "Water", "distance": 500}]}}
+            def dispatcher(backend, journal):
+                field.dispatcher = KeyDispatcher(backend, on_click=field.on_click)
+                return field.dispatcher
+            with patch("bsgo_offline.mining.scanned_rocks", side_effect=lambda image, wanted: []):
+                run_mining(directory / "run", resources=("Water",), dispatcher_factory=dispatcher,
+                    observe=field.observe, frame=lambda: Image.new("RGB", (2560, 1440)), pass_runner=scan,
+                    configuration={}, profile="test", frame_size=(2560, 1440), cancel_file=directory / "cancel",
+                    scope="synthetic", fire_from=120, fire_on=100, stop_at=70, max_target_distance=250,
+                    turn_seconds=.05, turn_settle=.4, yield_delay=0, fly=False, roam_moves=0)
+            self.assertEqual(calls[0]["skip"], [])
+            self.assertEqual(calls[0]["scan_within"], 120, "a ship that stays put scans only what it can mine")
+            # The wanted Water rock is not learnt away; the rest are.
+            self.assertEqual(calls[1]["skip"], [(100, 100), (200, 200), (300, 300)])
+
     def test_without_flying_a_rock_beyond_firing_range_is_left_and_the_run_ends(self):
         # Live in Hatir: approaches to rocks 1.7-2 km out rammed rocks on the way.
         with scratch_directory() as directory:
@@ -210,7 +237,7 @@ class MiningTests(unittest.TestCase):
 
     def _run_mining(self, directory, field, *, resources=("Tylium",), scans=None, frame=None, tinted=True, **kwargs):
         passes = []
-        def scan(path, stop_when=None, colour_within=None):
+        def scan(path, stop_when=None, **options):
             passes.append(path)
             return scans() if scans else {"reason": "visible_pass_complete"}
         def dispatcher(backend, journal):
@@ -240,7 +267,7 @@ class MiningTests(unittest.TestCase):
             with patch("bsgo_offline.mining.scanned_rocks",
                        side_effect=lambda image, wanted: rows(field, wanted) if scanned[0] else []):
                 passes = []
-                def scan(path, stop_when=None, colour_within=None):
+                def scan(path, stop_when=None, **options):
                     passes.append(path)
                     return scans()
                 def dispatcher(backend, journal):

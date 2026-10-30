@@ -138,7 +138,8 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                           profile, expected_window_id, frame_size, expected_scene,
                           configuration=None, scope='native', safe_scene_assessed=False,
                           cancel_file=None, scene_recognizer_factory=VisibleSceneRecognizer, stop_when=None,
-                          unchanged_after=1.2, confirm=False, colour_within=None, z_again=2.5, z_presses=3):
+                          unchanged_after=1.2, confirm=False, colour_within=None, z_again=2.5, z_presses=3,
+                          skip=(), scan_within=None):
     """`confirm`: wait for two matching readings before Z and for the scan colour after it.
     Off (the default) one reading of a newly selected asteroid is enough and the pass moves
     on right after Z; the colours are read off the rocks later (Auto-mine picks by colour).
@@ -151,6 +152,10 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
     A watched rock (`confirm`, or within `colour_within`) whose colour has not shown
     `z_again` seconds after Z gets Z again, up to `z_presses` in all: no energy check
     comes first.
+
+    `skip`: points (screen x, y) not to click: earlier passes from this spot learnt them.
+    `scan_within`: rocks farther than this get no Z (status beyond_reach): a ship that stays
+    put cannot mine them. Live, one rock at 1844 m got a Z in each of seven passes.
 
     `stop_when(row)`: end the pass at the first scanned row it accepts (Auto-mine: a wanted
     rock in firing range is mined at once; live, a Water rock scanned at 600 m waited while the
@@ -166,6 +171,7 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
     store = SnapshotStore()
     source = worker = backend = dispatcher = None
     rows, attempted, far, shunned = [], [], [], []  # shunned: clicks that left a non-asteroid selected
+    attempted.extend({'x': x, 'y': y} for x, y in skip)
     healthy_at = [time.monotonic()]  # when the last readable frame came (unreadable())
     progress = {'rows':rows, 'clicks_sent':0, 'scan_inputs_sent':0, 'view_settles':0, 'scope':'current_stopped_view'}
     result = {'state':'blocked', 'reason':'not_started', 'visible_scan':progress, 'mining_ready':False}
@@ -375,6 +381,8 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
             elif pin['distance'] > 4000:
                 row.update(status='outside_scanner_range',distance=pin['distance'])
                 far.append(dict(candidate))
+            elif scan_within is not None and pin['distance'] > scan_within and scene['scan_state']!='scanned':
+                row.update(status='beyond_reach',distance=pin['distance'])
             elif scene['scan_state']=='scanned':
                 row.update(status='already_scanned',resource=scene['resource'],distance=pin['distance'])
                 # Read off the selected rock's marker icon, whatever the light on the rock: live, Water

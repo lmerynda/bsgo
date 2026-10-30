@@ -99,7 +99,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     guard = {"on": True, "hull": deque(), "looked": 0.}  # the threat watch (watch()); off for cleanup
     prefer = [None]  # the nearest wanted rock the last scan pass found: its row (point, resource, distance)
     # This spot: views turned to, scanned rocks seen, the first view (a full circle brings it back).
-    spot = {"turns": 0, "scanned": 0, "first": None, "turning": True, "dark_turns": 0, "pitches": 0}
+    # skip: points the passes from here learnt to leave (nothing there, not wanted, out of reach, empty).
+    spot = {"turns": 0, "scanned": 0, "first": None, "turning": True, "dark_turns": 0, "pitches": 0, "skip": []}
     # The panel's decision graph: the rock being worked on and the latest choices, newest last.
     decisions, current, shown = deque(maxlen=12), [None], [None]
     laser_slots = tuple(laser_slots or ())
@@ -676,6 +677,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             decide("turn_failed", reason="view_did_not_change")
             return False
         spot["turns"] += 1
+        spot["skip"] = []  # a new view: the points learnt are elsewhere now
         around = same_view(spot["first"], last)
         decide("turned", view=spot["turns"] + 1, around=around)
         return not around
@@ -691,7 +693,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             return False
         heading = {**heading, "kind": "random_rocks"}
         click(heading["x"], heading["y"], "mining_roam_heading", button="right")
-        spot.update(turns=0, scanned=0, first=None, turning=True, dark_turns=0, pitches=0)
+        spot.update(turns=0, scanned=0, first=None, turning=True, dark_turns=0, pitches=0, skip=[])
         time.sleep(turn_seconds)
         check_threats()
         moving_state["on"] = True
@@ -794,6 +796,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 wait_focus()
                 # A wanted rock scanned in firing range ends the pass: mine it now, scan the rest later.
                 outcome = pass_runner(output / f"scan-{result['scans'] + 1:03d}", colour_within=fire_from,
+                                      skip=list(spot["skip"]), scan_within=None if fly else fire_from,
                                       stop_when=lambda row: row.get("resource") in resources
                                       and (row.get("distance") or 1e9) <= fire_from)
                 result["scans"] += 1
@@ -815,6 +818,13 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                         and row.get("point")
                         and row.get("resource") in resources and type(row.get("distance")) in (int, float)]
                 prefer[0] = min(near, key=lambda row: row["distance"]) if near else None
+                # Learnt here: points with nothing on them, rocks not wanted, out of reach, or empty
+                # (no colour after the Z presses). Live, each pass re-clicked the same ones.
+                spot["skip"] += [tuple(row["point"]) for row in rows if row.get("point") and (
+                    row.get("status") in ("selection_unverified", "scan_sent_result_unverified", "beyond_reach",
+                                          "outside_scanner_range")
+                    or row.get("status") in ("already_scanned", "scan_color_observed")
+                    and row.get("resource") not in resources)]
                 far = [row for row in rows if row.get("status") == "outside_scanner_range" and row.get("distance")]
                 spot["scanned"] += sum(row.get("status") in ("scan_color_observed", "already_scanned") for row in rows)
                 decide("scanned", found=sum(row.get("status") == "scan_color_observed" for row in rows),

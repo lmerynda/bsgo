@@ -75,7 +75,7 @@ class SceneReader:
 
 class VisibleScanTests(unittest.TestCase):
     def run_pass(self,directory,source,*,cancel_click=False,reader=SceneReader,stop_when=None,confirm=True,
-                 colour_within=None):
+                 **options):
         cancel=directory/'cancel'
         dispatchers=[]
         def dispatcher(backend,journal):
@@ -99,7 +99,7 @@ class VisibleScanTests(unittest.TestCase):
             profile=PROFILE,expected_window_id='42:17',frame_size=(2560,1440),
             expected_scene={'context':{'layout':PROFILE},'hull_max':5000},
             safe_scene_assessed=True,scope='synthetic',cancel_file=cancel,
-            scene_recognizer_factory=reader,stop_when=stop_when,confirm=confirm,colour_within=colour_within)
+            scene_recognizer_factory=reader,stop_when=stop_when,confirm=confirm,**options)
         return result,dispatchers
 
     def test_select_verify_scan_once_and_record_color(self):
@@ -193,6 +193,22 @@ class VisibleScanTests(unittest.TestCase):
         with scratch_directory() as directory:
             result,_=self.run_pass(directory,SceneSource(),reader=Sliding)
             self.assertEqual(result['visible_scan']['rows'][0]['status'],'scan_color_observed',result)
+
+    def test_points_learnt_earlier_are_not_clicked_and_far_rocks_get_no_z(self):
+        # Live: one rock at 1844 m got a Z in each of seven passes from the same spot.
+        class TwoRocks(SceneReader):
+            def __call__(self, sample):
+                result = super().__call__(sample)
+                self.scenes[sample.acquisition_sequence]['candidates'] = [{'x':500,'y':500,'area':100},
+                                                                           {'x':900,'y':300,'area':100}]
+                return result
+        with scratch_directory() as directory:
+            result, _ = self.run_pass(directory, SceneSource(), reader=TwoRocks, confirm=False,
+                                      skip=[(900, 300)], scan_within=600)
+            rows = result['visible_scan']['rows']
+            self.assertEqual([row['point'] for row in rows], [[500, 500]], "the learnt point is left")
+            self.assertEqual((rows[0]['status'], rows[0]['distance']), ('beyond_reach', 800))
+            self.assertEqual(result['visible_scan']['scan_inputs_sent'], 0)
 
     def test_low_energy_still_presses_z(self):
         # The user: Z is just a scan; no energy check comes first.
