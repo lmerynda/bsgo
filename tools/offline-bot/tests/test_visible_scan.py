@@ -74,7 +74,7 @@ class SceneReader:
 
 
 class VisibleScanTests(unittest.TestCase):
-    def run_pass(self,directory,source,*,cancel_click=False,reader=SceneReader,stop_when=None):
+    def run_pass(self,directory,source,*,cancel_click=False,reader=SceneReader,stop_when=None,confirm=True):
         cancel=directory/'cancel'
         dispatchers=[]
         def dispatcher(backend,journal):
@@ -95,7 +95,7 @@ class VisibleScanTests(unittest.TestCase):
             profile=PROFILE,expected_window_id='42:17',frame_size=(2560,1440),
             expected_scene={'context':{'layout':PROFILE},'hull_max':5000},
             safe_scene_assessed=True,scope='synthetic',cancel_file=cancel,
-            scene_recognizer_factory=reader,stop_when=stop_when)
+            scene_recognizer_factory=reader,stop_when=stop_when,confirm=confirm)
         return result,dispatchers
 
     def test_select_verify_scan_once_and_record_color(self):
@@ -201,6 +201,21 @@ class VisibleScanTests(unittest.TestCase):
                                       stop_when=lambda row: row['resource'] == 'Water' and row['distance'] <= 817)
             self.assertEqual(result['reason'], 'wanted_rock_scanned')
             self.assertEqual(result['visible_scan']['clicks_sent'], 1)
+
+    def test_without_confirmation_one_new_reading_is_enough_and_z_does_not_wait(self):
+        # Live, the waits took 3.5 s before Z and 5.7 s after it per scanned rock.
+        class TwoRocks(SceneReader):
+            def __call__(self, sample):
+                result = super().__call__(sample)
+                self.scenes[sample.acquisition_sequence]['candidates'] = [{'x':500,'y':500,'area':100},
+                                                                           {'x':900,'y':300,'area':100}]
+                return result
+        with scratch_directory() as directory:
+            started = time.monotonic()
+            result, _ = self.run_pass(directory, SceneSource(), reader=TwoRocks, confirm=False)
+            self.assertEqual(result['visible_scan']['scan_inputs_sent'], 1)
+            self.assertEqual(result['visible_scan']['rows'][0]['status'], 'scan_sent_result_unverified')
+            self.assertLess(time.monotonic() - started, 6, "no 6 s wait for the colour")
 
     def test_known_scanned_selection_is_recorded_without_input(self):
         with scratch_directory() as directory:

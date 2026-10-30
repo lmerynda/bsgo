@@ -98,8 +98,13 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                           profile, expected_window_id, frame_size, expected_scene,
                           configuration=None, scope='native', safe_scene_assessed=False,
                           cancel_file=None, scene_recognizer_factory=VisibleSceneRecognizer, stop_when=None,
-                          unchanged_after=1.2):
-    """`stop_when(row)`: end the pass at the first scanned row it accepts (Auto-mine: a wanted
+                          unchanged_after=1.2, confirm=False):
+    """`confirm`: wait for two matching readings before Z and for the scan colour after it.
+    Off (the default) one reading of a newly selected asteroid is enough and the pass moves
+    on right after Z; the colours are read off the rocks later (Auto-mine picks by colour).
+    Live, per scanned rock the waits took 3.5 s before Z and 5.7 s after it.
+
+    `stop_when(row)`: end the pass at the first scanned row it accepts (Auto-mine: a wanted
     rock in firing range is mined at once; live, a Water rock scanned at 600 m waited while the
     pass went on scanning)."""
     width, height = frame_size
@@ -190,6 +195,10 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                     nearby(candidate, proposal, 25) for proposal in scene['candidates'])
                     or candidate.get('selected') is True and marker_matches(scene, candidate))
             reading, reason = target_reading(snapshot, time.monotonic(), for_scan=True)
+            if not confirm:
+                return (record.kind == 'key_down' and record.key == 'Z' and reason is None
+                        and same_target(pin, reading) and reading['distance'] <= 4000
+                        and energy_available(snapshot))
             return (record.kind == 'key_down' and record.key == 'Z' and reason is None
                     and same_target(pin, reading) and abs(pin['distance']-reading['distance']) <= 5
                     and reading['distance'] <= 4000 and marker_matches(scene, candidate)
@@ -277,6 +286,10 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                         # Live, four in five clicks did this and each waited the full 4 s.
                         progress['nothing_selected'] = progress.get('nothing_selected', 0) + 1
                         break
+                    if not confirm and snapshot.acquired_at > clicked_at and not reason and (
+                            before is None or candidate.get('selected') or not same_target(before, reading)):
+                        pin = reading  # a newly selected asteroid: enough
+                        break
                     if snapshot.acquired_at <= clicked_at or reason or not marker_matches(scene,candidate,follow=True):
                         first = None
                         continue
@@ -315,7 +328,7 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                 scanned_at = delivered(requests,time.monotonic()+2)
                 progress['scan_inputs_sent'] += 1
                 row['status']='scan_sent_result_unverified'
-                deadline = time.monotonic()+6
+                deadline = time.monotonic()+(6 if confirm else 0)
                 while time.monotonic() < deadline:
                     snapshot, scene = next_image(deadline+2)
                     reading, reason = target_reading(snapshot,time.monotonic(),for_scan=True)
