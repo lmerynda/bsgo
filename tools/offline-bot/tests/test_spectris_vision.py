@@ -62,6 +62,29 @@ class MarkerTests(unittest.TestCase):
         self.assertFalse([m for m in markers if 1370 <= m["label"][1] <= 1400], "nothing on the name's row")
         self.assertIn(2487, [m["distance"] for m in markers])
 
+    def test_a_label_spoiled_by_scenery_against_a_digit_is_dropped_not_cut_short(self):
+        # Live: a rock against the last digit of "3915" left "391", a threat stop at 391 m.
+        import json
+        import numpy as np
+        from bsgo_offline.hud_scale import ScaledFont
+        from bsgo_offline.spectris_vision import _labels
+        sets = json.loads((Path(__file__).resolve().parents[1] / "bsgo_offline" / "scaled-hud-font.json")
+                          .read_text(encoding="utf-8"))["sets"]
+        glyphs = next(s for s in sets if s["name"].startswith("marker-label"))["glyphs"]
+        def label(blob):
+            mask = np.zeros((30, 120), bool)
+            x = 10
+            for char in "3915":
+                rows = np.array([[c == "1" for c in row] for row in glyphs[char][0]])
+                mask[5:5 + rows.shape[0], x:x + rows.shape[1]] = rows
+                x += rows.shape[1] + 3
+            if blob:
+                mask[6:22, x - 1:x + 14] = True  # a rock touching the 5
+            return mask
+        font = ScaledFont()
+        self.assertEqual([found[-1] for found in _labels(label(False), 1.2972, font)], [3915])
+        self.assertEqual(_labels(label(True), 1.2972, font), [], "unreadable, not 391")
+
     def test_a_hostile_players_blue_label_reads_with_its_distance(self):
         # Live 4K Exrun: this player then destroyed the mining ship in 40 s.
         self.assertEqual(player_markers(image("oct29-4k-hostile-player-449.png"), 1.2972),

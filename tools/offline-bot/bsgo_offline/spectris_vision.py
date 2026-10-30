@@ -40,15 +40,22 @@ def _labels(mask, scale, font):
     """Runs of 3-5 digits in one band of yellow, as [(left, top, right, bottom, number)].
 
     Names and brackets read as non-digits and break a run, so a label beside
-    other yellow still counts on its own."""
+    other yellow still counts on its own. A run with a glyph of digit height that
+    reads as no digit right before or after it is dropped, not cut short: live, a
+    rock against the last digit of "3915" left "391", and a threat stop for an
+    enemy at 391 m."""
     columns = mask.any(0)
     edges = np.flatnonzero(np.diff(np.r_[False, columns, False]))
-    found, run = [], []
+    found, run, spoiled = [], [], {"run": False, "right": None}
     def add(part):
         text = "".join(char for char, *_ in part)
         if 3 <= len(text) <= 5 and text[0] != "0":
             found.append((part[0][1], min(r[2] for r in part), part[-1][3], max(r[4] for r in part), int(text)))
     def flush():
+        if spoiled["run"]:
+            run.clear()
+            spoiled["run"] = False
+            return
         if 6 <= len(run) <= 10:
             # Two labels touching ("2532" right against "2467"): split at the widest gap.
             cut = max(range(1, len(run)), key=lambda i: run[i][1] - run[i - 1][3])
@@ -75,10 +82,18 @@ def _labels(mask, scale, font):
         # Any digit will do: the label's renderings vary (a 3 scored nearer an 8), and the
         # value is only reported. Letters of names still miss every digit.
         char = font.classify(glyph, scale, margin=0) if glyph.shape[0] <= LABEL_HEIGHT[1] * scale else None
+        digit = char is not None and char.isdigit()
+        if not digit and glyph.shape[0] <= LABEL_HEIGHT[1] * scale:
+            # A spoiled glyph against a run: the number it belongs to cannot be read whole.
+            if run and left - run[-1][3] <= 8 * scale:
+                spoiled["run"] = True
+            spoiled["right"] = int(right)
         # The second half of a split glyph starts the touching label.
-        if char is None or not char.isdigit() or touching or run and left - run[-1][3] > 8 * scale:
+        if not digit or touching or run and left - run[-1][3] > 8 * scale:
             flush()
-        if char is not None and char.isdigit():
+        if digit:
+            if not run and spoiled["right"] is not None and left - spoiled["right"] <= 8 * scale:
+                spoiled["run"] = True
             run.append((char, int(left), int(rows[0]), int(right), int(rows[-1]) + 1))
     flush()
     return found
