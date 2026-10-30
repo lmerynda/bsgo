@@ -1067,50 +1067,46 @@ where the field ends, so watch it.
 
 **Auto-mine** (`auto_mine`, panel button under the Mine: Tylium / Water /
 Titanium toggles, remembered per browser; CLI `start auto_mine --resources
-Tylium`) mines scanned asteroids of the chosen resources (`mining.py`). It finds
-scanned rocks by their scan colour (`visible_scan_vision.scanned_rocks`), clicks
-one and checks the HUD: an asteroid, of a chosen resource when the marker colour
-reads. Within 1.2 km the ship stays and fires (G). Up to 2 km it right-clicks
-the rock where its selection brackets are now (the camera follows the selected
-target, so where it was picked goes stale), which turns the ship toward it, and
-right-clicks it again when the range stops falling for 3 s; live, a left click on
-dark space beside it set a heading that flew past. It throttles up, turns
-G on at 1 km and presses PageDown when range minus the coast (v^2 / 5.5 m) is
-700 m, to end 600-800 m out. HP is watched: when the asteroid is gone G goes off
-(G stays on after a kill), and HP not falling for 12 s gives the target up.
-The target counts as lost or gone only after 1.5 s without a reading: live, one
-unreadable frame stopped an approach 1.95 km out. A rock passed within 1.3 km is mined where the ship stops.
-After each kill it reads the yield off the chat's Combat Log tab (switch the chat
-to it): the white line "+ 7873 X Tylium (Faction bonus: +715)", whose amount
-already includes the bonus (`combat_log.py`; digit templates cut from real 4K
-damage lines, an unmatched glyph is not guessed, no image is kept). The panel
-shows rocks and units per resource; the quest counters are no record, as they
-stop at their limit and vanish when done. A click or key refused by the half-hull
-gate at the instant of delivery is sent again on a fresh image, twice.
-Energy recovers to 80% between targets. With nothing in reach it runs one scan
-pass (again, up to 3 times, when something moving through the view cut it short
-or the pass was refused for want of a readable still scene). Rocks are
-everywhere now, so moving costs more time than looking around:
-- **Turn before moving.** Still nothing in reach, the stopped ship turns in
-  place to the next view and scans and mines that view. The turn is a click on
-  dark space near the right edge, clear of rocks and the target card
-  (`visible_scan_vision.turn_point`).
-- **Checked turns.** A turn counts only when the view changes and then holds
-  still. It stops after a full circle (the first view at this spot comes back)
-  or 8 turns. A turn that does not change the view (the camera can stay on a
-  selected target) falls back to a move.
-- **Random move.** Only after looking all around does it fly up to 1 km,
-  toward a rock cluster picked at random (`dense_heading(choose=...)`), at most
-  five empty moves in a row.
-Half the hull or less ends
-it; G off and PageDown get through after a stop. When the game is not in front
-it waits for it, up to 5 minutes; G off and PageDown wait too, even after a stop
-(the input dispatcher refuses any key, fatally, while another window is in front).
+Tylium Water Titanium`) mines scanned asteroids of the chosen resources
+(`mining.py`). Before the first run in a game window it reads each weapon's
+tooltip (`loadout.py`); the mining lasers' ranges set the distances.
+- **Picking.** Scanned rocks are found by their tint (`scanned_rocks`, with dark
+  Water tints too) or, when a scan pass leaves one selected, by its marker icon.
+  A click must show an asteroid of a chosen resource on the HUD. One within
+  firing range (80% of the lasers' reach, 1276 m with 1595 m lasers) is taken at
+  once; a farther one, up to 2 km, only when no other in view is nearer.
+- **Lasers.** Each laser goes on by its own key (2-7), only at a rock it can reach:
+  a laser icon shows red stripes when the selected rock is out of its arc or range
+  (`weapon_slots.slot_states`, `reach`). Idle lasers go on further scanned rocks in
+  view, up to three rocks at once. A rock counts as mined when its lasers go off by
+  themselves; one not breaking in 180 s has its lasers switched off. Lasers are
+  always switched off by their keys, never G. Energy is not waited for.
+- **Approach.** A farther rock is right-clicked where its brackets are (the ship
+  turns to it); the ship throttles up and presses PageDown at 1 km, whatever the
+  coast estimate says: the line ship's inertia carries it in (live, braking at
+  650-710 m rammed rocks for 2500-2800 hull). Re-aims when the range grows.
+- **Yield.** After a kill the yield is read off the chat's Combat Log tab (switch
+  the chat to it): "+ 7873 X Tylium (Faction bonus: +715)" (`combat_log.py`).
+- **Nothing in reach.** It runs a scan pass: rocks it can mine or fly to get Z
+  (again when no result shows); points learnt from this spot (nothing there, not
+  wanted, too far, empty) are skipped by the next passes; a click that selects a
+  non-asteroid (a planetoid) rules out its surroundings; small lit specks of
+  debris are not proposed. Still nothing: it turns in place to the next view (up
+  to 8, or a full circle), then flies up to 1 km toward a rock cluster, at most
+  five empty moves in a row; with no cluster in view it pitches up, then down.
+- **Safety.** Half the hull or less, a hull drop of 200 in 4 s, or a blue (player)
+  label within 3 km ends the run, the ship stopped and the lasers off. When the
+  game is not in front it waits for it, up to 5 minutes.
+- **Timing and history.** `python -m bsgo_offline.run_timing <run folder>` sums a
+  run's steps and scan passes, worst first. Each finished run is loaded into
+  `logs/wingman.sqlite` (`stats.py`): `stats daily`, `stats runs` (rocks per 12
+  minutes per run) and `stats sectors` (the sector read off the top bar,
+  `sector.py`).
 
 **Decision graph.** In Asteroids mode the panel draws the running loop, Auto-mine
 or Scan field, as a row of boxes left to right under a bracket back to the start
 (`dock.html`, `renderGraph`):
-- **Steps.** Auto-mine is Recharge → Pick → Approach → Mine → Collect, with Scan →
+- **Steps.** Auto-mine is Pick → Approach → Mine → Collect, with Scan →
   Turn → Move as the fallback row under Pick. Scan field is Scan → Turn → Move → Stop.
   Boxes carry a short name; each box's rule is its tooltip.
 - **Current step.** The current box is lit and shows only its live reading

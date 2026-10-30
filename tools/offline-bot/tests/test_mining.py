@@ -168,21 +168,30 @@ class MiningTests(unittest.TestCase):
                     observe=field.observe, frame=lambda: Image.new("RGB", (2560, 1440)), pass_runner=scan,
                     configuration={}, profile="test", frame_size=(2560, 1440), cancel_file=directory / "cancel",
                     scope="synthetic", fire_from=120, fire_on=100, stop_at=70, max_target_distance=250,
-                    turn_seconds=.05, turn_settle=.4, yield_delay=0, fly=False, roam_moves=0)
+                    turn_seconds=.05, turn_settle=.4, yield_delay=0, roam_moves=0)
             self.assertEqual(calls[0]["skip"], [])
-            self.assertEqual(calls[0]["scan_within"], 120, "a ship that stays put scans only what it can mine")
+            self.assertEqual(calls[0]["scan_within"], 250, "no Z for rocks too far to fly to")
             # The wanted Water rock is not learnt away; the rest are.
             self.assertEqual(calls[1]["skip"], [(100, 100), (200, 200), (300, 300)])
 
-    def test_without_flying_a_rock_beyond_firing_range_is_left_and_the_run_ends(self):
-        # Live in Hatir: approaches to rocks 1.7-2 km out rammed rocks on the way.
+    def test_a_rock_in_firing_range_is_preferred_over_a_farther_one_seen_first(self):
+        # Fewer and shorter flights: live in Hatir, flights 1.7-2 km long rammed rocks on the way.
         with scratch_directory() as directory:
-            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 200, "hp": 1500,
-                                        "resource": "Water"}})
-            result, _ = self.run_mining(directory, field, resources=("Water",), fly=False)
-            self.assertEqual(result["reason"], "nothing_in_reach_here")
-            self.assertNotIn("PageUp", field.dispatcher.keys)
-            self.assertEqual(result["targets"], [])
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 220, "hp": 900, "resource": "Water"},
+                           (900, 500): {"identity": "asteroid:hp:4000", "distance": 90, "hp": 900, "resource": "Water"}})
+            result, _ = self.run_mining(directory, field, resources=("Water",), targets=1)
+            self.assertEqual(result["targets"][0]["identity"], "asteroid:hp:4000")
+            self.assertNotIn("PageUp", field.dispatcher.keys, "no flight: one was in range")
+
+    def test_with_none_in_range_the_nearest_farther_rock_is_flown_to(self):
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 240, "hp": 900, "resource": "Water"},
+                           (900, 500): {"identity": "asteroid:hp:4000", "distance": 160, "hp": 1500, "resource": "Water",
+                                        "reach": 100}})
+            result, _ = self.run_mining(directory, field, resources=("Water",), targets=1)
+            entry = result["targets"][0]
+            self.assertEqual((entry["identity"], entry["approach"]), ("asteroid:hp:4000", "in_range"))
+            self.assertIn("PageUp", field.dispatcher.keys)
 
     def test_an_approach_brakes_at_brake_at_whatever_the_coast_estimate_says(self):
         # The user: brake at 1 km; live in Hatir, braking by the estimate rammed rocks.
