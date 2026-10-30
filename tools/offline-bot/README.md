@@ -1066,9 +1066,14 @@ Every Z was counted by the game's scan quest. It does not see obstacles or know
 where the field ends, so watch it.
 
 **Auto-mine** (`auto_mine`, panel button under the Mine: Tylium / Water /
-Titanium toggles, remembered per browser; CLI `start auto_mine --resources
-Tylium Water Titanium`) mines scanned asteroids of the chosen resources
-(`mining.py`). Before the first run in a game window it reads each weapon's
+Titanium toggles; CLI `start auto_mine`) mines scanned asteroids of the chosen
+resources (`mining.py`). The choice is one state the dashboard keeps
+(`mining-resources.json` in the runs folder, across restarts): the panel's toggles
+show and set it, `wingman resources` shows it and `wingman resources Water
+Titanium` sets it, `wingman status` lists it, and a start without resources takes
+it (`start auto_mine --resources ...` sets it too). API: `GET`/`POST
+/api/mining-resources` (`{"resources": [...]}`), and `mining_resources` in
+`/api/manual-actions`. Before the first run in a game window it reads each weapon's
 tooltip (`loadout.py`); the mining lasers' ranges set the distances.
 - **Picking.** Scanned rocks are found by their tint (`scanned_rocks`, with dark
   Water tints too) or, when a scan pass leaves one selected, by its marker icon.

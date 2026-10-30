@@ -40,6 +40,8 @@ const posts=[];
 async function fakeFetch(url,options={}){
   if(S.down)throw new Error('connection refused');
   if(options.method==='POST'){const body=JSON.parse(options.body);posts.push({url,body});
+    if(url==='/api/mining-resources'){S.actions={...S.actions,mining_resources:body.resources};
+      return {json:async()=>({accepted:true,resources:body.resources})};}
     const reply=S.replies[body.action]||{accepted:true};
     if(body.action==='enable_manual_actions' && reply.accepted){S.startup={...S.startup,action_control:{enabled:true,paused:false}};
       if(S.actions)S.actions={...S.actions,paused:false};}
@@ -95,17 +97,23 @@ const scenarios={
     assert.match(el('graph-trail').children[0].children[1].textContent,/Rockets 6-8 at the right platform · 2,617 m/);
   },
   async mining_needs_a_resource_and_sends_the_chosen_ones(){
-    // The fake page has no storage, so Tylium is the default choice.
-    await boot(connected(),readyActions({routines:{...readyActions().routines,auto_mine:{...idleRoutine}}}));
-    assert.equal(el('r-Tylium').checked,true);
-    el('r-Tylium').checked=false;el('r-Tylium').fire('change');await poll();
+    // The toggles show the dashboard's one selection (the CLI's too) and write to it.
+    await boot(connected(),readyActions({mining_resources:['Tylium'],routines:{...readyActions().routines,auto_mine:{...idleRoutine}}}));
+    assert.equal(el('r-Tylium').checked,true);assert.equal(el('r-Water').checked,false);
+    posts.length=0;el('r-Tylium').checked=false;el('r-Tylium').fire('change');await flush();
+    assert.equal(posts.length,0,'an empty choice is not stored');
     assert.equal(small('auto_mine'),'Pick at least one resource to mine.');
-    tick('r-Water');await poll();
+    tick('r-Water');await flush();
+    assert.deepEqual(posts,[{url:'/api/mining-resources',body:{resources:['Water']}}]);
+    await poll();
     assert.equal(small('auto_mine'),'Ready · Water');
     posts.length=0;await click('k-auto_mine');
     const start=posts.find(row=>row.body.action==='start');
     assert.deepEqual(start.body.request.resources,['Water']);
     assert.equal(start.body.routine,'auto_mine');
+    // Set from the CLI: the toggles follow on the next poll.
+    S.actions={...S.actions,mining_resources:['Water','Titanium']};await poll();
+    assert.deepEqual(['Tylium','Water','Titanium'].map(r=>el('r-'+r).checked),[false,true,true]);
   },
   async status_not_connected(){
     await boot({phase:'not_connected',retry_available:true,reason:'game_connection_not_attached',action_control:{enabled:false}},{routines:{}});

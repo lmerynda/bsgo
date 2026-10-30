@@ -370,6 +370,35 @@ class ObserverIndex:
                         and _inside(path, directory)) else None
 
 
+class MiningSelection:
+    """The resources Auto-mine takes: one state for the panel, the CLI and a start request
+    without resources, kept in `path` (JSON) across restarts. The user: "both control
+    surfaces should control a state that is then displayed for CLI and frontend"."""
+    RESOURCES = ("Tylium", "Water", "Titanium")
+
+    def __init__(self, path):
+        self.path, self.lock = Path(path), Lock()
+
+    def get(self):
+        try:
+            saved = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return list(self.RESOURCES)
+        chosen = [name for name in self.RESOURCES if isinstance(saved, list) and name in saved]
+        return chosen or list(self.RESOURCES)
+
+    def set(self, resources):
+        """Store `resources` (a non-empty list of resource names); False when invalid."""
+        if (not isinstance(resources, list) or not resources
+                or any(name not in self.RESOURCES for name in resources)):
+            return False
+        chosen = [name for name in self.RESOURCES if name in resources]
+        with self.lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(chosen), encoding="utf-8")
+        return True
+
+
 def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                 action_adapter=None, startup_adapter=None, observation_adapter=None,
                 dock_adapter=None):
@@ -383,6 +412,7 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                    ("action_control_snapshot", "resume_actions", "pause_actions")) else
                UnattachedStartup())
     actions_lock = Lock()
+    mining = MiningSelection(Path(runs_root) / "mining-resources.json")
 
     def mode_snapshot():
         state = controller.snapshot()
@@ -395,7 +425,7 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
         return state
 
     def action_status():
-        state = actions.actions_snapshot()
+        state = {**actions.actions_snapshot(), "mining_resources": mining.get()}
         mode = controller.snapshot()
         artifacts = state.get("action_artifacts")
         if isinstance(artifacts, dict):
@@ -583,6 +613,9 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                     return
                 self._json(200, payload)
                 return
+            if request.path == "/api/mining-resources":
+                self._json(200, {"resources": mining.get()})
+                return
             if request.path == "/api/manual-actions":
                 try:
                     payload = action_status()
@@ -651,6 +684,7 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                 return
             path = urlsplit(self.path).path
             if path not in ("/api/control-mode", "/api/manual-actions", "/api/startup", "/api/features", "/api/npc-farm",
+                            "/api/mining-resources",
                             "/api/dock"):
                 self._json(404, {"error": "not_found"})
                 return
@@ -666,6 +700,12 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                 self._json(400, {"error": "invalid_mode_request"})
                 return
             try:
+                if path == "/api/mining-resources":
+                    if not isinstance(data, dict) or set(data) != {"resources"} or not mining.set(data["resources"]):
+                        self._json(400, {"error": "invalid_mining_resources"})
+                        return
+                    self._json(200, {"accepted": True, "resources": mining.get()})
+                    return
                 if path == '/api/npc-farm':
                     decision = npc_demo.command(data)
                 elif path == '/api/dock':
@@ -758,7 +798,16 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                                         "reason": (routines.get(name) or {}).get("reason") or "routine_not_ready",
                                         "state": current}
                         elif action == "start":
-                            decision = actions.start_action(name, data.get("request", {}))
+                            request_body = dict(data.get("request", {}))
+                            if name == "auto_mine":
+                                # One selection for every surface: a start's resources become the
+                                # stored ones; a start without them takes the stored ones.
+                                if "resources" in request_body:
+                                    if not mining.set(request_body["resources"]):
+                                        self._json(400, {"error": "invalid_mining_resources"})
+                                        return
+                                request_body["resources"] = mining.get()
+                            decision = actions.start_action(name, request_body)
                         elif owner != name and name not in active:
                             decision = {"accepted": False, "reason": "routine_not_active",
                                         "state": current}

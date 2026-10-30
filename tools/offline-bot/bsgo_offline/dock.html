@@ -236,12 +236,18 @@ const ROUTINE={scan_view:'scan_nearby_unscanned',approach:'approach_current_targ
 const VISIBLE=['scan_nearby_unscanned','scan_field','auto_mine'];
 // Armed with no scene token: they read their own images (Spectris farm's ship is parked, not stopped by us).
 const TOKENLESS=['spectris_farm'];
-// Which resources Auto-mine takes; remembered in this browser only.
+// Which resources Auto-mine takes: the dashboard's one selection, the same the CLI shows and sets
+// (`wingman resources`); the toggles show it and write to it.
 const MINE=['Tylium','Water','Titanium'];
+let mineWriting=false;
 function mineChoice(){ return MINE.filter(r=>$('r-'+r).checked); }
-function loadMineChoice(){ let saved=null; try { saved=JSON.parse(localStorage.getItem('wingman-mine')||'null'); } catch {}
-  for(const r of MINE) $('r-'+r).checked=Array.isArray(saved)?saved.includes(r):r==='Tylium'; }
-function saveMineChoice(){ try { localStorage.setItem('wingman-mine',JSON.stringify(mineChoice())); } catch {} }
+function showMineChoice(chosen){ if(mineWriting || !Array.isArray(chosen)) return;
+  for(const r of MINE) $('r-'+r).checked=chosen.includes(r); }
+async function saveMineChoice(){ const chosen=mineChoice();
+  if(!chosen.length){ notice('Pick at least one resource to mine.'); return; }
+  mineWriting=true;
+  try { const d=await post('/api/mining-resources',{resources:chosen}); mineWriting=false; showMineChoice(d.resources); }
+  catch { mineWriting=false; notice('The resource choice did not save. Try again.'); refresh(); } }
 // What Spectris farm fires at; remembered in this browser only.
 const FARM=['Platforms','Drones'];
 function farmChoice(){ return FARM.filter(t=>$('t-'+t).checked); }
@@ -750,6 +756,7 @@ async function refresh(){
   try {
     const [s,a,d]=await Promise.all([getJson('/api/startup'),getJson('/api/manual-actions'),getJson('/api/dock').catch(()=>null)]);
     startup=s; actions=a.routines?a:null; dock=d&&d.hotkeys?d:null; statusOk=true;
+    showMineChoice(a.mining_resources);
     // A routine that ends on its own reports how it ended; never fall silently back to Ready.
     const active=activeRoutine();
     if(active) lastActive=active;
@@ -776,7 +783,6 @@ $('k-pause').addEventListener('click',()=>pause());
 for(const action of Object.keys(ROUTINE)) $('k-'+action).addEventListener('click',()=>trigger(action,'button'));
 $('stateaction').addEventListener('click',stateAction);
 $('fitlink').addEventListener('click',()=>stateAction('fit'));
-loadMineChoice();
 for(const r of MINE) $('r-'+r).addEventListener('change',()=>{ saveMineChoice(); render(); });
 loadFarmChoice();
 for(const t of FARM) $('t-'+t).addEventListener('change',()=>{ saveFarmChoice(); render(); });

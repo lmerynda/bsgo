@@ -6,6 +6,7 @@ panel applies (pause, ownership, still-scene tokens, delivery gates) still hold.
   python -m bsgo_offline.wingman status            # phase, game, control, routines, key fields
   python -m bsgo_offline.wingman shot out.png      # screenshot of the game's client area
   python -m bsgo_offline.wingman fit | retry | enable | pause
+  python -m bsgo_offline.wingman resources [Water Titanium]  # show or set what Auto-mine takes
   python -m bsgo_offline.wingman start scan_selected [--wait 20]
   python -m bsgo_offline.wingman stop auto_scan_selected
 """
@@ -59,11 +60,18 @@ class Wingman:
         return {"phase": s.get("phase"), "reason": s.get("reason"),
                 "game": {k: (s.get("game") or {}).get(k) for k in
                          ("pid", "client_size", "screen_origin", "window_attached", "observation_reason")},
-                "control": control, "owner": a.get("ownership"),
+                "control": control, "owner": a.get("ownership"), "mining_resources": a.get("mining_resources"),
                 "routines": {n: {k: r.get(k) for k in ("active", "ready", "reason", "state", "phase",
                                                        "waiting_for", "result", "error") if r.get(k) is not None}
                              for n, r in (a.get("routines") or {}).items()},
                 "fields": {k: _value(fields.get(k)) for k in FIELDS if k in fields}}
+
+    def resources(self, names=None):
+        """The resources Auto-mine takes, the dashboard's one selection (the panel's toggles show
+        it); `names` sets it first."""
+        if names:
+            return self.post("/api/mining-resources", {"resources": list(names)})
+        return self.get("/api/mining-resources")
 
     def enable(self):
         token = (self.get("/api/startup").get("action_control") or {}).get("acknowledgment_token")
@@ -140,7 +148,10 @@ def main(argv=None):
     sub.choices["start"].add_argument("--wait", type=float, default=0,
                                       help="seconds to wait for the routine to finish")
     sub.choices["start"].add_argument("--resources", nargs="+", choices=("Tylium", "Water", "Titanium"),
-                                      help="auto_mine: which resources to mine")
+                                      help="auto_mine: which resources to mine (also stored as the selection; "
+                                           "left out, the stored selection is used)")
+    sub.add_parser("resources").add_argument("names", nargs="*", choices=("Tylium", "Water", "Titanium"),
+                                             metavar="RESOURCE", help="Tylium, Water, Titanium; none: show")
     sub.choices["start"].add_argument("--targets", nargs="+", choices=("Platforms", "Drones"),
                                       help="spectris_farm: what to fire at (default both)")
     args = p.parse_args(argv)
@@ -151,6 +162,7 @@ def main(argv=None):
     elif args.command == "pause": out = w.post("/api/startup", {"action": "pause_manual_actions"})
     elif args.command == "enable": out = w.enable()
     elif args.command == "shot": out = w.shot(args.path, args.crop)
+    elif args.command == "resources": out = w.resources(args.names)
     elif args.command == "stop": out = {k: v for k, v in w.stop(args.routine).items() if k != "state"}
     else:
         out = w.start(args.routine, args.resources, args.targets)
