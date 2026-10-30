@@ -170,10 +170,21 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             except Exception:
                 image = None
             if image is not None:
-                near = [m["distance"] for m in player_markers(image, scale or image.size[1] / 1665)
-                        if m["distance"] <= player_range]
-                if near:
-                    raise Threat(f"hostile_near: player at {min(near)} m")
+                markers = [m for m in player_markers(image, scale or image.size[1] / 1665)
+                           if m["distance"] <= player_range]
+                if markers:
+                    keep_threat_frame(image, markers)
+                    raise Threat(f"hostile_near: player at {min(m['distance'] for m in markers)} m")
+
+    def keep_threat_frame(image, markers):
+        """The one image a threat stop was judged on, with the labels found, beside the run's
+        report: the only frame a run keeps. Live, a stop on a player at 673 m left nothing
+        to tell a hostile from a friendly ship passing."""
+        try:
+            image.save(diagnostic.directory / "threat.png")
+            _write_json(diagnostic.directory / "threat.json", {"markers": plain(markers)})
+        except Exception:
+            pass  # evidence only: the stop goes ahead
 
     def hull_ok_now(snapshot):
         """At least half the hull, as a share of the maximum (it regenerates while

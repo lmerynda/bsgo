@@ -1,5 +1,6 @@
 """Auto-mine: pick scanned rocks of enabled resources, approach, mine with G, G off after."""
 import itertools
+import json
 from threading import Lock
 import time
 import unittest
@@ -514,6 +515,10 @@ class MiningTests(unittest.TestCase):
                 result, _ = self.run_mining(directory, field, frame=frame, roam_moves=1)
             self.assertEqual(result["reason"], "hostile_near: player at 449 m")
             self.assertNotIn("PageUp", field.dispatcher.keys)
+            # The frame the stop was judged on is kept beside the report, with the labels found.
+            kept = directory / "run" / "mining"
+            self.assertEqual(Image.open(kept / "threat.png").size, (2560, 1440))
+            self.assertEqual(json.loads((kept / "threat.json").read_text())["markers"][0]["distance"], 449)
 
     def test_a_stop_while_mining_still_turns_g_off(self):
         with scratch_directory() as directory:
