@@ -586,15 +586,25 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             return
         aim(first, entry, reach)
         next_fill = time.monotonic()
-        while rocks and not canceled():
+        broken = []  # (due, rock): the yield is read off a frame taken yield_delay after the kill
+        def collect(image, taken):
+            for due, rock in [row for row in broken if row[0] <= taken]:
+                broken.remove((due, rock))
+                rock["entry"]["yield"] = read_yield(rock["resource"], image)
+                decide("mined", resource=rock["resource"], amount=rock["entry"]["yield"],
+                       slots=list(rock["slots"]))
+        while (rocks or broken) and not canceled():
             check_threats()
             snapshot = latest()
             if snapshot is not None and hull_lost(snapshot):
                 raise RuntimeError("hull_below_half_while_mining")
+            taken = time.monotonic()
             got = slot_view()
             if got is None:
                 continue
             view, image = got
+            # Live, reading each yield held the loop 6 s (12 rocks: 69 s), idle lasers waiting.
+            collect(image, taken)
             for rock in list(rocks):
                 # Off on two readings in a row: the rock broke.
                 rock["off"] = rock["off"] + 1 if not any(view[slot]["active"] for slot in rock["slots"]) else 0
@@ -608,9 +618,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     weapons_state["on"] = g_on["on"] or bool(lit)
                     mined[rock["resource"]] += 1
                     rock["entry"]["outcome"] = "mined"
-                    rock["entry"]["yield"] = read_yield(rock["resource"])
-                    decide("mined", resource=rock["resource"], amount=rock["entry"]["yield"],
-                           slots=list(rock["slots"]))
+                    broken.append((time.monotonic() + yield_delay, rock))
                 else:
                     # Not breaking (out of range after all, or taken by someone): its lasers off.
                     douse(rock["slots"], view)
@@ -705,14 +713,16 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         decide("roamed", heading=heading["kind"], travelled_m=round(travelled))
         return True
 
-    def read_yield(resource):
+    def read_yield(resource, image=None):
         """Read "+ 7873 X Tylium" off the combat log after a kill (the chat must be on
         its Combat Log tab); the player's quest counters stop at their limit and
-        vanish when done. Nothing is kept but the number."""
-        publish("collecting", resource=resource)
-        time.sleep(yield_delay)
+        vanish when done. Nothing is kept but the number. `image`: a capture taken
+        `yield_delay` or more after the kill (the volley's own), else one is waited for."""
         try:
-            image = capture()
+            if image is None:
+                publish("collecting", resource=resource)
+                time.sleep(yield_delay)
+                image = capture()
             reading = read_last_yield(image) if image is not None else None
         except Exception:
             return None  # a reading only: never ends the run

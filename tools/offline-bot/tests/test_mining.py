@@ -120,6 +120,19 @@ class MiningTests(unittest.TestCase):
             self.assertLess(time.monotonic() - started, 6)
             self.assertFalse(result["weapons_left_on"])
 
+    def test_yields_are_read_later_in_the_volley_not_waited_for(self):
+        # Live: reading each yield held the loop 6 s (12 rocks: 69 s) while idle lasers waited.
+        with scratch_directory() as directory:
+            field = LaserField({(500, 500): {"identity": "asteroid:hp:5000", "distance": 100, "hp": 300,
+                                             "resource": "Water", "reach": {2, 3}},
+                                (900, 300): {"identity": "asteroid:hp:4000", "distance": 90, "hp": 3000,
+                                             "resource": "Water", "reach": {4, 5, 6, 7}}})
+            result, _ = self.run_mining(directory, field, resources=("Water",), targets=2, yield_delay=.6,
+                                        laser_slots=(2, 3, 4, 5, 6, 7), read_slots=field.read_slots)
+            kinds = [row["kind"] for row in result["loop"]["decisions"]]
+            self.assertEqual(kinds.count("mined"), 2, "both rocks recorded, each with its yield read")
+            self.assertEqual(result["mined"], {"Water": 2})
+
     def test_a_rock_no_laser_reaches_is_given_up_without_turning_the_ship(self):
         # Live in Hatir: turning in place by big rocks twice cost about 2500 hull.
         with scratch_directory() as directory:
