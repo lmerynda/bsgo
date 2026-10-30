@@ -38,7 +38,7 @@ def _label_template():
         return _neutral_text_mask(image)
 
 
-def locate_selected_marker(image, *, selected_asteroid_verified=False, native_equivalent=False):
+def locate_selected_marker(image, *, selected_asteroid_verified=False, native_equivalent=False, near=None):
     """Find one ASTEROID world label in native large-HUD flight view.
 
     A fresh HUD selected-asteroid observation is a separate prerequisite. This
@@ -46,6 +46,8 @@ def locate_selected_marker(image, *, selected_asteroid_verified=False, native_eq
     remain unknown. It never clicks an inferred location. `native_equivalent`:
     another size resampled so the HUD is native size (read_selected_marker);
     the sidebar and lower HUD exclusions stay anchored to the right and bottom.
+    `near`: a box where the label was last found; only the area around it is searched
+    (read_selected_marker falls back to the whole view when that finds none).
     """
     if selected_asteroid_verified is not True:
         return SelectedMarkerLocation(None, "selected_asteroid_unverified")
@@ -57,7 +59,13 @@ def locate_selected_marker(image, *, selected_asteroid_verified=False, native_eq
     # The reviewed Exrun label is translucent: its complete native glyphs
     # agree at 100, while 110 erases a quarter of the template ink. Retain
     # the same precision, completeness and bounded-search requirements.
-    area = _neutral_text_mask(image.crop((0, 200, image.width - 550, image.height - 400)), minimum=100)
+    left, top, right, bottom = 0, 200, image.width - 550, image.height - 400
+    if near is not None:
+        left, top = max(left, near[0] - 320), max(top, near[1] - 320)
+        right, bottom = min(right, near[2] + 320), min(bottom, near[3] + 320)
+        if right - left < 2 * width or bottom - top < 2 * height:
+            return SelectedMarkerLocation(None, "selected_marker_absent_or_multiple")
+    area = _neutral_text_mask(image.crop((left, top, right, bottom)), minimum=100)
     shape = (area.shape[0]-height+1, area.shape[1]-width+1)
     positive = list(zip(*np.where(template)))
     negative = list(zip(*np.where(~template)))
@@ -87,7 +95,7 @@ def locate_selected_marker(image, *, selected_asteroid_verified=False, native_eq
                                / np.count_nonzero(template[:, left:right]) >= .6
                                for left, right in glyphs)
         if recall >= .8 and precision >= .85 and complete_letters:
-            matches.append((recall+precision, int(x), int(y)+200))
+            matches.append((recall+precision, int(x)+left, int(y)+top))
     # Adjacent antialias matches are the same label; preserve distinct labels.
     labels = []
     for score, x, y in sorted(matches, reverse=True):
@@ -140,6 +148,10 @@ def read_label_distance(image, box, scale, font):
     return None
 
 
+# Where read_selected_marker last found the label: resampling phase, frame size, box in frame pixels.
+_PHASE = {"last": 1., "size": None, "box": None, "missed": 0}
+
+
 def read_selected_marker(image, *, selected_asteroid_verified=False, hud_scale=None):
     """(box in image pixels or None, MarkerClassification or None, reason).
 
@@ -150,23 +162,41 @@ def read_selected_marker(image, *, selected_asteroid_verified=False, hud_scale=N
     100 saved 4K frames bilinear found it in 97 at the measured scale.
     """
     if image.size == (2560, 1440) and (hud_scale is None or abs(hud_scale - 1) < .01):
-        attempts = ((image, 1.),)
+        attempts = [(image, 1., None)]
     elif type(hud_scale) in (int, float) and .5 <= hud_scale <= 2.5:
-        attempts = ((None, hud_scale * factor) for factor in (1., .997, 1.003))
+        # The phase that found the label last goes first: live it took 2.4 tries a frame.
+        order = sorted((1., .997, 1.003), key=lambda factor: factor != _PHASE["last"])
+        attempts = [(None, hud_scale * factor, factor) for factor in order]
     else:
         return None, None, "hud_scale_unverified"
-    for native, scale in attempts:
+    # Around the last label first, then each phase over the whole view: the search
+    # over the whole view took .26 s a 4K frame live, the label moves little between frames.
+    # A label not found last frame (none selected, off screen, hidden) gets one whole-view
+    # try a frame, the phases taking turns: all of them took up to .8 s a frame.
+    near = _PHASE["box"] if _PHASE["size"] == image.size and not _PHASE["missed"] else None
+    if _PHASE["missed"]:
+        attempts = [attempts[_PHASE["missed"] % len(attempts)]]
+    tries = ([(*attempts[0], near)] if near else []) + [(*attempt, None) for attempt in attempts]
+    resized = {}
+    for native, scale, factor, around in tries:
         if native is None:
-            native = image.resize((round(image.width / scale), round(image.height / scale)), Image.BILINEAR)
+            if scale not in resized:
+                resized[scale] = image.resize((round(image.width / scale), round(image.height / scale)),
+                                              Image.BILINEAR)
+            native = resized[scale]
+        factor_to_image = image.width / native.width
         location = locate_selected_marker(native, selected_asteroid_verified=selected_asteroid_verified,
-                                          native_equivalent=scale != 1.)
+            native_equivalent=scale != 1.,
+            near=around and tuple(round(value / factor_to_image) for value in around))
         if location.box is not None:
+            _PHASE.update(last=factor or 1., size=image.size, missed=0,
+                          box=tuple(round(value * factor_to_image) for value in location.box))
             classification = classify_selected_marker(native, location.box, marker_location_verified=True,
                                                       scaled_hud=scale != 1.)
-            factor = image.width / native.width
-            return tuple(round(value * factor) for value in location.box), classification, location.reason
+            return tuple(round(value * factor_to_image) for value in location.box), classification, location.reason
         if location.reason == "selected_asteroid_unverified":
-            break
+            return None, None, location.reason
+    _PHASE["missed"] += 1
     return None, None, location.reason
 
 

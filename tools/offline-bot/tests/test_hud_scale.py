@@ -328,6 +328,11 @@ class ScaledMiningTests(unittest.TestCase):
 
 class ScaledSceneTests(unittest.TestCase):
     """Scan this view at full-screen 4K: rock proposals and the selected asteroid's world label."""
+    def setUp(self):
+        # read_selected_marker remembers where it last found the label; start each test afresh.
+        from bsgo_offline import selected_scan_vision
+        selected_scan_vision._PHASE.update(last=1., size=None, box=None, missed=0)
+
     def test_world_label_of_the_selected_asteroid_is_found_on_a_4k_frame(self):
         # The saved frame's label and icon (an unscanned grey rock, 181 m away).
         box, classified, reason = read_selected_marker(image("oct25-4k-asteroid-selected.png"),
@@ -387,6 +392,55 @@ class ScaledSceneTests(unittest.TestCase):
         centre = {"x": 1760, "y": 1150, "unit": 1.5}
         self.assertTrue(marker_matches(scene, {**centre, "x": 1760 + 85}))
         self.assertFalse(marker_matches(scene, {**centre, "x": 1760 + 95}))
+
+
+class BlobTests(unittest.TestCase):
+    """The OpenCV blob helpers keep the Python versions' results (and order)."""
+    def test_despeckle_drops_8_connected_blobs_up_to_the_limit(self):
+        from bsgo_offline.hud_scale import despeckle
+        mask = np.zeros((6, 9), bool)
+        mask[1, 1] = mask[2, 2] = True          # two pixels touching at a corner: one blob of 2
+        mask[1:5, 5:8] = True                   # a 12 pixel glyph
+        kept = despeckle(mask, 2)
+        self.assertFalse(kept[:, :4].any())
+        self.assertEqual(int(kept.sum()), 12)
+        self.assertTrue(despeckle(mask, 1)[1, 1], "a blob of 2 stays at limit 1")
+
+    def test_components_come_in_order_of_their_first_pixel(self):
+        from bsgo_offline.visible_scan_vision import _components
+        mask = np.array([[0, 0, 0, 0, 1],
+                         [0, 1, 0, 1, 0],
+                         [1, 0, 0, 0, 1]], bool)
+        # The right blob's first pixel (row 0) comes before the left one's (row 1).
+        self.assertEqual(_components(mask), [[3, 0, 5, 3, 3], [0, 1, 2, 3, 2]])
+
+    def test_clear_edges_keeps_only_blobs_off_the_border(self):
+        from bsgo_offline.hud_scale import clear_edges
+        mask = np.zeros((5, 8), bool)
+        mask[1:4, 2] = True
+        mask[2:4, 6:8] = True                   # scenery reaching in from the right edge
+        self.assertEqual(np.argwhere(clear_edges(mask)).tolist(), [[1, 2], [2, 2], [3, 2]])
+
+
+class MarkerSearchTests(unittest.TestCase):
+    def setUp(self):
+        # read_selected_marker remembers where it last found the label; start each test afresh.
+        from bsgo_offline import selected_scan_vision
+        selected_scan_vision._PHASE.update(last=1., size=None, box=None, missed=0)
+
+    def test_the_label_is_found_again_after_frames_without_it(self):
+        from bsgo_offline import selected_scan_vision
+        frame = image("oct25-4k-asteroid-selected.png")
+        empty = Image.new("RGB", frame.size)
+        first = read_selected_marker(frame, selected_asteroid_verified=True, hud_scale=MEASURED)[0]
+        self.assertIsNotNone(first)
+        for _ in range(3):  # no label: one whole-view try a frame from here on
+            self.assertIsNone(read_selected_marker(empty, selected_asteroid_verified=True, hud_scale=MEASURED)[0])
+        self.assertEqual(selected_scan_vision._PHASE["missed"], 3)
+        found = [read_selected_marker(frame, selected_asteroid_verified=True, hud_scale=MEASURED)[0]
+                 for _ in range(3)]
+        self.assertTrue(any(box and all(abs(a - b) <= 3 for a, b in zip(box, first)) for box in found))
+        self.assertEqual(selected_scan_vision._PHASE["missed"], 0)
 
 
 if __name__ == "__main__":

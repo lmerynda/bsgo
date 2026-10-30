@@ -1,6 +1,7 @@
 """One bounded stationary view: propose rocks, verify selection, scan once each."""
 from collections import deque
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Lock
 import time
@@ -61,27 +62,63 @@ def next_candidate(candidates, attempted, far, *, far_radius=250):
 
 
 class VisibleSceneRecognizer:
-    """Keep pixel proposals paired with their acquisition, outside JSON fields."""
+    """Keep pixel proposals paired with their acquisition, outside JSON fields.
+
+    Live 4K, one frame took 1.45 s read in series (rock proposals .71 s, HUD .48 s,
+    selected marker .37 s), and every click waited on it. Now the HUD readers and
+    the marker run side by side (the marker at the last frame's HUD scale, kept only
+    when this frame confirms a selected asteroid at that scale), and the rock
+    proposals have a lane of their own, always on the newest frame: a scene takes
+    the latest finished ones (a frame old, where they used to be 1.45 s old). Only
+    when the view has moved past them does the frame wait for proposals of its own
+    view. They are not reused longer: within one view the selecting clicks turn
+    the ship slowly, and live a frame's proposals stopped matching within 20 frames."""
     def __init__(self, recognizer):
         self.recognizer = recognizer
         self.lock = Lock()
         self.scenes = deque(maxlen=8)
+        self.pool = ThreadPoolExecutor(2, thread_name_prefix='scene')
+        self.lane = ThreadPoolExecutor(1, thread_name_prefix='proposals')
+        self.scale = None
+        self.proposals = self.pending = None  # (fingerprint, candidates); its future
+
+    @staticmethod
+    def propose(image, fingerprint):
+        unit = image.width / 2560
+        return fingerprint, [{**row, 'unit': unit} for row in visible_rock_candidates(image)]
 
     def __call__(self, sample):
-        result = self.recognizer(sample)
         if callable(getattr(sample, 'to_image', None)):
             image = sample.to_image().convert('RGB')
         else:
             with Image.open(sample.path) as opened:
                 image = opened.convert('RGB')
+        hud = self.pool.submit(self.recognizer, sample)
+        guess = self.scale
+        early = (self.pool.submit(read_selected_marker, image, selected_asteroid_verified=True, hud_scale=guess)
+                 if guess else None)
+        fingerprint = view_fingerprint(image)
+        if self.pending is not None and self.pending.done():
+            self.proposals, self.pending = self.pending.result(), None
+        if self.pending is None:
+            self.pending = self.lane.submit(self.propose, image, fingerprint)
+        if not (self.proposals and same_view(self.proposals[0], fingerprint)):
+            self.proposals, self.pending = self.pending.result(), None
+            if not same_view(self.proposals[0], fingerprint):  # those were an older frame's
+                self.proposals = self.propose(image, fingerprint)
+        result = hud.result()
+        speculative = early.result() if early else None
         selected = result.fields.get('asteroid_selected')
         verified = bool(selected and selected.valid and selected.observed_at == sample.acquired_at
                         and selected.value is True)
-        box, classification, _ = read_selected_marker(image, selected_asteroid_verified=verified,
-                                                      hud_scale=hud_scale(result))
-        unit = image.width / 2560
-        scene = {'candidates': [{**row, 'unit': unit} for row in visible_rock_candidates(image)],
-                 'fingerprint': view_fingerprint(image),
+        self.scale = hud_scale(result)
+        if verified and speculative and guess == self.scale:
+            box, classification, _ = speculative
+        else:
+            box, classification, _ = read_selected_marker(image, selected_asteroid_verified=verified,
+                                                          hud_scale=self.scale)
+        scene = {'candidates': [dict(row) for row in self.proposals[1]],
+                 'fingerprint': fingerprint,
                  'marker': box, 'scan_state': classification.scan_state if classification else 'unknown',
                  'resource': classification.resource if classification else None}
         with self.lock:
@@ -98,11 +135,15 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                           profile, expected_window_id, frame_size, expected_scene,
                           configuration=None, scope='native', safe_scene_assessed=False,
                           cancel_file=None, scene_recognizer_factory=VisibleSceneRecognizer, stop_when=None,
-                          unchanged_after=1.2, confirm=False):
+                          unchanged_after=1.2, confirm=False, colour_within=None):
     """`confirm`: wait for two matching readings before Z and for the scan colour after it.
     Off (the default) one reading of a newly selected asteroid is enough and the pass moves
     on right after Z; the colours are read off the rocks later (Auto-mine picks by colour).
     Live, per scanned rock the waits took 3.5 s before Z and 5.7 s after it.
+
+    `colour_within`: without `confirm`, still wait for the scan colour of a rock this near
+    (metres), so `stop_when` can end the pass on a wanted rock in firing range. Live in Hatir,
+    passes scanned 11 rocks in range, never saw a colour and ran to their 32-click limit.
 
     `stop_when(row)`: end the pass at the first scanned row it accepts (Auto-mine: a wanted
     rock in firing range is mined at once; live, a Water rock scanned at 600 m waited while the
@@ -118,6 +159,7 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
     store = SnapshotStore()
     source = worker = backend = dispatcher = None
     rows, attempted, far = [], [], []
+    healthy_at = [time.monotonic()]  # when the last readable frame came (unreadable())
     progress = {'rows':rows, 'clicks_sent':0, 'scan_inputs_sent':0, 'view_settles':0, 'scope':'current_stopped_view'}
     result = {'state':'blocked', 'reason':'not_started', 'visible_scan':progress, 'mining_ready':False}
     shutdown = {}
@@ -154,6 +196,8 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
             if not snapshot:
                 continue
             sequence = snapshot.sequence
+            if unreadable(snapshot):
+                continue
             fingerprint = None  # no view guard while the view settles
             scene = current(snapshot)
             still = still + 1 if previous is not None and same_view(previous, scene['fingerprint']) else 0
@@ -163,6 +207,14 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                 return snapshot, scene
         raise RuntimeError('view_did_not_settle')
 
+    def unreadable(snapshot):
+        """A frame that could not be captured or read is skipped, up to 2 s of them in a row.
+        Live, one occluded capture (a window over the game's corner) ended a 37 s pass."""
+        if snapshot.healthy:
+            healthy_at[0] = time.monotonic()
+            return False
+        return time.monotonic() - healthy_at[0] < 2
+
     def next_image(deadline):
         nonlocal sequence, fingerprint
         while time.monotonic() < deadline:
@@ -171,6 +223,8 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
             snapshot = store.wait_for_sequence(sequence, .05)
             if snapshot:
                 sequence = snapshot.sequence
+                if unreadable(snapshot):
+                    continue
                 scene = current(snapshot)
                 # Compare frame to frame: a selecting click turns the ship slowly
                 # (live 4K: ~0.7 mean per frame, past 3 against the first frame
@@ -328,7 +382,8 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                 scanned_at = delivered(requests,time.monotonic()+2)
                 progress['scan_inputs_sent'] += 1
                 row['status']='scan_sent_result_unverified'
-                deadline = time.monotonic()+(6 if confirm else 0)
+                deadline = time.monotonic()+(6 if confirm or colour_within is not None
+                                             and pin['distance'] <= colour_within else 0)
                 while time.monotonic() < deadline:
                     snapshot, scene = next_image(deadline+2)
                     reading, reason = target_reading(snapshot,time.monotonic(),for_scan=True)

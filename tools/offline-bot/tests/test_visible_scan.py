@@ -74,7 +74,8 @@ class SceneReader:
 
 
 class VisibleScanTests(unittest.TestCase):
-    def run_pass(self,directory,source,*,cancel_click=False,reader=SceneReader,stop_when=None,confirm=True):
+    def run_pass(self,directory,source,*,cancel_click=False,reader=SceneReader,stop_when=None,confirm=True,
+                 colour_within=None):
         cancel=directory/'cancel'
         dispatchers=[]
         def dispatcher(backend,journal):
@@ -95,7 +96,7 @@ class VisibleScanTests(unittest.TestCase):
             profile=PROFILE,expected_window_id='42:17',frame_size=(2560,1440),
             expected_scene={'context':{'layout':PROFILE},'hull_max':5000},
             safe_scene_assessed=True,scope='synthetic',cancel_file=cancel,
-            scene_recognizer_factory=reader,stop_when=stop_when,confirm=confirm)
+            scene_recognizer_factory=reader,stop_when=stop_when,confirm=confirm,colour_within=colour_within)
         return result,dispatchers
 
     def test_select_verify_scan_once_and_record_color(self):
@@ -200,6 +201,21 @@ class VisibleScanTests(unittest.TestCase):
             result, _ = self.run_pass(directory, SceneSource(), reader=TwoRocks,
                                       stop_when=lambda row: row['resource'] == 'Water' and row['distance'] <= 817)
             self.assertEqual(result['reason'], 'wanted_rock_scanned')
+            self.assertEqual(result['visible_scan']['clicks_sent'], 1)
+
+    def test_without_confirmation_a_rock_in_firing_range_still_shows_its_colour_and_ends_the_pass(self):
+        # Live in Hatir: passes scanned 11 rocks in range, saw no colour and ran to 32 clicks.
+        class TwoRocks(SceneReader):
+            def __call__(self, sample):
+                result = super().__call__(sample)
+                self.scenes[sample.acquisition_sequence]['candidates'] = [{'x':500,'y':500,'area':100},
+                                                                           {'x':900,'y':300,'area':100}]
+                return result
+        with scratch_directory() as directory:
+            result, _ = self.run_pass(directory, SceneSource(), reader=TwoRocks, confirm=False, colour_within=1200,
+                                      stop_when=lambda row: row['resource'] == 'Water' and row['distance'] <= 1200)
+            self.assertEqual(result['reason'], 'wanted_rock_scanned')
+            self.assertEqual(result['visible_scan']['rows'][0]['status'], 'scan_color_observed')
             self.assertEqual(result['visible_scan']['clicks_sent'], 1)
 
     def test_without_confirmation_one_new_reading_is_enough_and_z_does_not_wait(self):

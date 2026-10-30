@@ -150,10 +150,11 @@ class GuardedManualRoutines:
                 profile=self.profile, frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope,
                 observe=self.snapshot_provider, expected_target=expected_target)
             return {**result, "manual_assist": True, "routine": name}
-        def scan_view(path, stop_when=None):
+        def scan_view(path, stop_when=None, colour_within=None):
             from .visible_scan_probe import run_visible_scan_pass
             # Frames every .2 s: the pass waits on the game, not on its own captures.
-            return run_visible_scan_pass(path, stop_when=stop_when, source_factory=lambda: self.source_factory(.2),
+            return run_visible_scan_pass(path, stop_when=stop_when, colour_within=colour_within,
+                source_factory=lambda: self.source_factory(.2),
                 recognizer_factory=self.recognizer_factory, dispatcher_factory=dispatcher,
                 profile=self.profile, expected_window_id=self.window_id, frame_size=self.frame_size,
                 expected_scene=expected_target, configuration=self.configuration, scope=self.scope,

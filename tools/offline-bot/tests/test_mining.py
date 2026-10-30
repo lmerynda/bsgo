@@ -77,7 +77,7 @@ class MiningTests(unittest.TestCase):
 
     def _run_mining(self, directory, field, *, resources=("Tylium",), scans=None, frame=None, **kwargs):
         passes = []
-        def scan(path, stop_when=None):
+        def scan(path, stop_when=None, colour_within=None):
             passes.append(path)
             return scans() if scans else {"reason": "visible_pass_complete"}
         def dispatcher(backend, journal):
@@ -106,7 +106,7 @@ class MiningTests(unittest.TestCase):
             with patch("bsgo_offline.mining.scanned_rocks",
                        side_effect=lambda image, wanted: rows(field, wanted) if scanned[0] else []):
                 passes = []
-                def scan(path, stop_when=None):
+                def scan(path, stop_when=None, colour_within=None):
                     passes.append(path)
                     return scans()
                 def dispatcher(backend, journal):
@@ -367,6 +367,21 @@ class MiningRoamTests(unittest.TestCase):
             self.assertEqual(result["reason"], "no_rocks_in_view")
             self.assertNotIn("PageUp", field.dispatcher.keys)
             self.assertEqual(result["moves"], 0)
+            # Before giving up it tried to pitch up (live: the rocks sat above the view):
+            # a right-click near the top centre, which in this still view changed nothing.
+            (x, y), button = field.dispatcher.buttons[-1]
+            self.assertEqual((button, x), ("right", 1280))
+            self.assertLess(y, 400)
+            kinds = [row["kind"] for row in result["loop"]["decisions"]]
+            self.assertEqual(kinds[-3:], ["none_after_scan", "turn_failed", "ended"])
+
+    def test_pitch_point_is_empty_space_above_or_below_the_ship(self):
+        from bsgo_offline.visible_scan_vision import pitch_point
+        dark = Image.new("RGB", (3840, 2160))
+        self.assertEqual(pitch_point(dark), {"x": 1920, "y": 360})
+        self.assertEqual(pitch_point(dark, up=False), {"x": 1920, "y": 1440})
+        bright = Image.effect_noise((3840, 2160), 120).convert("RGB")
+        self.assertIsNone(pitch_point(bright), "no empty space to click: no pitch")
 
     def test_a_bright_view_turns_toward_darker_sky_before_scanning(self):
         # Live: before a white-blue nebula the rock card's range went unreadable mid-approach.

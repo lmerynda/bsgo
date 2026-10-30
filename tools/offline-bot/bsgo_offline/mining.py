@@ -17,7 +17,8 @@ the stopped ship turns in place to the next view (a right-click on empty space a
 the edge) and does the same there, until it has looked all around (the first
 view comes back, or `turn_views` turns). Rocks are everywhere, so only then it
 flies up to `roam_distance` toward a cluster of rocks picked at random
-(dense_heading) and looks around again (no cluster in view ends the run); `roam_moves` empty moves in a row end
+(dense_heading) and looks around again (no cluster in view: it pitches up, then down twice, looking all
+around after each, and only then ends the run); `roam_moves` empty moves in a row end
 the run. A turn that does not change the view falls back to that move. A hull below half ends it at once; mining goes on while the
 hull regenerates. A blue (player) label within `player_range`, or over `hull_drop` hull lost
 in `hull_window` seconds, ends it too, the ship stopped and the lasers off. G off and PageDown are always
@@ -25,6 +26,7 @@ allowed through, also after a stop request.
 """
 from collections import Counter, deque
 from pathlib import Path
+import json
 import random
 import time
 
@@ -35,7 +37,7 @@ from .manual_assist import hull_ok
 from .combat_log import read_last_yield
 from .selected_scan_vision import read_selected_marker
 from .spectris_vision import player_markers
-from .visible_scan_vision import (card_brightness, darkest_turn_point, dense_heading, same_view, scanned_rocks,
+from .visible_scan_vision import (card_brightness, darkest_turn_point, dense_heading, pitch_point, same_view, scanned_rocks,
                                   too_bright, turn_point, view_brightness, view_fingerprint)
 
 RESOURCES = ("Tylium", "Water", "Titanium")
@@ -83,9 +85,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     guard = {"on": True, "hull": deque(), "looked": 0.}  # the threat watch (watch()); off for cleanup
     prefer = [None]  # screen point of the nearest wanted rock the last scan pass found
     # This spot: views turned to, scanned rocks seen, the first view (a full circle brings it back).
-    spot = {"turns": 0, "scanned": 0, "first": None, "turning": True, "dark_turns": 0}
+    spot = {"turns": 0, "scanned": 0, "first": None, "turning": True, "dark_turns": 0, "pitches": 0}
     # The panel's decision graph: the rock being worked on and the latest choices, newest last.
-    decisions, current = deque(maxlen=12), [None]
+    decisions, current, shown = deque(maxlen=12), [None], [None]
     limits = {"resources": list(resources), "fire_on": fire_on, "stop_at": stop_at,
               "max_target_distance": max_target_distance, "roam_distance": roam_distance,
               "energy_ready": energy_ready, "turn_views": turn_views}
@@ -175,10 +177,23 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             and hull_ok_now(latest())
     backend.set_delivery_contract(allowed)
 
+    def record(row):
+        """The whole run's steps and decisions, one JSON line each (run_timing sums them):
+        the panel keeps only the last 12 decisions."""
+        try:
+            with open(diagnostic.directory / "timeline.jsonl", "a", encoding="utf-8") as out:
+                out.write(json.dumps(plain(row), default=str) + "\n")
+        except OSError:
+            pass  # timing is a reading only
+
     def decide(kind, **detail):
         decisions.append({"at": round(time.time(), 1), "kind": kind, **detail})
+        record({"at": round(time.time(), 2), "decision": kind, **detail})
 
     def publish(step, **extra):
+        if step != shown[0]:
+            shown[0] = step
+            record({"at": round(time.time(), 2), "step": step})
         result["loop"] = {"step": step, "mined": dict(mined), "yield": dict(yields), "targets": len(result["targets"]),
                           "scans": result["scans"], "moves": result["moves"], "target": current[0],
                           "decisions": list(decisions), "limits": limits,
@@ -494,7 +509,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             return False
         heading = {**heading, "kind": "random_rocks"}
         click(heading["x"], heading["y"], "mining_roam_heading", button="right")
-        spot.update(turns=0, scanned=0, first=None, turning=True, dark_turns=0)
+        spot.update(turns=0, scanned=0, first=None, turning=True, dark_turns=0, pitches=0)
         time.sleep(turn_seconds)
         check_threats()
         moving_state["on"] = True
@@ -573,6 +588,15 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                         break
                     decide("none_after_scan", moves=empty_moves + 1, turns=spot["turns"], scanned=spot["scanned"])
                     if not roam():
+                        # No cluster on this plane: pitch up, then down twice (back, then below),
+                        # looking all around after each. Live, eight turns showed empty sky while
+                        # big rocks sat above the view.
+                        if spot["pitches"] < 3 and turn(toward=lambda image: pitch_point(
+                                image, up=spot["pitches"] == 0), released=True):
+                            spot.update(pitches=spot["pitches"] + 1, turns=0, first=None, turning=True)
+                            decide("pitched", up=spot["pitches"] == 1)
+                            rescanned = False
+                            continue
                         result.update(state="recorded", reason="no_rocks_in_view")
                         break
                     empty_moves += 1
@@ -589,7 +613,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 publish("scanning")
                 wait_focus()
                 # A wanted rock scanned in firing range ends the pass: mine it now, scan the rest later.
-                outcome = pass_runner(output / f"scan-{result['scans'] + 1:03d}",
+                outcome = pass_runner(output / f"scan-{result['scans'] + 1:03d}", colour_within=fire_from,
                                       stop_when=lambda row: row.get("resource") in resources
                                       and (row.get("distance") or 1e9) <= fire_from)
                 result["scans"] += 1

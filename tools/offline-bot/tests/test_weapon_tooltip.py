@@ -61,12 +61,15 @@ class LoadoutTests(unittest.TestCase):
             self.assertEqual(rocket_range(weapons, 2680), 2688.89)
             self.assertEqual(gun_optimal(weapons), 1271.11)
 
-    def test_mining_distances_stay_within_the_optimal_range(self):
+    def test_mining_fires_from_most_of_the_reach_and_flies_only_past_it(self):
         self.assertEqual(mining_ranges({}), {"fire_from": 1200., "fire_on": 1000., "stop_at": 700.})
-        self.assertEqual(mining_ranges({4: {"range": 900., "optimal": 800.}}),
-                         {"fire_from": 800., "fire_on": 680., "stop_at": 480.})
-        self.assertEqual(mining_ranges({4: {"range": 3000., "optimal": 2500.}}),
-                         {"fire_from": 1200., "fire_on": 1000., "stop_at": 700.})
+        # Fire from 90% of the reach (never less than the optimal range); fly in only past it.
+        self.assertEqual(mining_ranges({4: {"range": 1595., "optimal": 817.}}),
+                         {"fire_from": 1435.5, "fire_on": 694.4, "stop_at": 490.2})
+        self.assertEqual(mining_ranges({4: {"range": 900., "optimal": 880.}}),
+                         {"fire_from": 880., "fire_on": 748., "stop_at": 528.})
+        self.assertEqual(mining_ranges({4: {"range": 3000., "optimal": 2500.}, 1: {"range": 2700., "optimal": None}}),
+                         {"fire_from": 1900., "fire_on": 1000., "stop_at": 700.})
 
 
 if __name__ == "__main__":

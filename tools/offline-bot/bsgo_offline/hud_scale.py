@@ -30,6 +30,7 @@ import json
 from pathlib import Path
 from threading import Lock
 
+import cv2
 import numpy as np
 from PIL import Image, ImageFilter
 
@@ -188,27 +189,26 @@ def white(image, box, threshold):
 
 
 def despeckle(mask, limit):
-    """`mask` without 8-connected blobs of `limit` pixels or fewer (stars)."""
-    mask = mask.copy()
-    seen = np.zeros_like(mask)
-    height, width = mask.shape
-    for y0, x0 in zip(*np.nonzero(mask)):
-        if seen[y0, x0]:
-            continue
-        stack, blob = [(y0, x0)], []
-        seen[y0, x0] = True
-        while stack:
-            y, x = stack.pop()
-            blob.append((y, x))
-            for v in range(max(0, y - 1), min(height, y + 2)):
-                for u in range(max(0, x - 1), min(width, x + 2)):
-                    if mask[v, u] and not seen[v, u]:
-                        seen[v, u] = True
-                        stack.append((v, u))
-        if len(blob) <= limit:
-            for y, x in blob:
-                mask[y, x] = False
-    return mask
+    """`mask` without 8-connected blobs of `limit` pixels or fewer (stars).
+
+    OpenCV labels the blobs: the flood fill in Python it replaces took a third of
+    each HUD read (60 masks a 4K frame, 1.5 ms each)."""
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
+    if count <= 1:
+        return mask.copy()
+    keep = stats[:, cv2.CC_STAT_AREA] > limit
+    keep[0] = False
+    return keep[labels]
+
+
+def clear_edges(mask):
+    """`mask` without the 8-connected blobs that touch its border."""
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
+    left, top = stats[:, cv2.CC_STAT_LEFT], stats[:, cv2.CC_STAT_TOP]
+    right, bottom = left + stats[:, cv2.CC_STAT_WIDTH], top + stats[:, cv2.CC_STAT_HEIGHT]
+    keep = (left > 0) & (top > 0) & (right < mask.shape[1]) & (bottom < mask.shape[0])
+    keep[0] = False
+    return keep[labels]
 
 
 def glyph_pieces(image, box, threshold, scale):
@@ -221,7 +221,8 @@ def text_masks(image, box, scale):
     - brightness thresholds (white text on dark space);
     - brightness above the local background, a median of the surroundings (text on a
       bright but even backdrop, such as a nebula);
-    - bright and colourless (white text before a blue nebula).
+    - bright and colourless (white text before a blue nebula), and near-white (before a
+      sunlit tinted rock).
     Live, before a white-blue nebula only one threshold read a card's HP, short of the
     two agreeing reads required; the other strategies read it as well."""
     for threshold in THRESHOLDS:
@@ -235,6 +236,9 @@ def text_masks(image, box, scale):
     for step in (35, 55):
         yield (above > step)[inner]
     yield ((rgb.min(2) > 175) & (rgb.max(2) - rgb.min(2) < 18))[inner]
+    # Near-white and colourless: live in Hatir, a sunlit beige rock behind the card took every
+    # other mask but the one above, and the title needs two that agree.
+    yield ((rgb.min(2) > 210) & (rgb.max(2) - rgb.min(2) < 12))[inner]
 
 
 def mask_pieces(mask, scale):
@@ -397,15 +401,22 @@ class ScaledCardReader:
         return 0
 
     def asteroid_title(self, image, scale, dx=0):
-        """The card title is ASTEROID: eight letters, at least seven read in place, at
-        two or more brightness thresholds. One letter may be spoiled by a touching
-        star; another name does not put seven of these letters in their places."""
+        """The card title is ASTEROID: eight letters, at least seven read in place, by
+        two or more text strategies (text_masks). One letter may be spoiled by a touching
+        star; another name does not put seven of these letters in their places. Live, the
+        title before a bright grey rock failed the brightness thresholds while HP and
+        range read, and every click of a pass waited out its 4 s for a selection."""
         agree = 0
-        for threshold in THRESHOLDS:
-            found = glyph_pieces(image, shifted(CARD_TITLE, scale, dx), threshold, scale)
-            if found and len(found) == 8:
+        box = shifted(CARD_TITLE, scale, dx)
+        for mask in text_masks(image, box, scale):
+            # The box is wide enough for longer names: scenery reaching into it from the
+            # side (live, a bright rock past the D) is dropped rather than voiding the read.
+            found = mask_pieces(clear_edges(mask), scale)
+            if found and len(found) in (7, 8):
                 chars = [self.font.classify(glyph, scale, "ASTEROID") for _, glyph in found]
-                agree += sum(char == want for char, want in zip(chars, "ASTEROID")) >= 7
+                # Or its first six: scenery from the right spoils the I and D first.
+                agree += (sum(char == want for char, want in zip(chars, "ASTEROID")) >= 7
+                          or "".join(map(str, chars[:6])) == "ASTERO")
         return agree >= 2
 
     def bar_text(self, image, box, scale):

@@ -8,39 +8,23 @@ Larger 16:9 frames (full-screen 4K) are resampled to 2560 x 1440 first: the 3D
 view scales with the resolution, so rocks keep their native sizes, while the HUD
 is drawn smaller than native there and stays inside the native exclusions.
 """
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 
+import cv2
 import numpy as np
 from PIL import Image, ImageFilter
 
 
 def _components(mask):
-    # Row spans keep this dependency-free and avoid a Python flood per pixel.
-    groups, previous = [], []
-    for y, row in enumerate(mask):
-        changes = np.diff(np.r_[False, row, False].astype(np.int8))
-        spans = []
-        for left, right in zip(np.flatnonzero(changes == 1), np.flatnonzero(changes == -1)):
-            touches = {index for a, b, index in previous if left <= b and right >= a}
-            if touches:
-                index = min(touches)
-                for old in touches - {index}:
-                    if groups[old] is not None:
-                        a, b = groups[index], groups[old]
-                        groups[index] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]),
-                                         max(a[3], b[3]), a[4] + b[4]]
-                        groups[old] = None
-                    previous = [(a, b, index if n == old else n) for a, b, n in previous]
-                    spans = [(a, b, index if n == old else n) for a, b, n in spans]
-                a = groups[index]
-                groups[index] = [min(a[0], int(left)), a[1], max(a[2], int(right)), y + 1,
-                                 a[4] + int(right - left)]
-            else:
-                index = len(groups)
-                groups.append([int(left), y, int(right), y + 1, int(right - left)])
-            spans.append((int(left), int(right), index))
-        previous = spans
-    return [group for group in groups if group is not None]
+    """8-connected blobs as [left, top, right, bottom, pixels], in order of their first
+    pixel (top row first). OpenCV labels them: the row spans in Python it replaces
+    took a tenth of a second a 4K frame."""
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(np.asarray(mask, dtype=np.uint8), connectivity=8)
+    first = sorted(range(1, count), key=lambda label: (stats[label, cv2.CC_STAT_TOP], int(np.argmax(
+        labels[stats[label, cv2.CC_STAT_TOP]] == label))))
+    return [[int(left), int(top), int(left + width), int(top + height), int(area)]
+            for left, top, width, height, area in stats[first]]
 
 
 def native_view(image):
@@ -92,7 +76,12 @@ def _star(rgb, row):
     return int(patch.max()) >= 230 and float(patch[:, 2].mean() - patch[:, 0].mean()) > 10
 
 
+_SPLIT = ThreadPoolExecutor(1, thread_name_prefix="contrast")
+
+
 def _native_candidates(image):
+    # The two searches run side by side (contrast .39 s, brown .14 s a 4K frame live).
+    contrast = _SPLIT.submit(_contrast_candidates, image)
     brown = _brown_candidates(image)
     # Grey rocks (Vidofnir) fail the brown mask: add contrast proposals that are
     # not already covered by a brown one.
@@ -100,7 +89,7 @@ def _native_candidates(image):
         x, y = row["x"], row["y"]
         return any(box[0] - 10 <= x <= box[2] + 10 and box[1] - 10 <= y <= box[3] + 10
                    for box in (other["box"] for other in brown))
-    rows = brown + [row for row in _contrast_candidates(image) if not covered(row)]
+    rows = brown + [row for row in contrast.result() if not covered(row)]
     return sorted(rows, key=lambda row: -row["area"])[:64]
 
 
@@ -356,6 +345,22 @@ def turn_point(image):
                 x, y = round(nx * unit), round(ny * unit)
                 if clear(x, y):
                     return {"x": x, "y": y}
+    return None
+
+
+def pitch_point(image, up=True):
+    """Empty space near the top of the view (`up`), else near the bottom, clear of the
+    HUD and of every rock: a right-click there pitches the ship that way. Live, eight
+    turns all around showed empty sky while big rocks sat above, under the top bar.
+    {"x", "y"} in image pixels, or None."""
+    clear = _clear_point(image, visible_rock_candidates(image))
+    unit = image.width / 2560
+    rows = (240, 290, 340) if up else (960, 930, 990)
+    for ny in rows:
+        for nx in (1280, 1180, 1380, 1080, 1480, 980, 1580):
+            x, y = round(nx * unit), round(ny * unit)
+            if clear(x, y):
+                return {"x": x, "y": y}
     return None
 
 
