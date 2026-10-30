@@ -46,16 +46,19 @@ def hud_scale(result):
     return value.get('scale') if isinstance(value, Mapping) else None
 
 
-def next_candidate(candidates, attempted, far, *, far_radius=250):
+def next_candidate(candidates, attempted, far, *, far_radius=250, shunned=(), shun_radius=400):
     """The proposal to click next: spread over the view, skipping far clusters.
 
     The first is the largest; after that, the one farthest from every point
     already clicked, so one clump does not take the whole pass. Proposals within
     `far_radius` native px of a rock read beyond scanner range are skipped: live,
-    the largest proposals were all one cluster at 4.5-5.2 km.
+    the largest proposals were all one cluster at 4.5-5.2 km. Proposals within `shun_radius`
+    of a click that left a non-asteroid selected are skipped too: live in Hatir, 20 of 32
+    clicks of a pass fell on the texture of one planetoid (no HP to mine), 3-5 s each.
     """
     open_ = [p for p in candidates if not any(nearby(p, a) for a in attempted)
-             and not any(nearby(p, f, far_radius) for f in far)]
+             and not any(nearby(p, f, far_radius) for f in far)
+             and not any(nearby(p, o, shun_radius) for o in shunned)]
     if not open_ or not attempted:
         return open_[0] if open_ else None
     return max(open_, key=lambda p: min((p['x']-a['x'])**2 + (p['y']-a['y'])**2 for a in attempted))
@@ -158,7 +161,7 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                        'safe_scene_assessed':True, 'navigation_enabled':False}, max_frames=640)
     store = SnapshotStore()
     source = worker = backend = dispatcher = None
-    rows, attempted, far = [], [], []
+    rows, attempted, far, shunned = [], [], [], []  # shunned: clicks that left a non-asteroid selected
     healthy_at = [time.monotonic()]  # when the last readable frame came (unreadable())
     progress = {'rows':rows, 'clicks_sent':0, 'scan_inputs_sent':0, 'view_settles':0, 'scope':'current_stopped_view'}
     result = {'state':'blocked', 'reason':'not_started', 'visible_scan':progress, 'mining_ready':False}
@@ -206,6 +209,13 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                 fingerprint = scene['fingerprint']
                 return snapshot, scene
         raise RuntimeError('view_did_not_settle')
+
+    def not_an_asteroid(snapshot):
+        """Something with a range on the card is selected, and it is not an asteroid."""
+        selected_ = snapshot.fields.get('asteroid_selected')
+        distance = snapshot.fields.get('distance')
+        return bool(selected_ and selected_.valid and selected_.value is False
+                    and distance and distance.valid and type(distance.value) in (int, float))
 
     def unreadable(snapshot):
         """A frame that could not be captured or read is skipped, up to 2 s of them in a row.
@@ -310,7 +320,7 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
         selected = ({'x': round((box[0]+box[2])/2), 'y': round((box[1]+box[3])/2), 'selected': True}
                     if box and scene['scan_state'] != 'scanned' else None)
         while len(attempted) < 32 and time.monotonic() < overall:
-            candidate, selected = (selected, None) if selected else (next_candidate(scene['candidates'], attempted, far), None)
+            candidate, selected = (selected, None) if selected else (next_candidate(scene['candidates'], attempted, far, shunned=shunned), None)
             if candidate is None:
                 break
             attempted.append(dict(candidate))
@@ -364,6 +374,8 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                 continue
             if pin is None:
                 row['status']='selection_unverified'
+                if not_an_asteroid(snapshot):
+                    shunned.append(dict(candidate))
             elif pin['distance'] > 4000:
                 row.update(status='outside_scanner_range',distance=pin['distance'])
                 far.append(dict(candidate))

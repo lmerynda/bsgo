@@ -121,6 +121,21 @@ class VisibleScanTests(unittest.TestCase):
                 expected='selection_unverified' if change=='nonasteroid' else 'outside_scanner_range'
                 self.assertEqual(result['visible_scan']['rows'][0]['status'],expected)
 
+    def test_proposals_near_a_click_that_selected_a_non_asteroid_are_skipped(self):
+        # Live in Hatir: 20 of 32 clicks of a pass fell on one planetoid's texture.
+        class Planetoid(SceneReader):
+            def __call__(self, sample):
+                result = super().__call__(sample)
+                self.scenes[sample.acquisition_sequence]['candidates'] = [
+                    {'x':500,'y':500,'area':300}, {'x':700,'y':520,'area':200}, {'x':1500,'y':500,'area':100}]
+                return result
+        with scratch_directory() as directory:
+            source = SceneSource()
+            source.nonasteroid = True
+            result, _ = self.run_pass(directory, source, reader=Planetoid)
+            points = [row['point'] for row in result['visible_scan']['rows']]
+            self.assertEqual(points, [[500, 500], [1500, 500]], "the proposal beside the planetoid click is skipped")
+
     def test_stop_after_click_suppresses_z_and_drains(self):
         with scratch_directory() as directory:
             result,_=self.run_pass(directory,SceneSource(),cancel_click=True)
