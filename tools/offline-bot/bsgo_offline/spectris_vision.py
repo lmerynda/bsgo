@@ -84,6 +84,36 @@ def _labels(mask, scale, font):
     return found
 
 
+def _blue(rgb):
+    """Blue marker text, (100, 134, 196) live: hostile players. A blue nebula is far dimmer
+    ((67, 82, 100) at its brightest) and does not match."""
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    return (b > 160) & (b > r + 60) & (g > r + 15) & (g < b - 30)
+
+
+def player_markers(image, scale, font=None):
+    """Blue (hostile player) distance labels outside the HUD panels: [{"x", "y", "distance"}].
+
+    For threat checks, not for clicking: live, a Colonial player closed to 449 m and
+    destroyed the mining ship in 40 s while Auto-mine flew on."""
+    from .hud_scale import ScaledFont
+    font = font or ScaledFont()
+    rgb = np.asarray(image.convert("RGB"), dtype=int)
+    height, width = rgb.shape[:2]
+    mask = _blue(rgb)
+    for left, top, right, bottom in PANELS:
+        mask[int(top * height):int(bottom * height), int(left * width):int(right * width)] = False
+    found = []
+    edges = np.flatnonzero(np.diff(np.r_[False, mask.any(1), False]))
+    for top, bottom in zip(edges[::2], edges[1::2]):
+        if bottom - top < LABEL_HEIGHT[0] * scale:
+            continue
+        for left, label_top, right, label_bottom, distance in _labels(mask[top:bottom], scale, font):
+            found.append({"x": int((left + right) / 2), "y": int(top + (label_top + label_bottom) / 2),
+                          "distance": distance})
+    return found
+
+
 def hostile_markers(image, scale, font=None):
     """Yellow distance labels outside the HUD panels, nearest the screen centre first.
 

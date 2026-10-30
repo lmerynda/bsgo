@@ -11,7 +11,7 @@ import unittest
 
 from PIL import Image
 
-from bsgo_offline.spectris_vision import hostile_markers
+from bsgo_offline.spectris_vision import hostile_markers, player_markers
 from bsgo_offline.weapon_slots import side_states, slot_states
 
 ROOT = Path(__file__).resolve().parent / "fixtures" / "hud_scale"
@@ -61,6 +61,13 @@ class MarkerTests(unittest.TestCase):
         self.assertNotIn(2617, [m["distance"] for m in markers])
         self.assertFalse([m for m in markers if 1370 <= m["label"][1] <= 1400], "nothing on the name's row")
         self.assertIn(2487, [m["distance"] for m in markers])
+
+    def test_a_hostile_players_blue_label_reads_with_its_distance(self):
+        # Live 4K Exrun: this player then destroyed the mining ship in 40 s.
+        self.assertEqual(player_markers(image("oct29-4k-hostile-player-449.png"), 1.2972),
+                         [{"x": 2520, "y": 1284, "distance": 449}])
+        self.assertEqual(player_markers(image("oct29-4k-card-before-bright-nebula.png"), 1.2972), [],
+                         "a blue nebula is not a label")
 
     def test_gold_weapon_slots_are_not_markers(self):
         markers = hostile_markers(image("oct29-windowed-platform-slot6-on.png"), SCALE)

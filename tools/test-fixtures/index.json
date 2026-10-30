@@ -5443,6 +5443,30 @@
     2160
    ]
   },
+  "tools/offline-bot/tests/fixtures/hud_scale/oct29-4k-hostile-player-449.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      860,
+      600,
+      400
+     ],
+     "box": [
+      2250,
+      1000,
+      2850,
+      1400
+     ],
+     "sheet": "sheet-08.png"
+    }
+   ],
+   "size": [
+    3840,
+    2160
+   ]
+  },
   "tools/offline-bot/tests/fixtures/hud_scale/oct29-4k-speed-0-over-nebula.png": {
    "frame": true,
    "parts": [

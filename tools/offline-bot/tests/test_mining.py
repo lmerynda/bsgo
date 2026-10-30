@@ -280,10 +280,39 @@ class MiningTests(unittest.TestCase):
                     field.hull = 2400
                 return snapshot
             field.observe = hit
-            result, _ = self.run_mining(directory, field)
+            # A slow fall: the fast-fall watch stays quiet, the half-hull floor ends the run.
+            result, _ = self.run_mining(directory, field, hull_drop=10000)
             self.assertIn("hull_below_half_while_mining", result["reason"])
             self.assertEqual(field.dispatcher.keys.count("G"), 2)
             self.assertFalse(result["weapons_left_on"])
+
+    def test_hull_falling_fast_ends_the_run_as_an_attack(self):
+        # Live: a player took the hull from 5005 to 0 in 40 s while the run flew on.
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 1e9,
+                                        "resource": "Tylium"}})
+            original = field.observe
+            def hit():
+                if field.dispatcher and field.dispatcher.keys.count("G"):
+                    field.hull = max(3000, field.hull - 60)
+                return original()
+            field.observe = hit
+            result, _ = self.run_mining(directory, field)
+            self.assertEqual(result["reason"], "under_attack")
+            self.assertEqual(field.dispatcher.keys.count("G"), 2, "lasers off")
+            self.assertGreater(field.hull, 2502, "ended before the half-hull floor")
+
+    def test_a_player_label_in_range_ends_the_run(self):
+        from PIL import ImageDraw
+        with scratch_directory() as directory:
+            field = Field({})
+            def frame():
+                image = Image.new("RGB", (2560, 1440))
+                return image
+            with patch("bsgo_offline.mining.player_markers", return_value=[{"x": 900, "y": 500, "distance": 449}]):
+                result, _ = self.run_mining(directory, field, frame=frame, roam_moves=1)
+            self.assertEqual(result["reason"], "hostile_near: player at 449 m")
+            self.assertNotIn("PageUp", field.dispatcher.keys)
 
     def test_a_stop_while_mining_still_turns_g_off(self):
         with scratch_directory() as directory:

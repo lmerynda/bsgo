@@ -33,10 +33,14 @@ import math
 import time
 
 from .program import Program, run_program
-from .spectris_vision import hostile_markers
+from .spectris_vision import hostile_markers, player_markers
 from .weapon_slots import SIDES, side_states, slot_states
 
 PLATFORM_HP = 1250
+
+
+class PlayerNear(RuntimeError):
+    """A blue (player) label within range: the farm ends."""
 # Until the start-up read of the rockets' tooltip (loadout.py): their 2026-10-29 range, 200 - 2688.89 m.
 ROCKET_RANGE = 2680.
 
@@ -44,10 +48,11 @@ ROCKET_RANGE = 2680.
 class SpectrisFarm(Program):
     name = "spectris_farm"
     initial = "look"
+    ends_on = (PlayerNear,)
 
     def __init__(self, *, platform_hp=PLATFORM_HP, drone_max_hp=1000, platforms=True, drones=True, clicks_per_look=8,
                  look_interval=5., relook=8., poll=2., stall_seconds=120., settle=.4, follow=40, same_platform=80,
-                 rocket_range=ROCKET_RANGE, hull_rest=.8, misclick=200):
+                 rocket_range=ROCKET_RANGE, hull_rest=.8, misclick=200, player_range=3000):
         super().__init__()
         if not (platforms or drones):
             raise ValueError("targets")
@@ -68,7 +73,7 @@ class SpectrisFarm(Program):
         # Live, the spot's pair was at 2295 and 2532 m and
         # a third platform at 3409 m lit the right slots gold too: gold is the arc, not the range.
         self.rocket_range = rocket_range
-        self.hull_rest, self.misclick = hull_rest, misclick
+        self.hull_rest, self.misclick, self.player_range = hull_rest, misclick, player_range
         self.engaged = {}        # side -> "platform" | "drone" while its slots fire at it
         self.drone = None        # the drone being watched: {"side", "best", "drop_at", ...}
         self.counts = {"platforms": 0, "drones": 0, "clicks": 0, "stalled": 0}
@@ -83,9 +88,14 @@ class SpectrisFarm(Program):
 
     # Readings.
     def view(self, ship):
-        """(image, scale, sides) from one fresh capture."""
+        """(image, scale, sides) from one fresh capture; a hostile player in range raises."""
         image = ship.capture()
         scale = ship.scale(ship.latest()) or image.size[1] / 1658  # 2160 px at the 1.3025 4K HUD
+        near = [m["distance"] for m in player_markers(image, scale) if m["distance"] <= self.player_range]
+        if near:
+            # Live, a Colonial player destroyed the mining ship in 40 s. Drones fight back
+            # (expected); players are the user's call.
+            raise PlayerNear(f"hostile_near: player at {min(near)} m")
         return image, scale, side_states(slot_states(image, scale))
 
     def hull_check(self, ship):
@@ -312,6 +322,7 @@ class SpectrisFarm(Program):
 def run_spectris_farm(output, **kwargs):
     options = {key: kwargs.pop(key) for key in ("platform_hp", "drone_max_hp", "platforms", "drones", "clicks_per_look",
                                                  "look_interval", "relook", "poll", "stall_seconds", "settle", "follow",
-                                                 "same_platform", "rocket_range", "hull_rest", "misclick")
+                                                 "same_platform", "rocket_range", "hull_rest", "misclick",
+                                                 "player_range")
                if key in kwargs}
     return run_program(SpectrisFarm(**options), output, **kwargs)

@@ -19,7 +19,8 @@ view comes back, or `turn_views` turns). Rocks are everywhere, so only then it
 flies up to `roam_distance` toward a cluster of rocks picked at random
 (dense_heading) and looks around again (no cluster in view ends the run); `roam_moves` empty moves in a row end
 the run. A turn that does not change the view falls back to that move. A hull below half ends it at once; mining goes on while the
-hull regenerates. G off and PageDown are always
+hull regenerates. A blue (player) label within `player_range`, or over `hull_drop` hull lost
+in `hull_window` seconds, ends it too, the ship stopped and the lasers off. G off and PageDown are always
 allowed through, also after a stop request.
 """
 from collections import Counter, deque
@@ -33,10 +34,15 @@ from .input import RecordingInputBackend
 from .manual_assist import hull_ok
 from .combat_log import read_last_yield
 from .selected_scan_vision import read_selected_marker
+from .spectris_vision import player_markers
 from .visible_scan_vision import (BRIGHT_VIEW, darkest_turn_point, dense_heading, same_view, scanned_rocks,
                                   turn_point, view_brightness, view_fingerprint)
 
 RESOURCES = ("Tylium", "Water", "Titanium")
+
+
+class Threat(RuntimeError):
+    """A hostile player near, or the hull falling fast: the run ends at once."""
 
 
 def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_runner, configuration,
@@ -45,7 +51,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                approach_seconds=120., energy_ready=.8, energy_wait=60., stop_timeout=30.,
                turn_seconds=4., deceleration=2.75, roam_distance=1000., roam_moves=5, turn_views=8, turn_settle=8., lost_seconds=1.5, yield_delay=1.5,
                focused=None, focus_wait=300., delivery_timeout=1.5, weapons_state=None, moving_state=None,
-               choose=None):
+               choose=None, hull_drop=200, hull_window=4., threat_every=2., player_range=3000):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns)."""
     resources = tuple(name for name in RESOURCES if name in (resources or ()))
@@ -74,6 +80,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     shutdown, error, dispatcher = {}, None, None
     tried = []  # identities given up in this run
     choose = choose or random.choice  # which cluster a move heads for
+    guard = {"on": True, "hull": deque(), "looked": 0.}  # the threat watch (watch()); off for cleanup
     prefer = [None]  # screen point of the nearest wanted rock the last scan pass found
     # This spot: views turned to, scanned rocks seen, the first view (a full circle brings it back).
     spot = {"turns": 0, "scanned": 0, "first": None, "turning": True, "dark_turns": 0}
@@ -105,9 +112,44 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         while time.monotonic() < deadline:
             snapshot = latest()
             if snapshot is not None and snapshot.acquired_at > after:
+                watch(snapshot)
                 return snapshot
             time.sleep(.05)
         return None
+
+    def check_threats():
+        """Before thrust and at each step: the watch, with the image search not waiting its turn."""
+        snapshot = latest()
+        if snapshot is not None:
+            guard["looked"] = 0.
+            watch(snapshot)
+
+    def watch(snapshot):
+        """Live, a Colonial player closed to 449 m and took the hull from 5005 to 0 in 40 s
+        while the run flew on. Every reading checks the hull's fall; every couple of seconds
+        an image is searched for blue (player) labels."""
+        if not guard["on"]:
+            return
+        hull, now = field(snapshot, "hull_current"), time.monotonic()
+        if type(hull) in (int, float):
+            guard["hull"].append((now, hull))
+            while guard["hull"] and now - guard["hull"][0][0] > hull_window:
+                guard["hull"].popleft()
+            if guard["hull"] and max(h for _, h in guard["hull"]) - hull > hull_drop:
+                raise Threat("under_attack")
+        if frame is not None and now - guard["looked"] >= threat_every:
+            guard["looked"] = now
+            scale = field(snapshot, "hud_scale")
+            scale = scale.get("scale") if hasattr(scale, "get") else None
+            try:
+                image = frame()
+            except Exception:
+                image = None
+            if image is not None:
+                near = [m["distance"] for m in player_markers(image, scale or image.size[1] / 1665)
+                        if m["distance"] <= player_range]
+                if near:
+                    raise Threat(f"hostile_near: player at {min(near)} m")
 
     def hull_ok_now(snapshot):
         """At least half the hull, as a share of the maximum (it regenerates while
@@ -319,6 +361,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         if not reselect(target):
             return "target_lost"
         time.sleep(turn_seconds)
+        check_threats()
         moving_state["on"] = True
         result["final_stop_observed"] = False
         last = press("PageUp")
@@ -443,6 +486,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         click(heading["x"], heading["y"], "mining_roam_heading")
         spot.update(turns=0, scanned=0, first=None, turning=True, dark_turns=0)
         time.sleep(turn_seconds)
+        check_threats()
         moving_state["on"] = True
         result["final_stop_observed"] = False
         last, travelled, speed = press("PageUp"), 0., 0.
@@ -503,6 +547,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         rescanned, empty_moves, restarts = False, 0, 0
         while not canceled() and (targets is None or len(result["targets"]) < targets):
             wait_energy()
+            check_threats()
             publish("choosing")
             target = pick_target()
             if target is None:
@@ -598,10 +643,14 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             result.update(state="recorded", reason="stopped" if canceled() else "target_limit_reached")
         if result["reason"] == "not_started":
             result.update(state="recorded", reason="stopped")
+    except Threat as exc:
+        decide("threat", reason=str(exc))
+        result.update(state="recorded", reason=str(exc))
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
         result.update(state="blocked", reason=error)
     finally:
+        guard["on"] = False  # cleanup stops the ship and the lasers whatever it sees
         if dispatcher:
             for cleanup in (lambda: weapons(False), stop_ship):
                 try:

@@ -28,6 +28,7 @@ class Scene:
         self.dispatcher, self.selected, self.hull, self.steers = None, None, hull, 0
         self.slots = {}          # slot key -> target
         self.seen_keys, self.clock = 0, time.monotonic()
+        self.players = []  # blue labels in view
         self.sequence, self.lock = itertools.count(1), Lock()
 
     def on_click(self, point):
@@ -109,7 +110,8 @@ class SpectrisFarmTests(unittest.TestCase):
             return scene.observe()
         deadline = time.monotonic() + timeout
         with patch("bsgo_offline.spectris_farm.hostile_markers", side_effect=scene.markers), \
-                patch("bsgo_offline.spectris_farm.slot_states", side_effect=scene.slot_states):
+                patch("bsgo_offline.spectris_farm.slot_states", side_effect=scene.slot_states), \
+                patch("bsgo_offline.spectris_farm.player_markers", side_effect=lambda image, scale: scene.players):
             return run_spectris_farm(directory / "run", dispatcher_factory=dispatcher, observe=observe,
                 frame=frame, configuration={}, profile="test", frame_size=(2650, 1883), cancel_file=cancel,
                 scope="synthetic", **{"look_interval": .1, "relook": .2, "poll": .1, "settle": .05, "stall_seconds": 1., **kwargs})
@@ -207,6 +209,14 @@ class SpectrisFarmTests(unittest.TestCase):
             scene.selected = scene.targets[(1500, 1100)]
             self.farm(directory, scene, platforms=False, timeout=1.)
             self.assertEqual([key for key in scene.dispatcher.keys if key != "click"].count("C"), 1)
+
+    def test_a_player_in_range_ends_the_farm(self):
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 2400}})
+            scene.players = [{"x": 900, "y": 600, "distance": 1800}]
+            result = self.farm(directory, scene, platforms=False, timeout=2.)
+            self.assertEqual(result["reason"], "hostile_near: player at 1800 m")
+            self.assertEqual(scene.dispatcher.keys, [])
 
     def test_nothing_beyond_rocket_range_is_clicked(self):
         with scratch_directory() as directory:
