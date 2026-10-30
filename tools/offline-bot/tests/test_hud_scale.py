@@ -394,6 +394,27 @@ class ScaledSceneTests(unittest.TestCase):
         self.assertFalse(marker_matches(scene, {**centre, "x": 1760 + 95}))
 
 
+class SpeedSceneryTests(unittest.TestCase):
+    def test_the_speed_reads_with_bright_rock_bits_around_the_digits(self):
+        # Live: a sunlit rock behind the readout left bits above, beside and right of "0.0".
+        from bsgo_offline.hud_scale import read_speed_mask, read_speed_scenery
+        mask = np.zeros((48, 126), bool)
+        def zero(left, top=11, h=27, w=17, t=3):
+            mask[top:top + t, left + 2:left + w - 2] = True              # a top
+            mask[top + h - t:top + h, left + 2:left + w - 2] = True      # d bottom
+            for x in (left, left + w - t):                               # f/e left, b/c right
+                mask[top + 2:top + h // 2 - 1, x:x + t] = True
+                mask[top + h // 2 + 1:top + h - 2, x:x + t] = True
+        zero(47)
+        mask[34:38, 69:73] = True  # the dot on the baseline
+        zero(77)
+        mask[3:8, 41:50] = True    # rock above the first digit
+        mask[20:34, 10:40] = True  # rock left of the number
+        mask[15:26, 108:120] = True  # rock right of it
+        self.assertIsNone(read_speed_mask(mask, 1.2972), "the plain reading gives up")
+        self.assertEqual(read_speed_scenery(mask, 1.2972), 0.)
+
+
 class ScannedTintTests(unittest.TestCase):
     def test_a_dark_blue_water_rock_is_found_and_dark_sky_is_not(self):
         # Live in a dark patch of Hatir: Water rocks read hue 141-148 at value 28-57.

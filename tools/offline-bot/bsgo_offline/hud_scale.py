@@ -567,13 +567,60 @@ def read_speed_mask(mask, scale):
     return float(text)
 
 
+def read_speed_scenery(mask, scale):
+    """'DD.D' out of a mask with scenery in it, or None: only the band of rows the digits'
+    height holds the most ink in, read from the right (tenth, dot, whole digits; scenery right
+    of them skipped) up to the first piece that is no digit. Live, a sunlit rock behind the
+    readout left bright bits
+    above and beside the digits, and the speed read as unreadable while stopped."""
+    height, width = SPEED_DIGIT[0] * scale, SPEED_DIGIT[1] * scale
+    rows = mask.sum(1)
+    span = round(height)
+    if len(rows) < span:
+        return None
+    ink = np.convolve(rows, np.ones(span), mode="valid")
+    top = int(np.argmax(ink))
+    band = np.zeros_like(mask)
+    band[max(0, top - 1):top + span + 1] = mask[max(0, top - 1):top + span + 1]
+    edges = np.flatnonzero(np.diff(np.r_[False, band.any(0), False]))
+    pieces = list(zip(edges[::2], edges[1::2]))[::-1]
+    text = ""
+    for left, right in pieces:
+        ys = np.flatnonzero(band[:, left:right].any(1))
+        tall = abs((ys[-1] + 1 - ys[0]) - height) <= 1.5 + .05 * height
+        if "." not in text and text and right - left <= .4 * width and ys[0] - top >= .6 * height:
+            text = "." + text
+            continue
+        digit = seven_segment(band[ys[0]:ys[-1] + 1, max(0, right - round(width)):right]) if (
+            tall and right - left <= width + 2) else None
+        if digit is None:
+            if not text:
+                continue  # scenery right of the number
+            break  # scenery left of it: the number ended
+        text = digit + text
+    whole, dot, tenth = text.partition(".")
+    if not dot or len(tenth) != 1 or not whole or len(whole) > 3 or len(whole) > 1 and whole[0] == "0":
+        return None
+    return float(text)
+
+
 def read_speed(image, scale):
-    """Speed from the bottom-centre readout, agreed at two or more thresholds, or None."""
+    """Speed from the bottom-centre readout, agreed by two or more masks, or None.
+
+    Masks: the brightness thresholds, then near-white and colourless (white digits before a
+    sunlit rock); each read as is, else with the scenery left out (read_speed_scenery)."""
     box = bottom_centre(SPEED_BOX, scale, image.size)
     # Stars behind the readout are specks; live, over a bright nebula they stretched the digits'
     # height at two of the three thresholds and the speed read as unreadable while stopped.
-    readings = [read_speed_mask(despeckle(white(image, box, threshold), round(5 * scale * scale)), scale)
-                for threshold in THRESHOLDS]
+    rgb = np.asarray(image.crop(box).convert("RGB")).astype(np.int16)
+    masks = [white(image, box, threshold) for threshold in THRESHOLDS] + [
+        (rgb.min(2) > 210) & (rgb.max(2) - rgb.min(2) < 12),
+        (rgb.min(2) > 175) & (rgb.max(2) - rgb.min(2) < 18)]
+    readings = []
+    for mask in masks:
+        mask = despeckle(mask, round(5 * scale * scale))
+        value = read_speed_mask(mask, scale)
+        readings.append(value if value is not None else read_speed_scenery(mask, scale))
     readings = [value for value in readings if value is not None]
     return next((value for value in readings if readings.count(value) >= 2), None)
 
