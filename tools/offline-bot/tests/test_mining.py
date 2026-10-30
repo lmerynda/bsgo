@@ -119,6 +119,9 @@ class MiningTests(unittest.TestCase):
             # Together: 900 HP at 600/s and 1800 HP at 1200/s break within about 1.5 s of each other.
             self.assertLess(time.monotonic() - started, 6)
             self.assertFalse(result["weapons_left_on"])
+            # For the stats: when each rock broke, and the sector (no top bar on this blank frame).
+            self.assertTrue(all(type(entry.get("mined_at")) is float for entry in result["targets"]))
+            self.assertIsNone(result["sector"])
 
     def test_yields_are_read_later_in_the_volley_not_waited_for(self):
         # Live: reading each yield held the loop 6 s (12 rocks: 69 s) while idle lasers waited.

@@ -2,16 +2,20 @@
 
   python -m bsgo_offline.stats ingest [--logs DIR] [--db FILE]   # load new and changed runs
   python -m bsgo_offline.stats daily [--days 7] [--db FILE]      # totals per day, newest first
+  python -m bsgo_offline.stats runs [--last 10]                  # each mining run: rocks per hour
+  python -m bsgo_offline.stats sectors                           # totals and pace per sector
 
 A run is a mode's report.json (Auto-mine's mining/, Spectris farm's, and so on) under the
 logs folder. Loaded per run:
-- runs: mode, folder, start and end (UTC), state and reason;
-- rocks: each rock Auto-mine took on: resource, distance, outcome, yield;
+- runs: mode, sector, folder, start and end (UTC), state and reason;
+- rocks: each rock Auto-mine took on: resource, distance, outcome, yield, when it broke;
 - steps: seconds spent per step (mining/timeline.jsonl);
 - events: every decision, with its time;
 - passes: each scan pass: seconds, clicks, Z presses, clicks on no asteroid, frame lag.
 The run folders stay the record: a changed one is loaded again, and the database can be
-deleted and rebuilt from them at any time.
+deleted and rebuilt from them at any time; it is, whenever its layout changes (SCHEMA_VERSION).
+The view run_stats has each run's minutes, rocks, yield and pace (rocks per hour and per 12
+minutes) with its sector.
 """
 import argparse
 import json
@@ -23,15 +27,25 @@ from .run_timing import scan_pass, steps
 
 LOGS = Path(__file__).resolve().parents[3] / "logs"
 DB = LOGS / "wingman.sqlite"
+SCHEMA_VERSION = 2
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY, mode TEXT, folder TEXT, started_utc TEXT,
+CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY, mode TEXT, sector TEXT, folder TEXT, started_utc TEXT,
     ended_utc TEXT, state TEXT, reason TEXT, loaded_mtime REAL);
 CREATE TABLE IF NOT EXISTS rocks (run_id TEXT, identity TEXT, resource TEXT, distance REAL, outcome TEXT,
-    yield INTEGER);
+    yield INTEGER, mined_at REAL);
 CREATE TABLE IF NOT EXISTS steps (run_id TEXT, step TEXT, seconds REAL, entered INTEGER);
 CREATE TABLE IF NOT EXISTS events (run_id TEXT, at REAL, kind TEXT, detail TEXT);
 CREATE TABLE IF NOT EXISTS passes (run_id TEXT, pass TEXT, seconds REAL, clicks INTEGER, z INTEGER,
     no_asteroid INTEGER, reason TEXT, frame_lag_median REAL);
+CREATE VIEW IF NOT EXISTS run_stats AS
+    SELECT runs.run_id, runs.mode, coalesce(runs.sector, 'unknown') AS sector, runs.started_utc, runs.ended_utc,
+           (julianday(runs.ended_utc) - julianday(runs.started_utc)) * 1440 AS minutes,
+           count(rocks.mined_at) AS rocks, coalesce(sum(rocks.yield), 0) AS yield,
+           count(rocks.mined_at) / ((julianday(runs.ended_utc) - julianday(runs.started_utc)) * 24) AS rocks_per_hour,
+           count(rocks.mined_at) / ((julianday(runs.ended_utc) - julianday(runs.started_utc)) * 120) AS rocks_per_12_min
+    FROM runs LEFT JOIN rocks ON rocks.run_id = runs.run_id AND rocks.outcome = 'mined'
+    WHERE runs.started_utc IS NOT NULL AND runs.ended_utc > runs.started_utc
+    GROUP BY runs.run_id;
 """
 DETAIL_TABLES = ("rocks", "steps", "events", "passes")
 
@@ -40,6 +54,12 @@ def connect(db=DB):
     db = Path(db)
     db.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(db)
+    if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+        # A new layout: start empty; the next ingest loads every run again from its files.
+        for table in ("runs",) + DETAIL_TABLES:
+            connection.execute(f"DROP TABLE IF EXISTS {table}")
+        connection.execute("DROP VIEW IF EXISTS run_stats")
+        connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     connection.executescript(SCHEMA)
     return connection
 
@@ -60,17 +80,28 @@ def load(connection, report):
     result = data.get("result") or {}
     for table in ("runs",) + DETAIL_TABLES:
         connection.execute(f"DELETE FROM {table} WHERE run_id = ?", (run_id,))
-    connection.execute("INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                       (run_id, data.get("mode"), str(report.parent), started, data.get("ended_utc"),
-                        result.get("state"), result.get("reason"), report.stat().st_mtime))
-    connection.executemany("INSERT INTO rocks VALUES (?, ?, ?, ?, ?, ?)",
-        [(run_id, rock.get("identity"), rock.get("resource"), rock.get("distance"), rock.get("outcome"),
-          rock.get("yield")) for rock in result.get("targets") or ()])
+    connection.execute("INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       (run_id, data.get("mode"), result.get("sector"), str(report.parent), started,
+                        data.get("ended_utc"), result.get("state"), result.get("reason"), report.stat().st_mtime))
     timeline = report.parent / "timeline.jsonl"
+    rows = ([json.loads(line) for line in timeline.read_text(encoding="utf-8").splitlines() if line.strip()]
+            if timeline.exists() else [])
+    # Runs from before rocks kept the time they broke: the run's "mined" decisions, in order per resource.
+    broke = {}
+    for row in rows:
+        if row.get("decision") == "mined":
+            broke.setdefault(row.get("resource"), []).append(row["at"])
+    rocks = []
+    for rock in result.get("targets") or ():
+        at = rock.get("mined_at")
+        if at is None and rock.get("outcome") == "mined" and broke.get(rock.get("resource")):
+            at = broke[rock.get("resource")].pop(0)
+        rocks.append((run_id, rock.get("identity"), rock.get("resource"), rock.get("distance"), rock.get("outcome"),
+                      rock.get("yield"), at))
+    connection.executemany("INSERT INTO rocks VALUES (?, ?, ?, ?, ?, ?, ?)", rocks)
     if timeline.exists():
         connection.executemany("INSERT INTO steps VALUES (?, ?, ?, ?)",
             [(run_id, row["step"], row["seconds"], row["entered"]) for row in steps(timeline)["steps"]])
-        rows = [json.loads(line) for line in timeline.read_text(encoding="utf-8").splitlines() if line.strip()]
         connection.executemany("INSERT INTO events VALUES (?, ?, ?, ?)",
             [(run_id, row["at"], row["decision"],
               json.dumps({k: v for k, v in row.items() if k not in ("at", "decision")}))
@@ -121,14 +152,41 @@ def daily(db=DB, days=7):
     return out
 
 
+def runs(db=DB, last=10):
+    """The latest mining runs, newest first, with their pace."""
+    connection = connect(db)
+    names = ("run_id", "sector", "started_utc", "minutes", "rocks", "yield", "rocks_per_hour", "rocks_per_12_min")
+    out = [dict(zip(names, (row[0], row[1], row[2], *(round(v, 1) if v is not None else None for v in row[3:]))))
+           for row in connection.execute(f"""SELECT {", ".join(names)} FROM run_stats WHERE mode LIKE '%mining'
+                                             ORDER BY started_utc DESC LIMIT ?""", (last,))]
+    connection.close()
+    return out
+
+
+def sectors(db=DB):
+    """Per sector: mining runs, hours, rocks and the pace over all of them."""
+    connection = connect(db)
+    out = [{"sector": sector, "runs": count, "hours": round(minutes / 60, 2), "rocks": rocks, "yield": amount,
+            "rocks_per_12_min": round(rocks / (minutes / 12), 1) if minutes else None}
+           for sector, count, minutes, rocks, amount in connection.execute("""
+               SELECT sector, count(*), sum(minutes), sum(rocks), sum(yield) FROM run_stats
+               WHERE mode LIKE '%mining' GROUP BY sector ORDER BY sum(minutes) DESC""")]
+    connection.close()
+    return out
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--db", type=Path, default=DB)
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("ingest").add_argument("--logs", type=Path, default=LOGS)
     sub.add_parser("daily").add_argument("--days", type=int, default=7)
+    sub.add_parser("runs").add_argument("--last", type=int, default=10)
+    sub.add_parser("sectors")
     args = p.parse_args(argv)
-    out = {"loaded": ingest(args.logs, args.db)} if args.command == "ingest" else daily(args.db, args.days)
+    out = ({"loaded": ingest(args.logs, args.db)} if args.command == "ingest" else
+           daily(args.db, args.days) if args.command == "daily" else
+           runs(args.db, args.last) if args.command == "runs" else sectors(args.db))
     json.dump(out, sys.stdout, indent=1)
     print()
     return 0

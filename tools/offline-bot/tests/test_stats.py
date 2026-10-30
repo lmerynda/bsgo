@@ -58,6 +58,37 @@ class StatsTests(unittest.TestCase):
             self.assertEqual(daily(db)[0]["mined"]["Tylium"]["rocks"], 2)
 
 
+class RunAndSectorStatsTests(unittest.TestCase):
+    def test_each_rock_keeps_when_it_broke_and_runs_add_up_per_sector(self):
+        from bsgo_offline.stats import runs, sectors
+        with scratch_directory() as logs:
+            db = logs / "w.sqlite"
+            a = mining_run(logs, "a", "2026-10-29T12:00:00+00:00", "2026-10-29T12:12:00+00:00",
+                           [{"identity": "x", "resource": "Water", "outcome": "mined", "yield": 3000, "mined_at": 100.5},
+                            {"identity": "y", "resource": "Water", "outcome": "mined", "yield": 2000}],
+                           [{"at": 50.0, "decision": "mined", "resource": "Water"},
+                            {"at": 90.0, "decision": "mined", "resource": "Water"}])
+            report = a / "report.json"
+            data = json.loads(report.read_text())
+            data["result"]["sector"] = "HATIR"
+            report.write_text(json.dumps(data))
+            mining_run(logs, "b", "2026-10-29T13:00:00+00:00", "2026-10-29T13:06:00+00:00",
+                       [{"identity": "t", "resource": "Tylium", "outcome": "mined", "yield": 9000, "mined_at": 7.}])
+            ingest(logs, db)
+            connection = connect(db)
+            self.assertEqual(connection.execute("SELECT identity, mined_at FROM rocks WHERE run_id='a' ORDER BY identity")
+                             .fetchall(), [("x", 100.5), ("y", 50.0)],
+                             "kept when it broke; an older run's rock takes its 'mined' decision's time")
+            connection.close()
+            latest, first = runs(db)
+            self.assertEqual((latest["run_id"], latest["sector"], latest["rocks"], latest["rocks_per_12_min"]),
+                             ("b", "unknown", 1, 2.0))
+            self.assertEqual((first["sector"], first["rocks"], first["rocks_per_hour"]), ("HATIR", 2, 10.0))
+            self.assertEqual(sectors(db), [
+                {"sector": "HATIR", "runs": 1, "hours": .2, "rocks": 2, "yield": 5000, "rocks_per_12_min": 2.0},
+                {"sector": "unknown", "runs": 1, "hours": .1, "rocks": 1, "yield": 9000, "rocks_per_12_min": 2.0}])
+
+
 class RunnerHistoryTests(unittest.TestCase):
     def test_a_finished_run_is_loaded_into_the_history_even_when_it_failed(self):
         from bsgo_offline.manual_routines import GuardedManualRoutines

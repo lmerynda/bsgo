@@ -68,9 +68,9 @@ class LoadoutTests(unittest.TestCase):
 
     def test_mining_fires_from_most_of_the_reach_and_flies_only_past_it(self):
         self.assertEqual(mining_ranges({}), {"fire_from": 1200., "fire_on": 1000., "stop_at": 700.})
-        # Fire from 90% of the reach (never less than the optimal range); fly in only past it.
+        # Fire from 80% of the reach (never less than the optimal range); fly in only past it.
         self.assertEqual(mining_ranges({4: {"range": 1595., "optimal": 817.}}),
-                         {"fire_from": 1435.5, "fire_on": 694.4, "stop_at": 490.2})
+                         {"fire_from": 1276.0, "fire_on": 694.4, "stop_at": 490.2})
         self.assertEqual(mining_ranges({4: {"range": 900., "optimal": 880.}}),
                          {"fire_from": 880., "fire_on": 748., "stop_at": 528.})
         self.assertEqual(mining_ranges({4: {"range": 3000., "optimal": 2500.}, 1: {"range": 2700., "optimal": None}}),

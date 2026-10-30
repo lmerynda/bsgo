@@ -35,6 +35,7 @@ from .diagnostics import DiagnosticRun, _write_json
 from .input import RecordingInputBackend
 from .manual_assist import hull_ok
 from .combat_log import read_last_yield
+from .sector import read_sector
 from .selected_scan_vision import read_selected_marker
 from .spectris_vision import player_markers
 from .visible_scan_vision import (card_brightness, darkest_turn_point, dense_heading, pitch_point, same_view, scanned_rocks,
@@ -622,7 +623,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                         lit.pop(slot, None)
                     weapons_state["on"] = g_on["on"] or bool(lit)
                     mined[rock["resource"]] += 1
-                    rock["entry"]["outcome"] = "mined"
+                    rock["entry"].update(outcome="mined", mined_at=round(time.time(), 1))
                     broken.append((time.monotonic() + yield_delay, rock))
                 else:
                     # Not breaking (out of range after all, or taken by someone): its lasers off.
@@ -745,6 +746,11 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         start = latest()
         if field(start, "speed") != 0 or not hull_ok_now(start):
             raise RuntimeError("stopped_ship_with_half_hull_required")
+        try:
+            # The sector off the top bar, for the stats per sector (stats.py).
+            result["sector"] = read_sector(capture())
+        except Exception:
+            result["sector"] = None
         dispatcher = dispatcher_factory(backend, diagnostic.journal)
         diagnostic.attach_dispatcher(dispatcher)
         dispatcher.start()
@@ -862,6 +868,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             entry["outcome"] = mine(target)
             weapons(False)
             if entry["outcome"] == "mined":
+                entry["mined_at"] = round(time.time(), 1)
                 mined[target["resource"]] += 1
                 entry["yield"] = read_yield(target["resource"])
                 decide("mined", resource=target["resource"], amount=entry["yield"])
