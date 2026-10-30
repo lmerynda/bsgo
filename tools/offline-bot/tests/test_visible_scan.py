@@ -86,7 +86,10 @@ class VisibleScanTests(unittest.TestCase):
                     if record.kind=='mouse_click':
                         source.clicked=True
                         if cancel_click: cancel.touch()
-                    if record.kind=='key_up': source.scanned=True
+                    if record.kind=='key_up':
+                        # `scan_fails`: so many Z presses that the game ignores (live: low energy).
+                        if getattr(source,'scan_fails',0): source.scan_fails-=1
+                        else: source.scanned=True
             backend.report_delivery=reported
             instance=FakeDispatcher(backend)
             dispatchers.append(instance)
@@ -191,13 +194,31 @@ class VisibleScanTests(unittest.TestCase):
             result,_=self.run_pass(directory,SceneSource(),reader=Sliding)
             self.assertEqual(result['visible_scan']['rows'][0]['status'],'scan_color_observed',result)
 
-    def test_low_energy_stops_without_z(self):
+    def test_low_energy_still_presses_z(self):
+        # The user: Z is just a scan; no energy check comes first.
         with scratch_directory() as directory:
             source=SceneSource()
             source.energy=70
-            result,_=self.run_pass(directory,source)
-            self.assertEqual(result['reason'],'energy_reserve_unverified_or_low')
-            self.assertEqual(result['visible_scan']['scan_inputs_sent'],0)
+            result,_=self.run_pass(directory,source,confirm=False)
+            self.assertEqual(result['visible_scan']['scan_inputs_sent'],1)
+
+    def test_z_again_until_the_scan_colour_shows_on_a_watched_rock(self):
+        # The user: press Z, see if the result is there, if not press Z again.
+        with scratch_directory() as directory:
+            source=SceneSource()
+            source.scan_fails=2
+            result,_=self.run_pass(directory,source,confirm=False,colour_within=1200)
+            row=result['visible_scan']['rows'][0]
+            self.assertEqual((row['status'],row['z']),('scan_color_observed',3))
+            self.assertEqual(result['visible_scan']['scan_inputs_sent'],3)
+
+    def test_z_is_pressed_three_times_at_most(self):
+        with scratch_directory() as directory:
+            source=SceneSource()
+            source.scan_fails=9
+            result,_=self.run_pass(directory,source,confirm=False,colour_within=1200)
+            row=result['visible_scan']['rows'][0]
+            self.assertEqual((row['status'],row['z']),('scan_sent_result_unverified',3))
 
     def test_scan_animation_can_hide_marker_without_aborting_the_pass(self):
         with scratch_directory() as directory:

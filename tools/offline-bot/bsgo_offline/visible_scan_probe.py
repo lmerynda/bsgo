@@ -138,7 +138,7 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                           profile, expected_window_id, frame_size, expected_scene,
                           configuration=None, scope='native', safe_scene_assessed=False,
                           cancel_file=None, scene_recognizer_factory=VisibleSceneRecognizer, stop_when=None,
-                          unchanged_after=1.2, confirm=False, colour_within=None):
+                          unchanged_after=1.2, confirm=False, colour_within=None, z_again=2.5, z_presses=3):
     """`confirm`: wait for two matching readings before Z and for the scan colour after it.
     Off (the default) one reading of a newly selected asteroid is enough and the pass moves
     on right after Z; the colours are read off the rocks later (Auto-mine picks by colour).
@@ -147,6 +147,10 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
     `colour_within`: without `confirm`, still wait for the scan colour of a rock this near
     (metres), so `stop_when` can end the pass on a wanted rock in firing range. Live in Hatir,
     passes scanned 11 rocks in range, never saw a colour and ran to their 32-click limit.
+
+    A watched rock (`confirm`, or within `colour_within`) whose colour has not shown
+    `z_again` seconds after Z gets Z again, up to `z_presses` in all: no energy check
+    comes first.
 
     `stop_when(row)`: end the pass at the first scanned row it accepts (Auto-mine: a wanted
     rock in firing range is mined at once; live, a Water rock scanned at 600 m waited while the
@@ -261,20 +265,12 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
             reading, reason = target_reading(snapshot, time.monotonic(), for_scan=True)
             if not confirm:
                 return (record.kind == 'key_down' and record.key == 'Z' and reason is None
-                        and same_target(pin, reading) and reading['distance'] <= 4000
-                        and energy_available(snapshot))
+                        and same_target(pin, reading) and reading['distance'] <= 4000)
             return (record.kind == 'key_down' and record.key == 'Z' and reason is None
                     and same_target(pin, reading) and abs(pin['distance']-reading['distance']) <= 5
-                    and reading['distance'] <= 4000 and marker_matches(scene, candidate)
-                    and energy_available(snapshot))
+                    and reading['distance'] <= 4000 and marker_matches(scene, candidate))
         except Exception:
             return False
-
-    def energy_available(snapshot):
-        field = snapshot.fields.get('ship_telemetry')
-        energy = field.value.get('energy_current') if field and isinstance(field.value, Mapping) else None
-        return bool(field and field.valid and field.observed_at == snapshot.acquired_at
-                    and type(energy) in (int,float) and energy >= 100)
 
     def publish(phase):
         diagnostic.update_execution(phase=phase, visible_scan=plain(progress),
@@ -386,22 +382,26 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                 if stop_when and stop_when(row):
                     result.update(state='recorded',reason='wanted_rock_scanned')
                     break
-            elif not energy_available(snapshot):
-                row['status']='energy_reserve_unverified_or_low'
-                publish('waiting')
-                result.update(state='blocked',reason='energy_reserve_unverified_or_low')
-                break
             else:
                 row.update(status='scanning',distance=pin['distance'])
                 publish('scanning')
-                request_at = time.monotonic()
-                requests = backend.press_key('Z',reason='verified_visible_asteroid')
-                scanned_at = delivered(requests,time.monotonic()+2)
-                progress['scan_inputs_sent'] += 1
+                def press_z():
+                    # Z whatever the energy reads (the user: press it, see if the result
+                    # is there, else press it again); scanned_at is the latest press.
+                    nonlocal request_at
+                    request_at = time.monotonic()
+                    requests = backend.press_key('Z',reason='verified_visible_asteroid')
+                    progress['scan_inputs_sent'] += 1
+                    row['z'] = row.get('z', 0) + 1
+                    return delivered(requests,time.monotonic()+2)
+                scanned_at = press_z()
                 row['status']='scan_sent_result_unverified'
-                deadline = time.monotonic()+(6 if confirm or colour_within is not None
-                                             and pin['distance'] <= colour_within else 0)
+                watched = confirm or colour_within is not None and pin['distance'] <= colour_within
+                deadline = time.monotonic()+(z_again*z_presses+1 if watched else 0)
+                again_at = time.monotonic()+z_again
                 while time.monotonic() < deadline:
+                    if time.monotonic() >= again_at and row['z'] < z_presses:
+                        scanned_at, again_at = press_z(), time.monotonic()+z_again
                     snapshot, scene = next_image(deadline+2)
                     reading, reason = target_reading(snapshot,time.monotonic(),for_scan=True)
                     if reason or not marker_matches(scene,candidate,follow=True):
