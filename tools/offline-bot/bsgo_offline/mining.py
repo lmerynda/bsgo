@@ -813,7 +813,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     continue
                 restarts = 0
                 rows = (outcome.get("visible_scan") or {}).get("rows", ())
-                near = [row for row in rows if row.get("status") == "scan_color_observed" and row.get("point")
+                near = [row for row in rows if row.get("status") in ("scan_color_observed", "already_scanned")
+                        and row.get("point")
                         and row.get("resource") in resources and type(row.get("distance")) in (int, float)]
                 prefer[0] = min(near, key=lambda row: row["distance"]) if near else None
                 far = [row for row in rows if row.get("status") == "outside_scanner_range" and row.get("distance")]

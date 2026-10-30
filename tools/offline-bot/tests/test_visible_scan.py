@@ -121,6 +121,23 @@ class VisibleScanTests(unittest.TestCase):
                 expected='selection_unverified' if change=='nonasteroid' else 'outside_scanner_range'
                 self.assertEqual(result['visible_scan']['rows'][0]['status'],expected)
 
+    def test_an_already_scanned_wanted_rock_read_off_its_marker_ends_the_pass(self):
+        # Live: Water rocks in a dark patch showed no tint, and were never mined.
+        class TwoRocks(SceneReader):
+            def __call__(self, sample):
+                result = super().__call__(sample)
+                self.scenes[sample.acquisition_sequence]['candidates'] = [{'x':500,'y':500,'area':100},
+                                                                           {'x':900,'y':300,'area':100}]
+                return result
+        with scratch_directory() as directory:
+            source = SceneSource()
+            source.scanned = True  # scanned earlier: the marker shows its Water icon once selected
+            result, _ = self.run_pass(directory, source, reader=TwoRocks, confirm=False,
+                                      stop_when=lambda row: row['resource'] == 'Water' and row['distance'] <= 1200)
+            self.assertEqual(result['reason'], 'wanted_rock_scanned')
+            self.assertEqual(result['visible_scan']['rows'][0]['status'], 'already_scanned')
+            self.assertEqual(result['visible_scan']['scan_inputs_sent'], 0)
+
     def test_proposals_near_a_click_that_selected_a_non_asteroid_are_skipped(self):
         # Live in Hatir: 20 of 32 clicks of a pass fell on one planetoid's texture.
         class Planetoid(SceneReader):

@@ -394,6 +394,19 @@ class ScaledSceneTests(unittest.TestCase):
         self.assertFalse(marker_matches(scene, {**centre, "x": 1760 + 95}))
 
 
+class ScannedTintTests(unittest.TestCase):
+    def test_a_dark_blue_water_rock_is_found_and_dark_sky_is_not(self):
+        # Live in a dark patch of Hatir: Water rocks read hue 141-148 at value 28-57.
+        from bsgo_offline.visible_scan_vision import scanned_rocks
+        frame = Image.new("RGB", (2560, 1440), (6, 4, 4))
+        dark_blue = Image.new("HSV", (40, 34), (144, 255, 45)).convert("RGB")
+        frame.paste(dark_blue, (1400, 600))
+        rows = scanned_rocks(frame, ("Water",))
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(1400 <= rows[0]["x"] < 1440 and 600 <= rows[0]["y"] < 634)
+        self.assertEqual(scanned_rocks(Image.new("RGB", (2560, 1440), (6, 4, 4)), ("Water",)), [])
+
+
 class BlobTests(unittest.TestCase):
     """The OpenCV blob helpers keep the Python versions' results (and order)."""
     def test_despeckle_drops_8_connected_blobs_up_to_the_limit(self):

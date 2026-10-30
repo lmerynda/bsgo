@@ -237,8 +237,9 @@ def _brown_candidates(image):
 # Scanned-rock colours on frames resampled from 4K (selected_scan_vision's live
 # bands), as PIL HSV bytes: hue range, minimum saturation, minimum value. Lit by a
 # bright nebula the tints wash out: live, a gold Tylium rock read hue 32 at saturation
-# 130 and a purple Titanium rock hue 196 at 109, and neither was found.
-SCANNED_BANDS = {"Tylium": ((11, 36), 120, 115), "Water": ((149, 161), 153, 77),
+# 130 and a purple Titanium rock hue 196 at 109, and neither was found. In a dark patch
+# of Hatir, Water rocks read hue 141-148 at value 28-57: the band reaches down to those.
+SCANNED_BANDS = {"Tylium": ((11, 36), 120, 115), "Water": ((138, 162), 150, 25),
                  "Titanium": ((190, 222), 100, 77)}
 
 

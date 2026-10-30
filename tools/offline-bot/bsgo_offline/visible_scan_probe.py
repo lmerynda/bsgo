@@ -381,6 +381,11 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                 far.append(dict(candidate))
             elif scene['scan_state']=='scanned':
                 row.update(status='already_scanned',resource=scene['resource'],distance=pin['distance'])
+                # Read off the selected rock's marker icon, whatever the light on the rock: live, Water
+                # rocks in a dark patch showed no tint to find, and were never mined.
+                if stop_when and stop_when(row):
+                    result.update(state='recorded',reason='wanted_rock_scanned')
+                    break
             elif not energy_available(snapshot):
                 row['status']='energy_reserve_unverified_or_low'
                 publish('waiting')
