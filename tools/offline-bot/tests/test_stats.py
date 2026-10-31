@@ -89,6 +89,29 @@ class RunAndSectorStatsTests(unittest.TestCase):
                 {"sector": "unknown", "runs": 1, "hours": .1, "rocks": 1, "yield": 9000, "rocks_per_12_min": 2.0}])
 
 
+class PeriodTests(unittest.TestCase):
+    def test_rocks_yield_and_minutes_add_up_per_window_of_local_time(self):
+        from datetime import datetime, timezone
+        from bsgo_offline.stats import periods
+        local = lambda text: datetime.fromisoformat(text).astimezone()  # a local time, aware
+        at = lambda text: local(text).timestamp()
+        utc = lambda text: local(text).astimezone(timezone.utc).isoformat()
+        with scratch_directory() as logs:
+            db = logs / "w.sqlite"
+            # 03:00-05:00 local: one hour in each 4-hour window; rocks at 03:30 and 04:30.
+            mining_run(logs, "a", utc("2026-10-30T03:00:00"), utc("2026-10-30T05:00:00"),
+                       [{"identity": "x", "resource": "Water", "outcome": "mined", "yield": 3000,
+                         "mined_at": at("2026-10-30T03:30:00")},
+                        {"identity": "y", "resource": "Titanium", "outcome": "mined", "yield": 9000,
+                         "mined_at": at("2026-10-30T04:30:00")}])
+            ingest(logs, db)
+            first, second = periods(db, hours=4)
+            self.assertEqual((first["start"], first["rocks"], first["yield"], first["minutes"], first["rocks_per_hour"]),
+                             ("2026-10-30 00:00", 1, 3000, 60.0, 1.0))
+            self.assertEqual((second["start"], second["mined"], second["minutes"]),
+                             ("2026-10-30 04:00", {"Titanium": {"rocks": 1, "yield": 9000}}, 60.0))
+
+
 class RunnerHistoryTests(unittest.TestCase):
     def test_a_finished_run_is_loaded_into_the_history_even_when_it_failed(self):
         from bsgo_offline.manual_routines import GuardedManualRoutines

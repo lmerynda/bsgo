@@ -4,6 +4,7 @@
   python -m bsgo_offline.stats daily [--days 7] [--db FILE]      # totals per day, newest first
   python -m bsgo_offline.stats runs [--last 10]                  # each mining run: rocks per hour
   python -m bsgo_offline.stats sectors                           # totals and pace per sector
+  python -m bsgo_offline.stats periods [--hours 4]               # sums per window of local time
 
 A run is a mode's report.json (Auto-mine's mining/, Spectris farm's, and so on) under the
 logs folder. Loaded per run:
@@ -163,6 +164,45 @@ def runs(db=DB, last=10):
     return out
 
 
+def periods(db=DB, hours=4):
+    """Mining per window of `hours` local time (starting at midnight), oldest first: rocks and
+    yield per resource by when each rock broke, and the minutes Auto-mine ran in the window."""
+    from datetime import datetime, timedelta
+    connection = connect(db)
+    width = timedelta(hours=hours)
+    def window(moment):
+        return moment.replace(hour=moment.hour - moment.hour % hours, minute=0, second=0, microsecond=0)
+    out = {}
+    def row(start):
+        return out.setdefault(start, {"start": start.strftime("%Y-%m-%d %H:%M"),
+                                      "end": (start + width).strftime("%Y-%m-%d %H:%M"),
+                                      "rocks": 0, "yield": 0, "mined": {}, "minutes": 0.})
+    for at, resource, amount in connection.execute("""SELECT mined_at, resource, coalesce(yield, 0) FROM rocks
+            WHERE outcome = 'mined' AND mined_at IS NOT NULL"""):
+        entry = row(window(datetime.fromtimestamp(at)))
+        entry["rocks"] += 1
+        entry["yield"] += amount
+        mined = entry["mined"].setdefault(resource, {"rocks": 0, "yield": 0})
+        mined["rocks"] += 1
+        mined["yield"] += amount
+    for started, ended in connection.execute("""SELECT started_utc, ended_utc FROM runs
+            WHERE mode LIKE '%mining' AND started_utc IS NOT NULL AND ended_utc > started_utc"""):
+        begin = datetime.fromisoformat(started).astimezone().replace(tzinfo=None)
+        finish = datetime.fromisoformat(ended).astimezone().replace(tzinfo=None)
+        start = window(begin)
+        while start < finish:
+            overlap = (min(finish, start + width) - max(begin, start)).total_seconds()
+            if overlap > 0:
+                row(start)["minutes"] += overlap / 60
+            start += width
+    connection.close()
+    rows = [out[start] for start in sorted(out)]
+    for entry in rows:
+        entry["minutes"] = round(entry["minutes"], 1)
+        entry["rocks_per_hour"] = round(entry["rocks"] / (entry["minutes"] / 60), 1) if entry["minutes"] else None
+    return rows
+
+
 def sectors(db=DB):
     """Per sector: mining runs, hours, rocks and the pace over all of them."""
     connection = connect(db)
@@ -183,10 +223,12 @@ def main(argv=None):
     sub.add_parser("daily").add_argument("--days", type=int, default=7)
     sub.add_parser("runs").add_argument("--last", type=int, default=10)
     sub.add_parser("sectors")
+    sub.add_parser("periods").add_argument("--hours", type=int, default=4)
     args = p.parse_args(argv)
     out = ({"loaded": ingest(args.logs, args.db)} if args.command == "ingest" else
            daily(args.db, args.days) if args.command == "daily" else
-           runs(args.db, args.last) if args.command == "runs" else sectors(args.db))
+           runs(args.db, args.last) if args.command == "runs" else
+           periods(args.db, args.hours) if args.command == "periods" else sectors(args.db))
     json.dump(out, sys.stdout, indent=1)
     print()
     return 0

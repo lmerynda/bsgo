@@ -1120,8 +1120,9 @@ tooltip (`loadout.py`); the mining lasers' ranges set the distances.
 - **Timing and history.** `python -m bsgo_offline.run_timing <run folder>` sums a
   run's steps and scan passes, worst first. Each finished run is loaded into
   `logs/wingman.sqlite` (`stats.py`): `stats daily`, `stats runs` (rocks per 12
-  minutes per run) and `stats sectors` (the sector read off the top bar,
-  `sector.py`).
+  minutes per run), `stats sectors` (the sector read off the top bar,
+  `sector.py`) and `stats periods --hours 4` (rocks, yield per resource and minutes
+  mined per window of local time, by when each rock broke).
 
 **Decision graph.** In Asteroids mode the panel draws the running loop, Auto-mine
 or Scan field, as a row of boxes left to right under a bracket back to the start
