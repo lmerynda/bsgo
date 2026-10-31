@@ -125,6 +125,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     tried = []  # identities given up in this run
     choose = choose or random.choice  # which cluster a move heads for
     guard = {"on": True, "hull": deque(), "looked": 0., "enemies": []}  # the threat watch (watch()); off for cleanup
+    # For the threat record: the latest clicks and speed readings. Live in Hatir, hits of 2600-2900
+    # came while scanning or choosing, the ship read as stopped: drifting from a click, or a turn?
+    clicks, speeds = deque(maxlen=4), deque(maxlen=6)
     prefer = [None]  # the nearest wanted rock the last scan pass found: its row (point, resource, distance)
     # This spot: views turned to, scanned rocks seen, the first view (a full circle brings it back).
     # skip: points the passes from here learnt to leave (nothing there, not wanted, out of reach, empty).
@@ -185,6 +188,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         if not guard["on"]:
             return
         hull, now = field(snapshot, "hull_current"), time.monotonic()
+        speed = field(snapshot, "speed")
+        if type(speed) in (int, float) and (not speeds or speeds[-1]["speed"] != speed):
+            speeds.append({"at": round(time.time(), 1), "speed": speed})
         if type(hull) in (int, float):
             guard["hull"].append((now, hull))
             # The reading before this one stays however old: live, a collision during a 4 s
@@ -432,6 +438,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         return send() if cleanup else retried(send)
 
     def click(x, y, reason, button="left"):
+        clicks.append({"at": round(time.time(), 1), "reason": reason, "button": button, "x": x, "y": y})
         def send():
             wait_focus()
             record = backend.click_mouse(x, y, button=button, reason=reason)
@@ -1053,7 +1060,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         if result["reason"] == "not_started":
             result.update(state="recorded", reason="stopped")
     except Threat as exc:
-        decide("threat", reason=str(exc))
+        decide("threat", reason=str(exc), clicks=list(clicks), speeds=list(speeds))
         result.update(state="recorded", reason=str(exc))
         try:
             retreat(exc.marker)

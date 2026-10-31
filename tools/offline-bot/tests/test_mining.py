@@ -508,6 +508,10 @@ class MiningTests(unittest.TestCase):
             self.assertEqual(keys[keys.index("PageUp"):], ["PageUp", "PageDown"], "thrust, then the cleanup brakes")
             self.assertIn("retreated", [row["kind"] for row in result["loop"]["decisions"]])
             self.assertTrue(result["final_stop_observed"])
+            # What the ship was doing: its latest clicks and speed readings ride on the threat.
+            threat = next(row for row in result["loop"]["decisions"] if row["kind"] == "threat")
+            self.assertEqual(threat["speeds"][-1]["speed"], 0.)
+            self.assertIn("mining_select", [row["reason"] for row in threat["clicks"]])
 
     def test_the_retreat_turns_toward_the_edge_away_from_the_enemy(self):
         from bsgo_offline.mining import turn_edge
