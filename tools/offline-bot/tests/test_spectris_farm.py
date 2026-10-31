@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from bsgo_offline.spectris_farm import run_spectris_farm
+from bsgo_offline.spectris_farm import SpectrisFarm, run_spectris_farm
 from bsgo_offline.state import FieldValue, Snapshot
 from test_npc_fight import KeyDispatcher
 from test_trace import scratch_directory
@@ -189,6 +189,14 @@ class SpectrisFarmTests(unittest.TestCase):
             self.assertEqual(keys, ["F"])
             self.assertLessEqual(drone["hp"], 0)
             self.assertEqual(result["counts"]["drones"], 1)
+
+    def test_every_update_carries_the_watched_drones_hp(self):
+        # Live, the panel's Drone box read "HP —": the step update after each poll had no HP.
+        farm = SpectrisFarm()
+        farm._publish = lambda step, loop: None
+        farm.drone = {"side": "all", "max_hp": 825, "best": 620, "drop_at": 0.}
+        farm.publish("drone")
+        self.assertEqual(farm.result["loop"]["hp"], 620)
 
     def test_an_unread_card_range_falls_back_to_the_marker_label(self):
         with scratch_directory() as directory:

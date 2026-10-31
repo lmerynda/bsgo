@@ -80,7 +80,9 @@ class SpectrisFarm(Program):
         self.result.update(counts=self.counts)
 
     def loop(self):
-        return {"counts": dict(self.counts), "engaged": dict(self.engaged),
+        # The watched drone's HP sits in every update: a step update carries no extras (live, the
+        # panel's Drone box read "HP —" while the card showed 620 / 825).
+        return {"counts": dict(self.counts), "engaged": dict(self.engaged), "hp": (self.drone or {}).get("best"),
                 "known": {side: known["distance"] for side, known in self.known.items()},
                 "inspected": list(self.inspected),
                 "limits": {"platform_hp": self.platform_hp, "drone_max_hp": self.drone_max_hp,
@@ -300,7 +302,7 @@ class SpectrisFarm(Program):
         hp = ship.card(snapshot).get("current_hp")
         if type(hp) is int and (drone["best"] is None or hp < drone["best"]):
             drone.update(best=hp, drop_at=now)
-        self.publish(hp=drone["best"])
+        self.publish()
         if now - drone["drop_at"] > self.stall_seconds:
             # Never toggled off: a slot key whose target died meanwhile would start firing at
             # whatever is selected (live, an off-press left 1 and 3 on, 2 off). The side stays

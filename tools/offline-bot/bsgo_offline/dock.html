@@ -82,7 +82,7 @@
   .notice { min-height: 18px; color: var(--warn); font-size: 13px; }
   .foot { margin-top: auto; padding: 10px 14px; font-size: 12px; color: var(--t2); display: flex; justify-content: space-between; gap: 8px; }
   .foot button { background: none; border: 0; color: var(--accent); padding: 0; font-size: 12px; }
-  .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 10px 14px 0; padding: 3px; border-radius: 10px; background: var(--s1); border: 1px solid var(--line); }
+  .modes { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; margin: 10px 14px 0; padding: 3px; border-radius: 10px; background: var(--s1); border: 1px solid var(--line); }
   .modes button { min-height: 34px; border: 0; border-radius: 7px; background: none; color: var(--t2); font: 600 13px "Segoe UI", sans-serif; }
   .modes button[aria-pressed="true"] { background: var(--s2); color: var(--t1); box-shadow: inset 0 0 0 1px var(--accent); }
   .modes button:disabled { cursor: not-allowed; opacity: .5; }
@@ -139,6 +139,7 @@
   <div class="modes" role="group" aria-label="Activity">
     <button id="m-mining" type="button" aria-pressed="true">Asteroids</button>
     <button id="m-npc" type="button" aria-pressed="false">NPC farm</button>
+    <button id="m-spectris" type="button" aria-pressed="false">Spectris farm</button>
   </div>
 
   <section class="sec" aria-live="polite">
@@ -167,7 +168,7 @@
         <label><input type="checkbox" id="t-Platforms">Platforms</label>
         <label><input type="checkbox" id="t-Drones">Drones</label>
       </div>
-      <button class="key toggle" aria-pressed="false" id="k-spectris_farm"><span class="label">Spectris farm</span><small></small></button>
+      <button class="key toggle" aria-pressed="false" id="k-spectris_farm"><span class="label">Spectris farm</span><kbd>F9</kbd><small></small></button>
     </div>
     <div class="notice" id="notice" role="status"></div>
   </section>
@@ -254,6 +255,7 @@ function farmChoice(){ return FARM.filter(t=>$('t-'+t).checked); }
 function loadFarmChoice(){ let saved=null; try { saved=JSON.parse(localStorage.getItem('wingman-farm')||'null'); } catch {}
   for(const t of FARM) $('t-'+t).checked=Array.isArray(saved)?saved.includes(t):true; }
 function saveFarmChoice(){ try { localStorage.setItem('wingman-farm',JSON.stringify(farmChoice())); } catch {} }
+const READY_LINE={mining:'Press F11 to auto-scan or F9 to scan this view.',npc:'Press F9 to start Auto-fight.',spectris:'Press F9 to start Spectris farm.'};
 const LABEL={npc_fight:'Auto-fight',scan_nearby_unscanned:'Scanning this view',approach_current_target:'Approaching target',auto_scan_selected:'Auto-scan on',scan_selected:'Scanning target',scan_field:'Scanning the field',auto_mine:'Mining',spectris_farm:'Farming Spectris'};
 const WORDS={
   game_connection_not_attached:'The game is not connected.',controller_not_attached:'The game is not connected.',
@@ -291,7 +293,8 @@ const SIZES=['2560x1440','3840x2160'];
 let startup=null, actions=null, game=null, dock=null, statusOk=false, inFlight=false;
 let seenHotkey=null, checks={visible:null,target:null}, noticeUntil=0, lastActive=null;
 let mode='mining', npcStats=null;
-try { if(localStorage.getItem('wingman-mode')==='npc') mode='npc'; } catch {}
+const MODES=['mining','npc','spectris'], MODE_OF={npc_fight:'npc',spectris_farm:'spectris'};
+try { const saved=localStorage.getItem('wingman-mode'); if(MODES.includes(saved)) mode=saved; } catch {}
 
 
 function notice(text,seconds=6){ $('notice').textContent=text||''; noticeUntil=Date.now()+seconds*1000; }
@@ -535,7 +538,7 @@ const DECISION={
   ended:d=>`Ended: ${human(d.reason)}`,
   platform_fired:d=>`Rockets ${d.side==='left'?'1-3':'6-8'} at the ${d.side} platform · ${fmt(d.distance)} m`,
   platform_down:d=>`The ${d.side} platform is down`,
-  drone_fired:d=>`Rockets at a drone (${fmt(d.max_hp)} HP) on the ${d.side} · ${fmt(d.distance)} m`,
+  drone_fired:d=>`Rockets at a drone (${fmt(d.max_hp)} HP) · ${d.side==='all'?'all six (F)':d.side+' side'} · ${fmt(d.distance)} m`,
   drone_down:()=>'Drone down',
   view_reset:()=>'Nothing in view: selection dropped (C) to bring the camera back',
   hull_recovering:d=>`Hull ${fmt(d.hull)} / ${fmt(d.maximum)} · waiting for it to regenerate`,
@@ -564,7 +567,9 @@ function buildGraph(name){
 function renderGraph(){
   const active=activeRoutine(), r=routines();
   if(GRAPHS[active]) lastGraph=active;
-  const name=GRAPHS[active]?active:lastGraph, running=active===name;
+  // Each mode draws its own loop: Spectris farm's in its mode, the asteroid ones in Asteroids.
+  const name=mode==='spectris'?'spectris_farm':GRAPHS[active]&&active!=='spectris_farm'?active
+    :lastGraph==='spectris_farm'?'auto_mine':lastGraph, running=active===name;
   // A finished run keeps its last loop in the result: why it ended stays on screen.
   const loop=running?r[name]?.loop:r[name]?.result?.probe_evidence?.loop||null, L=loop?.limits||{};
   if(graphName!==name) buildGraph(name);
@@ -682,12 +687,11 @@ function render(){
     if(active==='auto_scan_selected'){ const t=actions?.selected_scan_toggle; if(t && Number.isInteger(t.attempts)) line=`Select asteroids in the game. ${t.attempts} scanned so far.`; }
   } else if(ctl.enabled!==true && autoEnable() && !active){
     tone='ok'; mark='✓'; title='Ready';
-    line=mode==='npc'?'Press F9 to start Auto-fight.':'Press F11 to auto-scan or F9 to scan this view.';
+    line=READY_LINE[mode];
   } else if(ctl.enabled!==true){
     tone='warn'; mark='II'; title='Actions paused'; line='Nothing acts until you enable actions. F8 pauses again.';
     act={kind:'enable',text:'Enable actions',disabled:!ctl.acknowledgment_token};
-  } else if(mode==='npc'){ tone='ok'; mark='✓'; title='Ready'; line='Press F9 to start Auto-fight.'; }
-  else { tone='ok'; mark='✓'; title='Ready'; line='Press F11 to auto-scan or F9 to scan this view.'; }
+  } else { tone='ok'; mark='✓'; title='Ready'; line=READY_LINE[mode]; }
   // A rescaled in-game HUD makes every reading look absent; name the real cause.
   if(hudMismatch()){ tone='warn'; mark='!'; if(!active) title='HUD scale changed'; line=human('hud_layout_mismatch'); }
   $('badge').className='badge '+tone; $('badge').textContent=mark; $('title').textContent=title; $('line').textContent=line;
@@ -712,15 +716,14 @@ function render(){
     el.title=el.querySelector('small').textContent;
   }
   const canAct=connected() && layout?.control_supported!==false && ctl.enabled===true;
-  const npcMode=mode==='npc';
-  $('checksec').hidden=npcMode || !connected() || layout?.control_supported===false || !!active;
-  for(const action of Object.keys(ROUTINE)) $('k-'+action).hidden=npcMode;
-  $('minepick').hidden=npcMode;
-  $('findsec').hidden=npcMode; $('npcsec').hidden=!npcMode; $('graphsec').hidden=npcMode;
-  $('m-mining').setAttribute('aria-pressed',String(!npcMode)); $('m-npc').setAttribute('aria-pressed',String(npcMode));
-  // Never switch away from a running mining routine; stop it first.
-  $('m-npc').disabled=!npcMode && !!active; $('m-npc').title=$('m-npc').disabled?'Stop the running action first':'';
-  $('m-mining').disabled=npcMode && !!active; $('m-mining').title=$('m-mining').disabled?'Stop Auto-fight first':'';
+  const npcMode=mode==='npc', mining=mode==='mining';
+  $('checksec').hidden=!mining || !connected() || layout?.control_supported===false || !!active;
+  for(const action of Object.keys(ROUTINE)) $('k-'+action).hidden=action==='spectris_farm'?mode!=='spectris':!mining;
+  $('minepick').hidden=!mining; $('farmpick').hidden=mode!=='spectris';
+  $('findsec').hidden=!mining; $('npcsec').hidden=!npcMode; $('graphsec').hidden=npcMode;
+  // Never switch away from a running routine; stop it first.
+  for(const m of MODES){ const b=$('m-'+m); b.setAttribute('aria-pressed',String(m===mode));
+    b.disabled=m!==mode && !!active; b.title=b.disabled?'Stop the running action first':''; }
   const nf=npcReadiness(), fk=$('k-npc_fight');
   fk.classList.toggle('running',!!nf.running); fk.classList.toggle('ready',!!nf.ok && !nf.running);
   fk.disabled=inFlight; fk.setAttribute('aria-disabled',String(!nf.ok)); fk.setAttribute('aria-pressed',String(!!nf.running));
@@ -749,7 +752,7 @@ function render(){
   else $('target').textContent=hudMismatch()?'Target unreadable: the HUD scale changed.':connected()?'No target selected.':'Target appears here when the game is connected.';
 
   const reg=dock?.hotkeys?.registered||{}, missing=Object.keys(reg).filter(k=>reg[k]===false);
-  $('hotkeys').textContent=!dock?'Hotkeys unavailable':missing.length?`${missing.join(', ')} in use by another app`:npcMode?'F8 pause · F9 Auto-fight work in game':'F8–F11 work in game';
+  $('hotkeys').textContent=!dock?'Hotkeys unavailable':missing.length?`${missing.join(', ')} in use by another app`:{npc:'F8 pause · F9 Auto-fight work in game',spectris:'F8 pause · F9 Spectris farm work in game'}[mode]||'F8–F11 work in game';
 }
 
 /* ---------- polling ---------- */
@@ -761,6 +764,10 @@ async function refresh(){
     // A routine that ends on its own reports how it ended; never fall silently back to Ready.
     const active=activeRoutine();
     if(active) lastActive=active;
+    // A running routine shows in its own mode (the other modes are locked meanwhile): a panel
+    // opened during a Spectris farm run came up in Asteroids with the farm hidden.
+    const owned=active&&(MODE_OF[active]||'mining');
+    if(owned && owned!==mode){ mode=owned; clearChecks(); try { localStorage.setItem('wingman-mode',mode); } catch {} refreshStats(); }
     else if(lastActive){ const r=routines()[lastActive]||{};
       if(['blocked','faulted'].includes(r.state)) notice(`${LABEL[lastActive]||'Action'} stopped: ${human(r.error||r.result?.reason||r.reason)}`,15);
       if(r.result?.guns_left_on) notice('Auto-fight stopped with the guns on. Press G in the game to turn them off.',20);
@@ -771,9 +778,11 @@ async function refresh(){
       else if(hk.sequence>seenHotkey){ seenHotkey=hk.sequence; const last=hk.last;
         if(last?.action==='pause'){ clearChecks(); notice('Paused with F8.'); }
         else if(last && ROUTINE[last.action]){
-          // Mining keys do nothing in NPC mode; leave the press for nobody rather than act on it.
+          // F9 is each farm mode's own toggle; the other mining keys do nothing there: leave the
+          // press for nobody rather than act on it.
           if(mode==='npc' && last.action==='scan_view') claimHotkey(last,()=>npcTrigger('hotkey'));
-          else if(mode==='npc') notice(`${last.key||'That key'} is an asteroid-mining key. Switch to Asteroids to use it.`);
+          else if(mode==='spectris' && last.action==='scan_view') claimHotkey(last,()=>trigger('spectris_farm','hotkey'));
+          else if(mode!=='mining') notice(`${last.key||'That key'} is an asteroid-mining key. Switch to Asteroids to use it.`);
           else claimHotkey(last); } } }
   } catch { statusOk=false; }
   render();
@@ -792,13 +801,14 @@ for(const id of ['c-corridor','c-heading','c-point']) $(id).addEventListener('ch
 $('full').addEventListener('click',()=>window.open('/','wingman-dashboard'));
 function setMode(next){
   if(next===mode) return;
-  if(activeRoutine()){ notice(next==='npc'?'Stop the running action before switching to NPC farming.':'Stop Auto-fight before switching to Asteroids.'); return; }
+  if(activeRoutine()){ notice('Stop the running action before switching.'); return; }
   mode=next; clearChecks(); try { localStorage.setItem('wingman-mode',mode); } catch {}
   refreshStats();
   render();
 }
 $('m-mining').addEventListener('click',()=>setMode('mining'));
 $('m-npc').addEventListener('click',()=>setMode('npc'));
+$('m-spectris').addEventListener('click',()=>setMode('spectris'));
 $('k-npc_fight').addEventListener('click',()=>npcTrigger('button'));
 setInterval(refreshStats,2000); refreshStats();
 

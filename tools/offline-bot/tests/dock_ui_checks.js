@@ -23,7 +23,7 @@ const text=v=>({textContent:String(v)});
 const elements={};
 function el(id){return elements[id]||=new Element('div',id);}
 // Build the static children the script queries inside each key button.
-for(const [action,key] of [['scan_view','F9'],['approach','F10'],['auto_scan','F11'],['npc_fight','F9'],['scan_field',''],['auto_mine',''],['spectris_farm','']]){
+for(const [action,key] of [['scan_view','F9'],['approach','F10'],['auto_scan','F11'],['npc_fight','F9'],['scan_field',''],['auto_mine',''],['spectris_farm','F9']]){
   const b=el('k-'+action),label=new Element('span'),kbd=new Element('kbd'),small=new Element('small');
   label.className='label';kbd.own=key;b.children=[label,kbd,small];}
 {const b=el('k-pause'),label=new Element('span'),kbd=new Element('kbd');label.className='label';kbd.own='F8';b.children=[label,kbd];}
@@ -79,6 +79,7 @@ const scenarios={
   async spectris_farm_starts_without_a_token_and_its_graph_follows_the_loop(){
     // No still-scene token: the ship is parked by the player and the farm reads its own images.
     await boot(connected(),readyActions({visible_assessment_context:null,routines:{...readyActions().routines,spectris_farm:{...idleRoutine}}}));
+    await click('m-spectris');
     assert.equal(small('spectris_farm'),'Ready · Platforms, Drones');
     el('t-Platforms').checked=false;el('t-Platforms').fire('change');await poll();
     assert.equal(small('spectris_farm'),'Ready · Drones');
@@ -95,6 +96,41 @@ const scenarios={
     assert.equal(el('graph-goal').textContent,'Rockets on left platform · right platform · wait for a kill');
     assert.equal(el('graph-stats').textContent,'3 platforms · 1 drone · 12 clicks');
     assert.match(el('graph-trail').children[0].children[1].textContent,/Rockets 6-8 at the right platform · 2,617 m/);
+  },
+  async spectris_mode_is_its_own_activity(){
+    const farm=(extra={})=>readyActions({visible_assessment_context:null,routines:{...readyActions().routines,
+      spectris_farm:{...idleRoutine,...extra}},...(extra.active?{ownership:{owner:'spectris_farm',state:'active'}}:{})});
+    await boot(connected(),farm());
+    // Asteroids hides the farm; Spectris farm hides the asteroid keys, checks and scan list.
+    assert.equal(el('k-spectris_farm').hidden,true);assert.equal(el('farmpick').hidden,true);
+    await click('m-spectris');
+    assert.equal(el('m-spectris').attrs['aria-pressed'],'true');assert.equal(el('m-mining').attrs['aria-pressed'],'false');
+    for(const a of ['scan_view','approach','auto_scan','scan_field','auto_mine']) assert.equal(el('k-'+a).hidden,true,a);
+    assert.equal(el('minepick').hidden,true);assert.equal(el('checksec').hidden,true);assert.equal(el('findsec').hidden,true);
+    assert.equal(el('npcsec').hidden,true);
+    assert.equal(el('k-spectris_farm').hidden,false);assert.equal(el('farmpick').hidden,false);assert.equal(el('k-pause').hidden,false);
+    assert.equal(el('graphsec').hidden,false);assert.equal(el('graph-title').textContent,'Spectris farm loop');
+    assert.equal(status().line,'Press F9 to start Spectris farm.');
+    assert.equal(el('hotkeys').textContent,'F8 pause · F9 Spectris farm work in game');
+    // F10 is an asteroid key here; F9 starts the farm.
+    S.dock.hotkeys.sequence+=1;S.dock.hotkeys.last={sequence:S.dock.hotkeys.sequence,action:'approach',key:'F10'};await poll();
+    assert.equal(starts().length,0);assert.match(status().notice,/^F10 is an asteroid-mining key/);
+    await press('scan_view');
+    assert.deepEqual(posts.slice(-2),[{url:'/api/dock',body:{action:'claim_hotkey',sequence:S.dock.hotkeys.sequence}},
+      {url:'/api/manual-actions',body:{action:'start',routine:'spectris_farm',request:{targets:['Platforms','Drones']}}}]);
+    // While it runs the other modes are locked, and F9 stops it.
+    S.actions=farm({active:true,state:'active'});await poll();
+    assert.equal(el('m-mining').disabled,true);assert.equal(el('m-npc').disabled,true);assert.equal(el('m-spectris').disabled,false);
+    await click('m-mining');assert.equal(el('m-spectris').attrs['aria-pressed'],'true');
+    await press('scan_view');assert.deepEqual(posts.at(-1),{url:'/api/manual-actions',body:{action:'stop',routine:'spectris_farm'}});
+    // A panel showing Asteroids while the farm runs (opened or reloaded meanwhile) moves to its mode.
+    S.actions=farm();await poll();await click('m-mining');assert.equal(el('m-mining').attrs['aria-pressed'],'true');
+    S.actions=farm({active:true,state:'active'});await poll();
+    assert.equal(el('m-spectris').attrs['aria-pressed'],'true');assert.equal(el('k-spectris_farm').hidden,false);
+    // Back in Asteroids the asteroid loop is drawn again.
+    S.actions=farm();await poll();await click('m-mining');
+    assert.equal(el('k-auto_mine').hidden,false);assert.equal(el('k-spectris_farm').hidden,true);
+    assert.equal(el('graph-title').textContent.startsWith('Auto-mine loop'),true);
   },
   async mining_needs_a_resource_and_sends_the_chosen_ones(){
     // The toggles show the dashboard's one selection (the CLI's too) and write to it.

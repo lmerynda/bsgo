@@ -543,10 +543,12 @@ press, and the panel's placement. Each press is claimed by exactly one open pane
 (`POST /api/dock` `claim_hotkey`), so a second panel cannot stop what the first
 started.
 
-An **Asteroids | NPC farm** switch at the top of the panel picks the activity,
-remembered per panel. NPC farm hides the mining keys, checks and scan list,
-shows the Auto-fight loop diagram and keeps F8 and ship readings.
-In that mode F9 toggles **Auto-fight** (`npc_fight`), an experimental live loop.
+An **Asteroids | NPC farm | Spectris farm** switch at the top of the panel picks
+the activity, remembered per panel, and is locked while a routine runs. Each farm
+mode hides the mining keys, checks and scan list and keeps F8 and ship readings;
+F9 toggles its own routine, and F10/F11 do nothing there. Spectris farm shows its
+Platforms/Drones toggles, its switch and its loop graph.
+In NPC farm F9 toggles **Auto-fight** (`npc_fight`), an experimental live loop.
 The game no longer selects the next enemy on X, so targets come from the squad:
 a squadmate with a target shows a red crosshair button right of their squad card,
 and clicking it selects that same target. Each frame's `squad_targets` field

@@ -49,6 +49,9 @@ class DockUiTests(unittest.TestCase):
     def test_npc_stats_show_this_run_last_run_and_today(self):
         self.run_scenario("npc_stats_show_this_run_last_run_and_today")
 
+    def test_spectris_mode_is_its_own_activity(self):
+        self.run_scenario("spectris_mode_is_its_own_activity")
+
     def test_spectris_farm_starts_without_a_token_and_its_graph_follows_the_loop(self):
         self.run_scenario("spectris_farm_starts_without_a_token_and_its_graph_follows_the_loop")
 
