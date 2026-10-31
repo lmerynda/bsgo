@@ -44,8 +44,8 @@ class ReadLoadout(Program):
                 ship.hover(x, y, reason="loadout_slot")
                 time.sleep(self.settle * (attempt + 1))
                 stats = read_tooltip(ship.capture(), font)
-                if stats:
-                    break
+                if ranges(stats)[0] is not None:
+                    break  # a tooltip read without its Range line is tried again (live: most slots once)
             reach, optimal = ranges(stats)
             self.weapons[slot] = {"range": reach, "optimal": optimal}
             self.decide("weapon_read", slot=slot, range=reach, optimal=optimal)

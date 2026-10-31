@@ -61,6 +61,21 @@ class LoadoutTests(unittest.TestCase):
             self.assertEqual(rocket_range(weapons, 2680), 2688.89)
             self.assertEqual(gun_optimal(weapons), 1271.11)
 
+    def test_a_tooltip_read_without_its_range_is_tried_again(self):
+        # Live: most slots read once with no Range line, and the rocket range fell back to its default.
+        with scratch_directory() as directory:
+            scene = Scene({})
+            def dispatcher(backend, journal):
+                scene.dispatcher = KeyDispatcher(backend, on_click=scene.on_click)
+                return scene.dispatcher
+            missile = {"Range": [200., 2688.89]}
+            reads = [{"Reload": [9.]}] + [missile] * 8  # slot 1 twice, then slots 2-8
+            with patch("bsgo_offline.loadout.read_tooltip", side_effect=reads),                     patch("bsgo_offline.loadout.time.sleep"):
+                weapons = read_loadout(directory / "run", dispatcher_factory=dispatcher,
+                    observe=scene.observe, frame=lambda: Image.new("RGB", (3840, 2160)), configuration={},
+                    profile="test", frame_size=(3840, 2160), cancel_file=directory / "cancel", scope="synthetic")
+            self.assertEqual(weapons[1], {"range": 2688.89, "optimal": None})
+
     def test_laser_slots_are_the_ones_with_an_optimal_range(self):
         weapons = {1: {"range": 2688.89, "optimal": None}, 2: {"range": 1595., "optimal": 816.67},
                    5: {"range": 1595., "optimal": 816.67}, 3: {"range": None, "optimal": None}}
