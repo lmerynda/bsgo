@@ -250,6 +250,13 @@ class SpectrisFarmTests(unittest.TestCase):
             result = self.farm(directory, scene, platforms=False, stop_when=lambda s: s.targets[(1500, 1100)]["hp"] <= 0)
             self.assertEqual(result["counts"]["drones"], 1)
 
+    def test_with_platforms_off_a_platform_is_clicked_once_per_run(self):
+        # Live: with Platforms off the two platforms were clicked again every 30 s.
+        with scratch_directory() as directory:
+            scene = Scene({(900, 1300): {"max_hp": 1250, "side": "left", "distance": 2511}})
+            result = self.farm(directory, scene, platforms=False, timeout=1.5, pass_seconds=.1)
+            self.assertEqual(result["counts"]["clicks"], 1)
+
     def test_a_small_drone_passed_over_says_why(self):
         # Live: a drone at 2549 m in the right arc was neither fired at nor explained.
         with scratch_directory() as directory:

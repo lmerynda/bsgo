@@ -238,7 +238,9 @@ class SpectrisFarm(Program):
             self.inspected.append({"label": clicked["distance"], "kind": kind, "max_hp": card.get("max_hp"),
                                    "hp": card.get("current_hp"), "distance": card.get("distance"), "arc": arc})
             if (kind == "platform" and not self.platforms or kind == "strong") and card.get("distance"):
-                self.passed.append((card["distance"], time.monotonic() + self.pass_seconds))
+                # A platform stays put (the ship is parked): unwanted, it is passed over for the run.
+                self.passed.append((card["distance"], math.inf if kind == "platform"
+                                    else time.monotonic() + self.pass_seconds))
             if kind == "platform" and not self.platforms:
                 continue
             if kind == "strong" and self.drones:
