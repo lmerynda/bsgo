@@ -540,6 +540,7 @@ const DECISION={
   platform_down:d=>`The ${d.side} platform is down`,
   drone_fired:d=>`Rockets at a drone (${fmt(d.max_hp)} HP) · ${d.side==='all'?'all six (F)':d.side+' side'} · ${fmt(d.distance)} m`,
   drone_down:()=>'Drone down',
+  drone_too_strong:d=>`A drone of ${fmt(d.max_hp)} HP at ${fmt(d.distance)} m · over the ${fmt(d.limit)} HP limit, not fired at`,
   view_reset:()=>'Nothing in view: selection dropped (C) to bring the camera back',
   hull_recovering:d=>`Hull ${fmt(d.hull)} / ${fmt(d.maximum)} · waiting for it to regenerate`,
   platform_out_of_arc:d=>`A platform at ${fmt(d.distance)} m is in no side's arc`,
@@ -720,6 +721,8 @@ function render(){
   $('checksec').hidden=!mining || !connected() || layout?.control_supported===false || !!active;
   for(const action of Object.keys(ROUTINE)) $('k-'+action).hidden=action==='spectris_farm'?mode!=='spectris':!mining;
   $('minepick').hidden=!mining; $('farmpick').hidden=mode!=='spectris';
+  // A run takes the toggles at its start: locked while it runs (live, unticking Platforms mid-run did nothing).
+  for(const t of FARM){ const box=$('t-'+t); box.disabled=active==='spectris_farm'; box.title=box.disabled?'Stop the farm to change what it fires at':''; }
   $('findsec').hidden=!mining; $('npcsec').hidden=!npcMode; $('graphsec').hidden=npcMode;
   // Never switch away from a running routine; stop it first.
   for(const m of MODES){ const b=$('m-'+m); b.setAttribute('aria-pressed',String(m===mode));

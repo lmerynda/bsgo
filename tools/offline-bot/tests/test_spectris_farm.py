@@ -137,6 +137,8 @@ class SpectrisFarmTests(unittest.TestCase):
                            (1500, 1100): {"max_hp": 800, "side": "right"}})
             result = self.farm(directory, scene, stop_when=lambda s: s.targets[(1500, 1100)]["hp"] <= 0)
             self.assertEqual(scene.targets[(1300, 1000)]["hp"], 3000, "the strong drone is never fired at")
+            strong = [d for d in result["loop"]["decisions"] if d["kind"] == "drone_too_strong"]
+            self.assertTrue(strong and strong[0]["max_hp"] == 3000 and strong[0]["limit"] == 1000)
             self.assertEqual(result["counts"]["platforms"], 1)
             kinds = [d["kind"] for d in result["loop"]["decisions"]]
             self.assertIn("drone_fired", kinds)

@@ -227,6 +227,10 @@ class SpectrisFarm(Program):
                                    "hp": card.get("current_hp"), "distance": card.get("distance"), "arc": arc})
             if kind == "platform" and not self.platforms:
                 continue
+            if kind == "strong" and self.drones:
+                # Said in the trail: live, the user saw drones in range and no rockets.
+                self.decide("drone_too_strong", max_hp=card.get("max_hp"), limit=self.drone_max_hp,
+                            distance=card.get("distance"))
             if kind == "platform" and not arc:
                 self.decide("platform_out_of_arc", distance=card.get("distance"))
             if kind == "platform" and arc:

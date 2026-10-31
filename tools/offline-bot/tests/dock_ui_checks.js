@@ -121,6 +121,7 @@ const scenarios={
     // While it runs the other modes are locked, and F9 stops it.
     S.actions=farm({active:true,state:'active'});await poll();
     assert.equal(el('m-mining').disabled,true);assert.equal(el('m-npc').disabled,true);assert.equal(el('m-spectris').disabled,false);
+    assert.equal(el('t-Platforms').disabled,true,'a run takes the toggles at its start');assert.equal(el('t-Drones').disabled,true);
     await click('m-mining');assert.equal(el('m-spectris').attrs['aria-pressed'],'true');
     await press('scan_view');assert.deepEqual(posts.at(-1),{url:'/api/manual-actions',body:{action:'stop',routine:'spectris_farm'}});
     // A panel showing Asteroids while the farm runs (opened or reloaded meanwhile) moves to its mode.
@@ -128,7 +129,7 @@ const scenarios={
     S.actions=farm({active:true,state:'active'});await poll();
     assert.equal(el('m-spectris').attrs['aria-pressed'],'true');assert.equal(el('k-spectris_farm').hidden,false);
     // Back in Asteroids the asteroid loop is drawn again.
-    S.actions=farm();await poll();await click('m-mining');
+    S.actions=farm();await poll();assert.equal(el('t-Platforms').disabled,false);await click('m-mining');
     assert.equal(el('k-auto_mine').hidden,false);assert.equal(el('k-spectris_farm').hidden,true);
     assert.equal(el('graph-title').textContent.startsWith('Auto-mine loop'),true);
   },
