@@ -283,7 +283,8 @@ const WORDS={
   hud_layout_mismatch:'The in-game HUD scale changed, so Wingman cannot read your ship or target. Set the in-game HUD scale back to the large HUD.',
 };
 const human=code=>{ if(!code) return ''; const text=String(code).replace(/^[A-Za-z]*Error: /,''); if(WORDS[text]) return WORDS[text];
-  if(/^game_window_guard_failed/.test(text)) return /occluded/i.test(text)?'Something is covering the game window.':'The game window changed.';
+  if(/^game_window_guard_failed/.test(text)){ const by=/occluded at a sampled point \((\d+), (\d+)\) by '(.*)'/.exec(text);
+    return by?`"${by[3]}" covers the game window at ${by[1]}, ${by[2]}.`:/occluded/i.test(text)?'Something is covering the game window.':'The game window changed.'; }
   if(/^source_failure/.test(text)) return /geometry changed/i.test(text)?'The game window was moved or resized.':
     /not foreground/i.test(text)?'The game lost focus. Keep the game in front while an action runs.':'Lost the game image.';
   if(/\s/.test(text)) return text; const s=text.replace(/[_:]+/g,' ').trim(); return s.charAt(0).toUpperCase()+s.slice(1)+'.'; };

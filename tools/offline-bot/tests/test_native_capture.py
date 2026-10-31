@@ -339,12 +339,19 @@ class NativeCaptureTests(unittest.TestCase):
             def GetAncestor(self, hwnd, flags):
                 return hwnd
 
+            def GetWindowTextLengthW(self, hwnd):
+                return len("Wingman")
+
+            def GetWindowTextW(self, hwnd, buffer, size):
+                buffer.value = "Wingman"
+
         api = native._Win32.__new__(native._Win32)
         api.user32 = HitTest()
         api.ensure_unoccluded(GEOMETRY)
         self.assertTrue(api.user32.points)
         api.user32.hit = 99
-        with self.assertRaisesRegex(native.NativeCaptureError, "occluded"):
+        # The covering window is named, with the client point it covers.
+        with self.assertRaisesRegex(native.NativeCaptureError, r"occluded at a sampled point \(0, 0\) by 'Wingman'"):
             api.ensure_unoccluded(GEOMETRY)
 
     def test_off_desktop_region_rejected_before_gdi_allocation(self):

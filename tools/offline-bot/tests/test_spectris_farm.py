@@ -228,6 +228,14 @@ class SpectrisFarmTests(unittest.TestCase):
             self.assertEqual(result["reason"], "hostile_near: player at 1800 m")
             self.assertEqual(scene.dispatcher.keys, [])
 
+    def test_a_small_drone_passed_over_says_why(self):
+        # Live: a drone at 2549 m in the right arc was neither fired at nor explained.
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 2400}})
+            result = self.farm(directory, scene, drones=False, timeout=1.)
+            self.assertEqual([row.get("skipped") for row in result["loop"]["inspected"]][:1], ["drones_off"])
+            self.assertEqual(scene.targets[(1500, 1100)]["hp"], 800)
+
     def test_a_player_label_seen_once_does_not_end_the_farm(self):
         # Live: the farm stopped for a "player at 392 m" nobody saw, a label cut short for one look.
         with scratch_directory() as directory:

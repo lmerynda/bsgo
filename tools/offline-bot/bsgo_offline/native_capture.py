@@ -194,7 +194,13 @@ class _Win32:
             hit = self.user32.WindowFromPoint(_POINT(px, py))
             root = self.user32.GetAncestor(hit, 2) if hit else None
             if root != geometry.hwnd:
-                raise NativeCaptureError("Target client rectangle is occluded at a sampled point")
+                # Named, so the player can find it: live, a farm start waited on "something".
+                length = self.user32.GetWindowTextLengthW(root) if root else 0
+                title = ctypes.create_unicode_buffer(max(1, length + 1))
+                if length:
+                    self.user32.GetWindowTextW(root, title, len(title))
+                raise NativeCaptureError(f"Target client rectangle is occluded at a sampled point "
+                                         f"({px - x}, {py - y}) by '{title.value or 'an untitled window'}'")
 
     def capture_rgb(self, geometry: WindowGeometry) -> bytes:
         from PIL import Image

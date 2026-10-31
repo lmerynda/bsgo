@@ -248,8 +248,15 @@ class SpectrisFarm(Program):
                     free.remove(side)
                     self.decide("platform_fired", side=side, hp=card.get("current_hp"),
                                 distance=card.get("distance"))
-            elif (kind == "drone" and self.drones and both_down and not self.engaged
-                    and any(side in free for side in arc) and (card.get("distance") or 1e9) <= self.rocket_range):
+            elif kind == "drone":
+                # Why a small drone is passed over, in its row (live: one at 2549 m, right arc, was
+                # neither fired at nor explained).
+                why = ("drones_off" if not self.drones else "platforms_alive" if not both_down
+                       else "rockets_busy" if self.engaged else "no_free_side_in_arc" if not any(side in free for side in arc)
+                       else "out_of_rocket_range" if not (card.get("distance") or 1e9) <= self.rocket_range else None)
+                if why:
+                    self.inspected[-1]["skipped"] = why
+                    continue
                 # It is selected by this very click: fire now. A second click would be refused,
                 # as the selected target's icon sits in its bracket (live: "drone lost" every time).
                 return self.fire_drone(ship, next(side for side in arc if side in free), card, sides)
