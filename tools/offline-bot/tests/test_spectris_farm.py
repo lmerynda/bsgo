@@ -226,6 +226,22 @@ class SpectrisFarmTests(unittest.TestCase):
             self.assertEqual(result["reason"], "hostile_near: player at 1800 m")
             self.assertEqual(scene.dispatcher.keys, [])
 
+    def test_a_player_label_seen_once_does_not_end_the_farm(self):
+        # Live: the farm stopped for a "player at 392 m" nobody saw, a label cut short for one look.
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 2400}})
+            class Once(list):  # read on the first look only
+                def __iter__(self):
+                    items = list(list.__iter__(self))
+                    self.clear()
+                    return iter(items)
+            scene.players = Once([{"x": 900, "y": 600, "distance": 392}])
+            result = self.farm(directory, scene, platforms=False, stop_when=lambda s: s.targets[(1500, 1100)]["hp"] <= 0)
+            self.assertNotIn("hostile_near", str(result.get("reason")))
+            self.assertEqual(result["counts"]["drones"], 1)
+            unconfirmed = [d for d in result["loop"]["decisions"] if d["kind"] == "player_unconfirmed"]
+            self.assertEqual([d["distance"] for d in unconfirmed], [392])
+
     def test_nothing_beyond_rocket_range_is_clicked(self):
         with scratch_directory() as directory:
             scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 3600}})

@@ -547,7 +547,10 @@ An **Asteroids | NPC farm | Spectris farm** switch at the top of the panel picks
 the activity, remembered per panel, and is locked while a routine runs. Each farm
 mode hides the mining keys, checks and scan list and keeps F8 and ship readings;
 F9 toggles its own routine, and F10/F11 do nothing there. Spectris farm shows its
-Platforms/Drones toggles, its switch and its loop graph.
+Platforms/Drones toggles, its switch and its loop graph. The farm ends on a blue
+(player) label within 3 km seen on two looks in a row; after one such look it starts
+nothing new until the next look, 2 s later (live, a one-look "player at 392 m" nobody
+saw stopped it).
 In NPC farm F9 toggles **Auto-fight** (`npc_fight`), an experimental live loop.
 The game no longer selects the next enemy on X, so targets come from the squad:
 a squadmate with a target shows a red crosshair button right of their squad card,
@@ -1105,8 +1108,9 @@ it (`start auto_mine --resources ...` sets it too). API: `GET`/`POST
   distance label in range ends the run, the ship stopped and the lasers off.
   Enemies go by marker colour (`factions.py`): we are Cylon, drawn red, so red
   labels are allies and never stop a run; blue (Colonial players) and yellow (NPC
-  enemies) are enemies. The stop needs the same enemy (its colour, within 500 m)
-  on two looks in a row. A yellow one stops the run within 3.5 km as it is: it may
+  enemies) are enemies. A label against a HUD panel or the radar and throttle controls
+  is not read: its digits may run on underneath (a "4392" read as "392"). The stop
+  needs the same enemy (its colour, within 500 m) on two looks in a row. A yellow one stops the run within 3.5 km as it is: it may
   be a platform, a powerful stationary NPC with a 2.5 km reach, and the user keeps
   the ship 3.5 km off them. A blue one within 3 km stops it only when near (800 m)
   or closing in (50 m nearer than the look before) while the ship is stopped, so its

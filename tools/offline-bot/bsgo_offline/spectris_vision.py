@@ -99,6 +99,19 @@ def _labels(mask, scale, font):
     return found
 
 
+def _cut(box, rects, size, gap):
+    """Whether a label box ends within `gap` px of a masked rectangle (shares of the client):
+    its digits may run on under the HUD, so the number read is cut (a "4392" read as "392")."""
+    left, top, right, bottom = box
+    width, height = size
+    for l, t, r, b in rects:
+        l, t, r, b = l * width, t * height, r * width, b * height
+        rows, columns = top < b + gap and bottom > t - gap, left < r + gap and right > l - gap
+        if rows and columns:
+            return True
+    return False
+
+
 def _blue(rgb):
     """Blue marker text, (100, 134, 196) live: hostile players. A blue nebula is far dimmer
     ((67, 82, 100) at its brightest) and does not match."""
@@ -124,7 +137,8 @@ def player_markers(image, scale, font=None):
 
 
 def colour_markers(image, scale, colour, font=None):
-    """Distance labels of one marker colour ("blue", "yellow", "red") outside the HUD panels:
+    """Distance labels of one marker colour ("blue", "yellow", "red") outside the HUD panels and
+    controls:
     [{"x", "y", "distance", "colour"}], (x, y) the label's centre. Which colour is friend or
     foe is factions.py's."""
     from .hud_scale import ScaledFont
@@ -132,7 +146,9 @@ def colour_markers(image, scale, colour, font=None):
     rgb = np.asarray(image.convert("RGB"), dtype=int)
     height, width = rgb.shape[:2]
     mask = COLOURS[colour](rgb)
-    for left, top, right, bottom in PANELS:
+    # The radar and throttle controls too: live in Spectris, a blue there stopped the farm for a
+    # "player at 392 m" nobody could see.
+    for left, top, right, bottom in PANELS + NO_CLICK:
         mask[int(top * height):int(bottom * height), int(left * width):int(right * width)] = False
     found = []
     edges = np.flatnonzero(np.diff(np.r_[False, mask.any(1), False]))
@@ -140,6 +156,8 @@ def colour_markers(image, scale, colour, font=None):
         if bottom - top < LABEL_HEIGHT[0] * scale:
             continue
         for left, label_top, right, label_bottom, distance in _labels(mask[top:bottom], scale, font):
+            if _cut((left, top + label_top, right, top + label_bottom), PANELS + NO_CLICK, (width, height), 8 * scale):
+                continue
             found.append({"x": int((left + right) / 2), "y": int(top + (label_top + label_bottom) / 2),
                           "distance": distance, "colour": colour})
     return found
@@ -166,6 +184,8 @@ def hostile_markers(image, scale, font=None):
         if bottom - top < LABEL_HEIGHT[0] * scale:
             continue
         for left, label_top, right, label_bottom, distance in _labels(mask[top:bottom], scale, font):
+            if _cut((left, top + label_top, right, top + label_bottom), PANELS, (width, height), 8 * scale):
+                continue
             x, y = (left + right) / 2, top + (label_top + label_bottom) / 2 - ICON_ABOVE * scale
             if y < 0 or any(l * width <= x < r * width and t * height <= y < b * height for l, t, r, b in NO_CLICK):
                 continue

@@ -98,6 +98,24 @@ class MarkerTests(unittest.TestCase):
         self.assertEqual(player_markers(image("oct29-4k-card-before-bright-nebula.png"), 1.2972), [],
                          "a blue nebula is not a label")
 
+    def test_a_blue_label_among_the_radar_controls_is_not_a_player(self):
+        # Live in Spectris: the farm stopped for a "player at 392 m" nobody could see.
+        frame = image("oct29-4k-hostile-player-449.png")
+        label = frame.crop((2470, 1262, 2570, 1306))
+        frame.paste(label, (1640, 1740))
+        self.assertEqual(player_markers(frame, 1.2972), [{"x": 2520, "y": 1284, "distance": 449}])
+
+    def test_a_label_against_a_hud_panel_is_dropped_as_maybe_cut(self):
+        # Its digits may run on under the panel: a "4392" there reads "392".
+        frame = image("oct29-4k-hostile-player-449.png")
+        label = frame.crop((2470, 1262, 2570, 1306))
+        # The crop's digits span x 25-74. The chat panel's right edge is x 1152.
+        frame.paste(label, (1152 - 25 - 15, 1600))  # first digit partly under the panel
+        frame.paste(label, (1152 - 25 + 3, 1700))   # whole, but right against the edge
+        frame.paste(label, (1400, 1500))        # clear of every panel
+        self.assertEqual(player_markers(frame, 1.2972), [{"x": 2520, "y": 1284, "distance": 449},
+                                                         {"x": 1450, "y": 1522, "distance": 449}])
+
     def test_gold_weapon_slots_are_not_markers(self):
         markers = hostile_markers(image("oct29-windowed-platform-slot6-on.png"), SCALE)
         self.assertFalse([m for m in markers if m["x"] > .73 * 2650 and m["y"] > .6 * 1883])

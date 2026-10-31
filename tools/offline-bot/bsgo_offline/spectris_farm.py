@@ -52,7 +52,7 @@ class SpectrisFarm(Program):
 
     def __init__(self, *, platform_hp=PLATFORM_HP, drone_max_hp=1000, platforms=True, drones=True, clicks_per_look=8,
                  look_interval=5., relook=8., poll=2., stall_seconds=120., settle=.4, follow=40, same_platform=80,
-                 rocket_range=ROCKET_RANGE, hull_rest=.8, misclick=200, player_range=3000):
+                 rocket_range=ROCKET_RANGE, hull_rest=.8, misclick=200, player_range=3000, player_jump=300):
         super().__init__()
         if not (platforms or drones):
             raise ValueError("targets")
@@ -74,6 +74,7 @@ class SpectrisFarm(Program):
         # a third platform at 3409 m lit the right slots gold too: gold is the arc, not the range.
         self.rocket_range = rocket_range
         self.hull_rest, self.misclick, self.player_range = hull_rest, misclick, player_range
+        self.player_jump, self.players_seen = player_jump, []  # metres a player may close between looks
         self.engaged = {}        # side -> "platform" | "drone" while its slots fire at it
         self.drone = None        # the drone being watched: {"side", "best", "drop_at", ...}
         self.counts = {"platforms": 0, "drones": 0, "clicks": 0, "stalled": 0}
@@ -94,10 +95,15 @@ class SpectrisFarm(Program):
         image = ship.capture()
         scale = ship.scale(ship.latest()) or image.size[1] / 1658  # 2160 px at the 1.3025 4K HUD
         near = [m["distance"] for m in player_markers(image, scale) if m["distance"] <= self.player_range]
+        # Live, a Colonial player destroyed the mining ship in 40 s. Drones fight back (expected);
+        # players are the user's call. Only a reading seen on two looks in a row counts: live, the
+        # farm stopped for a "player at 392 m" nobody saw (a label cut short among NPCs and HUD).
+        again = [d for d in near if any(abs(d - seen) <= self.player_jump for seen in self.players_seen)]
+        self.players_seen = near
+        if again:
+            raise PlayerNear(f"hostile_near: player at {min(again)} m")
         if near:
-            # Live, a Colonial player destroyed the mining ship in 40 s. Drones fight back
-            # (expected); players are the user's call.
-            raise PlayerNear(f"hostile_near: player at {min(near)} m")
+            self.decide("player_unconfirmed", distance=min(near))
         return image, scale, side_states(slot_states(image, scale))
 
     def hull_check(self, ship):
@@ -174,6 +180,10 @@ class SpectrisFarm(Program):
             return "waiting"
         image, scale, sides = self.view(ship)
         self.settle_engaged(sides)
+        if self.players_seen:
+            # One look with a player label: start nothing until the next look confirms or clears it.
+            time.sleep(self.poll)
+            return "look"
         free = [side for side in SIDES if not sides[side]["active"]]
         if not free:
             return "firing"
@@ -325,6 +335,6 @@ def run_spectris_farm(output, **kwargs):
     options = {key: kwargs.pop(key) for key in ("platform_hp", "drone_max_hp", "platforms", "drones", "clicks_per_look",
                                                  "look_interval", "relook", "poll", "stall_seconds", "settle", "follow",
                                                  "same_platform", "rocket_range", "hull_rest", "misclick",
-                                                 "player_range")
+                                                 "player_range", "player_jump")
                if key in kwargs}
     return run_program(SpectrisFarm(**options), output, **kwargs)
