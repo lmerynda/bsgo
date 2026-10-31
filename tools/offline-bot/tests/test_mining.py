@@ -538,6 +538,24 @@ class MiningTests(unittest.TestCase):
                 self.assertEqual(threat.size, (2560, 1440))
             self.assertEqual(json.loads((kept / "threat.json").read_text())["markers"][0]["distance"], 449)
 
+    def test_an_enemy_sitting_still_beyond_close_range_does_not_stop_the_run(self):
+        # Live in Hatir: a yellow enemy sitting still at 2.85-2.9 km ended two runs in retreats.
+        with scratch_directory() as directory:
+            field = Field({})
+            still = [{"x": 56, "y": 878, "distance": 2849, "colour": "yellow"}]
+            with patch("bsgo_offline.mining.enemy_markers", return_value=still):
+                result, _ = self.run_mining(directory, field, roam_moves=1)
+            self.assertNotIn("hostile_near", result["reason"])
+
+    def test_an_enemy_closing_in_stops_the_run_even_beyond_close_range(self):
+        with scratch_directory() as directory:
+            field = Field({})
+            looks = iter([[{"x": 56, "y": 878, "distance": d, "colour": "yellow"}] for d in (2900, 2700, 2500)])
+            with patch("bsgo_offline.mining.enemy_markers",
+                       side_effect=lambda image, scale: next(looks, [])):
+                result, _ = self.run_mining(directory, field, roam_moves=1)
+            self.assertEqual(result["reason"], "hostile_near: yellow enemy at 2700 m")
+
     def test_an_enemy_on_one_look_only_does_not_stop_the_run(self):
         # Live: one misread label (a yellow "3915" read as 391 m) stopped a run.
         with scratch_directory() as directory:
