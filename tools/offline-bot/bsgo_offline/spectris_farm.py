@@ -53,7 +53,7 @@ class SpectrisFarm(Program):
     def __init__(self, *, platform_hp=PLATFORM_HP, drone_max_hp=1000, platforms=True, drones=True, clicks_per_look=8,
                  look_interval=5., relook=8., poll=2., stall_seconds=120., settle=.4, follow=40, same_platform=80,
                  rocket_range=ROCKET_RANGE, hull_rest=.8, misclick=200, player_range=3000, player_jump=300,
-                 pass_seconds=60.):
+                 pass_seconds=30., pass_metres=20):
         super().__init__()
         if not (platforms or drones):
             raise ValueError("targets")
@@ -69,8 +69,9 @@ class SpectrisFarm(Program):
         self.same_platform = same_platform  # metres: a platform this far from a known one is another
         # Markers whose click showed nothing to fire at (a drone over the HP limit, a platform not
         # wanted): their range, not clicked again for `pass_seconds`. Live, eleven clicks on
-        # 1650-HP drones in a row cost two minutes between kills.
-        self.pass_seconds, self.passed = pass_seconds, []  # [(distance, until)]
+        # 1650-HP drones in a row cost two minutes between kills. Within `pass_metres` only: drones
+        # bunch at 2.3-2.6 km, and an 80 m band for 60 s hid small drones too (gaps grew to 99 s).
+        self.pass_seconds, self.pass_metres, self.passed = pass_seconds, pass_metres, []  # [(distance, until)]
         self.down = set()        # sides whose platform died and has not been seen alive since
         self.reset_view = False  # C pressed once since the last look that found something
         # Nothing beyond it is clicked or fired at. The rockets' tooltip (Type F1(M) 'Hounder' Heavy
@@ -196,10 +197,12 @@ class SpectrisFarm(Program):
         # by a neighbour (2532 read 258), so only four-digit readings are trusted for this.
         now = time.monotonic()
         self.passed = [(distance, until) for distance, until in self.passed if until > now]
-        markers = [m for m in hostile_markers(image, scale)
-                   if not (type(m["distance"]) is int and m["distance"] >= 1000
-                           and (m["distance"] > self.rocket_range
-                                or any(abs(m["distance"] - d) <= self.same_platform for d, _ in self.passed)))]
+        seen = hostile_markers(image, scale)
+        def remembered(m):
+            return any(abs(m["distance"] - d) <= self.pass_metres for d, _ in self.passed)
+        trusted = [m for m in seen if type(m["distance"]) is int and m["distance"] >= 1000]
+        hidden = sum(1 for m in trusted if m["distance"] <= self.rocket_range and remembered(m))
+        markers = [m for m in seen if m not in trusted or not (m["distance"] > self.rocket_range or remembered(m))]
         # Only this spot's two platforms are worked: once both are known, only their markers are
         # clicked (other markers only to find a drone, when both are down). Until then, markers
         # of known platforms first, then the rest nearest the centre.
@@ -283,7 +286,7 @@ class SpectrisFarm(Program):
             self.decide("view_reset")
             return "look"
         self.reset_view = False
-        self.decide("nothing_to_fire", markers=len(markers), tried=tried)
+        self.decide("nothing_to_fire", markers=len(markers), tried=tried, passed_over=hidden)
         return "waiting"
 
     def fire_drone(self, ship, side, card, sides):
@@ -357,6 +360,6 @@ def run_spectris_farm(output, **kwargs):
     options = {key: kwargs.pop(key) for key in ("platform_hp", "drone_max_hp", "platforms", "drones", "clicks_per_look",
                                                  "look_interval", "relook", "poll", "stall_seconds", "settle", "follow",
                                                  "same_platform", "rocket_range", "hull_rest", "misclick",
-                                                 "player_range", "player_jump", "pass_seconds")
+                                                 "player_range", "player_jump", "pass_seconds", "pass_metres")
                if key in kwargs}
     return run_program(SpectrisFarm(**options), output, **kwargs)

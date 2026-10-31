@@ -242,6 +242,14 @@ class SpectrisFarmTests(unittest.TestCase):
             result = self.farm(directory / "again", scene, platforms=False, timeout=1.5, pass_seconds=.2)
             self.assertGreater(result["counts"]["clicks"], 1, "clicked again once the memory runs out")
 
+    def test_a_small_drone_near_a_remembered_strong_one_is_still_clicked(self):
+        # Live: an 80 m memory band hid small drones bunched at the same range; gaps grew to 99 s.
+        with scratch_directory() as directory:
+            scene = Scene({(1300, 1000): {"max_hp": 1650, "side": "right", "distance": 2461},
+                           (1500, 1100): {"max_hp": 800, "side": "right", "distance": 2495}})
+            result = self.farm(directory, scene, platforms=False, stop_when=lambda s: s.targets[(1500, 1100)]["hp"] <= 0)
+            self.assertEqual(result["counts"]["drones"], 1)
+
     def test_a_small_drone_passed_over_says_why(self):
         # Live: a drone at 2549 m in the right arc was neither fired at nor explained.
         with scratch_directory() as directory:
