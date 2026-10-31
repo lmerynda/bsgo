@@ -48,11 +48,20 @@ class MarkerTests(unittest.TestCase):
     def test_drone_labels_read_as_distances_with_the_icon_above(self):
         markers = hostile_markers(image("oct29-windowed-drone-markers.png"), SCALE)
         read = {m["distance"]: (m["x"], m["y"]) for m in markers}
-        for distance, (x, y) in {2902: (1352, 1213), 2729: (1270, 1283), 2864: (1550, 1337),
-                                 2394: (1681, 1626)}.items():
+        # (x, y): the icon's centre above each label, where the click goes.
+        for distance, (x, y) in {2902: (1352, 1215), 2729: (1269, 1289), 2864: (1551, 1341),
+                                 2394: (1680, 1633)}.items():
             with self.subTest(distance=distance):
                 self.assertIn(distance, read)
                 self.assertLess(abs(read[distance][0] - x) + abs(read[distance][1] - y), 4)
+
+    def test_a_faint_icon_still_marks_a_drone(self):
+        # Live: faint triangles ((60, 48, 15)) sat a little low, and two drones in range were never clicked.
+        frame = image("oct29-windowed-drone-markers.png")
+        box = (1636, 1601, 1726, 1640)  # above the 2394 drone's label (its digits start at row 1641)
+        icon = frame.crop(box).point(lambda v: int(v * .89))  # brightest pixel 76 -> 68, as live
+        frame.paste(icon, box[:2])
+        self.assertIn(2394, [m["distance"] for m in hostile_markers(frame, SCALE)])
 
     def test_neither_the_selected_platform_nor_its_name_is_offered(self):
         # Its icon sits in the red bracket (it is selected already); "LIGHT INTERDICTION

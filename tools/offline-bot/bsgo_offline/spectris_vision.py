@@ -1,16 +1,17 @@
 """Hostile markers in the game view, read at the measured HUD scale (weapon slots: weapon_slots).
 
 Hostile markers are the yellow distance labels ((166, 132, 40)) the game draws
-under NPCs; the marker icon sits ~22 native px above the label, which is where
-a click selects the object. Labels inside HUD panels (weapon slots are a
+under NPCs; the marker icon sits just above the label, and a click on it selects
+the object. Labels inside HUD panels (weapon slots are a
 similar gold) are ignored. Blue labels (players) and red (friendly) never match.
 """
 import numpy as np
 
 
 LABEL_HEIGHT = (9, 18)       # native rows of a distance label's digits (16-17 measured)
-ICON_ABOVE = 22              # native px from label centre up to the marker icon
-ICON_PIXELS = 8              # faint yellow icon pixels there (22-90 measured; none above names or in space)
+ICON_STRIP = (34, 10)        # native px searched above a label's top, and to each side of its centre
+ICON_PIXELS = 40             # icon pixels there: 85-242 live and on fixtures; a selected target's,
+                             # in its red bracket, 12-27
 # HUD widgets with gold or yellow in them, as (left, top, right, bottom) shares of the client.
 PANELS = ((0, 0, .26, .13),        # own ship and target cards
           (.75, 0, 1, .35),        # assignments
@@ -27,13 +28,17 @@ def _yellow(rgb):
     return (r > 110) & (g > 85) & (b < .45 * r) & (g > .68 * r) & (g < .92 * r)
 
 
-def _icon(rgb, x, y, scale):
-    """Faint yellow pixels of a marker icon around (x, y). The selected target's
-    icon sits in its red bracket and does not count: it is selected already."""
-    r = int(9 * scale)
-    patch = rgb[max(0, y - r):y + r, max(0, x - r):x + r]
+def _icon(rgb, x, top, scale):
+    """(count, centre) of a marker icon's gold pixels in the strip above a label whose
+    digits start at row `top`. Live, faint outlined triangles ((60, 48, 15)) sat a little
+    lower than a fixed 22 native px and two drones in range were never clicked. The
+    selected target's icon sits in its red bracket and scores low: it is selected already."""
+    above, side = int(ICON_STRIP[0] * scale), int(ICON_STRIP[1] * scale)
+    y0, x0 = max(0, top - above), max(0, x - side)
+    patch = rgb[y0:max(y0, top - 1), x0:x + side]
     red, green, blue = patch[..., 0], patch[..., 1], patch[..., 2]
-    return int(((red > 60) & (green > .55 * red) & (blue < .6 * red) & (red - blue > 25)).sum())
+    ys, xs = np.nonzero((red > 45) & (green > .55 * red) & (blue < .6 * red) & (red - blue > 25))
+    return len(ys), ((x0 + xs.mean(), y0 + ys.mean()) if len(ys) else None)
 
 
 def _labels(mask, scale, font):
@@ -203,11 +208,12 @@ def hostile_markers(image, scale, font=None):
         for left, label_top, right, label_bottom, distance in _labels(mask[top:bottom], scale, font):
             if _cut((left, top + label_top, right, top + label_bottom), PANELS, (width, height), 8 * scale):
                 continue
-            x, y = (left + right) / 2, top + (label_top + label_bottom) / 2 - ICON_ABOVE * scale
-            if y < 0 or any(l * width <= x < r * width and t * height <= y < b * height for l, t, r, b in NO_CLICK):
-                continue
-            if _icon(rgb, int(round(x)), int(round(y)), scale) < ICON_PIXELS:
+            count, centre = _icon(rgb, int(round((left + right) / 2)), top + label_top, scale)
+            if count < ICON_PIXELS:
                 continue  # no marker icon there: a click would land on empty space and turn the ship
+            x, y = centre
+            if any(l * width <= x < r * width and t * height <= y < b * height for l, t, r, b in NO_CLICK):
+                continue
             found.append({"x": int(round(x)), "y": int(round(y)), "distance": distance,
                           "label": (left, int(top + label_top), right, int(top + label_bottom))})
     found.sort(key=lambda m: (m["x"] - width / 2) ** 2 + (m["y"] - height / 2) ** 2)
