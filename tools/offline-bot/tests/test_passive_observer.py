@@ -127,7 +127,7 @@ class PassiveObserverTests(unittest.TestCase):
             self.assertEqual(report["frames"]["budget_skipped"], 1)
             self.assertEqual(report["frames"]["failed_recognition"]["written"], 6)
             self.assertTrue(report["frames"]["failed_recognition"]["complete"])
-            self.assertFalse(report["complete_diagnostics"])
+            self.assertTrue(report["complete_diagnostics"], "a routine frame skipped by budget is not lost evidence")
             self.assertEqual(len(list((directory / "run" / "failed-recognition").glob("*.png"))), 6)
             self.assertEqual(len(list((directory / "run" / "failed-recognition").glob("*.json"))), 6)
 

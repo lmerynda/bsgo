@@ -313,11 +313,11 @@ class EasyLauncher:
             return {"accepted":False,"reason":"game_connection_not_attached","state":self.actions_snapshot()}
         return controller.start_action(name,request)
 
-    def stop_action(self,name):
+    def stop_action(self,name,source=None):
         controller=self._current_controller()
         if not controller:
             return {"accepted":False,"reason":"game_connection_not_attached","state":self.actions_snapshot()}
-        return controller.stop_action(name)
+        return controller.stop_action(name,source=source)
 
     def resume_actions(self,*,acknowledgment_token=None):
         if not self.mining_enabled():
@@ -606,6 +606,9 @@ def main():
             time.sleep(.1)
         print("Another dashboard startup owns this workspace. Retry shortly; no process was stopped.",flush=True)
         return 1
+    # Old runs' images go once per start (log_retention.py); the JSON stays.
+    from .log_retention import prune_images
+    Thread(target=lambda:prune_images(runs_root),daemon=True,name="log-retention").start()
     launcher=EasyLauncher(workspace,runs_root,
         pause_file=workspace/"logs/mining/live-20261003/continuous-stop.request")
     server=thread=None

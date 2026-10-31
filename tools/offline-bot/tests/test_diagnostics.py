@@ -177,6 +177,19 @@ class DiagnosticTests(unittest.TestCase):
                     DiagnosticRun(directory / "run", mode="fixture", configuration={},
                                   max_frames=value)
 
+    def test_routine_frames_past_the_budget_are_skipped_and_the_run_stays_complete(self):
+        # Live, scan passes kept their first 640 frames to stay complete: 53 GB in three days.
+        with scratch_directory() as directory:
+            source = NativeFixtureSource(3)
+            run = DiagnosticRun(directory / "run", mode="fixture", configuration={},
+                                max_frames=1, frame_capacity=32)
+            for sequence in range(1, 4):
+                run.observation(observation(sequence), (), source.next_sample(Event()), {})
+            report = run.close(shutdown={})
+            self.assertTrue(report["complete_diagnostics"], report)
+            self.assertEqual((report["frames"]["written"], report["frames"]["budget_skipped"]), (1, 2))
+            self.assertEqual(len(list((directory / "run" / "frames").glob("*.png"))), 1)
+
     def test_every_failed_image_survives_routine_budget_with_metadata(self):
         with scratch_directory() as directory:
             source = NativeFixtureSource(21)

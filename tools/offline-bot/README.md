@@ -139,7 +139,13 @@ fields, preflight blockers, frame backlog, action/input counts and journal loss.
 The trace stores each published snapshot and observed event with acquisition
 identity, plus frame retention and action lifecycle events. Captured pixels go
 through a bounded background writer into `frames/`; the trace records their
-SHA-256 hashes. A missing frame, queue overflow or writer failure is explicit.
+SHA-256 hashes. A missing frame, queue overflow or writer failure is explicit;
+a routine frame past `max_frames` is skipped by choice and the run stays complete
+(a scan pass keeps 1: they kept their first 640, 53 GB of PNGs in three days).
+**Rolling images.** Each dashboard start prunes the images (`*.png`) of older runs
+(`log_retention.py`): only the newest 10 runs keep theirs, within 5 GB in all, the
+newest always. Run JSON, sidecars, `threat.png` and `logs/wingman.sqlite` are never
+touched. `python -m bsgo_offline.log_retention --dry-run` shows what a prune frees.
 Every rejected image read is queued into `failed-recognition/` instead of the
 routine frame folder, up to its own `max_failed_frames` limit (32 per run by
 default; later failures are counted in `budget_skipped`). Without it a session

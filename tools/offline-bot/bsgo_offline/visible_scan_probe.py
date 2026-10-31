@@ -167,7 +167,8 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
     cancel_path = Path(cancel_file) if cancel_file else None
     diagnostic = DiagnosticRun(output, mode=scope+'_visible_scan_pass',
         configuration={**(configuration or {}), 'maximum_candidates':32, 'scanner_range':4000,
-                       'safe_scene_assessed':True, 'navigation_enabled':False}, max_frames=640)
+                       'safe_scene_assessed':True, 'navigation_enabled':False}, max_frames=1)
+    # One frame per pass: live, passes kept their first 640 (53 GB of PNGs in three days).
     store = SnapshotStore()
     source = worker = backend = dispatcher = None
     rows, attempted, far, shunned = [], [], [], []  # shunned: clicks that left a non-asteroid selected

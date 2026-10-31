@@ -232,8 +232,10 @@ class DiagnosticRun:
                     "count_budget": self.max_failed_frames,
                     "complete": self._finished and self._failed_observed == self._failed_written + self._failed_skipped
                         and not self._frame_error},
+                # A routine frame past `max_frames` is skipped by choice, not lost: it does not
+                # make the run incomplete (live, scan passes kept 640 frames each to stay complete).
                 "write_complete": self._finished and self._accepted == self._written
-                    and not self._dropped and not self._skipped and not self._frame_error}
+                    and not self._dropped and not self._frame_error}
 
     def attach_dispatcher(self, dispatcher):
         """Expose insertion records to the sampler, without altering delivery."""
