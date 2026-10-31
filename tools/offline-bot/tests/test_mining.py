@@ -547,6 +547,19 @@ class MiningTests(unittest.TestCase):
                 result, _ = self.run_mining(directory, field, roam_moves=1)
             self.assertNotIn("hostile_near", result["reason"])
 
+    def test_a_still_enemy_the_ship_flies_toward_does_not_stop_the_run(self):
+        # Live: a run flying to a rock past a parked yellow enemy retreated at 1196 m.
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 200, "hp": 1500,
+                                        "resource": "Tylium", "reach": 100}})
+            looks = iter([[{"x": 56, "y": 878, "distance": d, "colour": "yellow"}] for d in range(1400, 800, -40)])
+            def marker(image, scale):
+                # Nearer only while the ship flies; the same while it is stopped.
+                return next(looks, [{"x": 56, "y": 878, "distance": 820, "colour": "yellow"}]) if field.speed else                     [{"x": 56, "y": 878, "distance": 1400, "colour": "yellow"}]
+            with patch("bsgo_offline.mining.enemy_markers", side_effect=marker):
+                result, _ = self.run_mining(directory, field, targets=1)
+            self.assertNotIn("hostile_near", result["reason"])
+
     def test_an_enemy_closing_in_stops_the_run_even_beyond_close_range(self):
         with scratch_directory() as directory:
             field = Field({})

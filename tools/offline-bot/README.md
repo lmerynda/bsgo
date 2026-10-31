@@ -1104,8 +1104,10 @@ tooltip (`loadout.py`); the mining lasers' ranges set the distances.
   Enemies go by marker colour (`factions.py`): we are Cylon, drawn red, so red
   labels are allies and never stop a run; blue (Colonial players) and yellow (NPC
   enemies) are enemies. The stop needs the same enemy (its colour, within 500 m)
-  in range on two looks in a row, and near (1.5 km) or closing in (50 m nearer than
-  the look before): live, a yellow enemy sitting still at 2.9 km ended two runs, and a distance label with scenery spoiling a
+  in range on two looks in a row, and near (800 m) or closing in (50 m nearer than
+  the look before) while the ship is stopped, so its own flight does not count:
+  live, a yellow enemy sitting still ended three runs, at 2.9 km and at 1.2 km as a
+  run flew past it (damage, the hull's fall, ends a run anyway), and a distance label with scenery spoiling a
   digit is not read at all (live, a rock on the last digit of "3915" read as 391 m).
   On a confirmed threat, or the hull falling fast, the ship **retreats** (the user's
   choice, over fighting or sitting still): lasers off, a right-click away from the

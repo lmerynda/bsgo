@@ -72,7 +72,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                turn_seconds=4., deceleration=2.75, roam_distance=1000., roam_moves=5, turn_views=8, turn_settle=8., lost_seconds=1.5, yield_delay=1.5,
                focused=None, focus_wait=300., delivery_timeout=1.5, weapons_state=None, moving_state=None,
                choose=None, hull_drop=200, hull_window=4., threat_every=2., player_range=3000,
-               retreat_seconds=60., retreat_calm=8., close_range=1500,
+               retreat_seconds=60., retreat_calm=8., close_range=800,
                laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns).
@@ -194,11 +194,14 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                            if m["distance"] <= player_range]
                 # The same enemy (its colour, within 500 m of where it was) on two looks in a row:
                 # one misread label stopped a run (a yellow "3915" read as 391 m).
-                # ... and near (`close_range`) or closing in (50 m nearer than the look before): live
-                # in Hatir, a yellow enemy sitting still at 2.85-2.9 km ended two runs in retreats.
+                # ... and near (`close_range`) or closing in (50 m nearer than the look before) while
+                # this ship is stopped, so its own flight does not count: live in Hatir, a yellow
+                # enemy sitting still ended three runs in retreats, at 2.85-2.9 km and, as the run
+                # flew toward a rock past it, at 1196 m. Damage (the hull's fall) ends a run anyway.
+                stopped = field(snapshot, "speed") == 0
                 again = [m for m in markers if any(
                     m["colour"] == seen["colour"] and abs(m["distance"] - seen["distance"]) <= 500
-                    and (m["distance"] <= close_range or m["distance"] <= seen["distance"] - 50)
+                    and (m["distance"] <= close_range or stopped and m["distance"] <= seen["distance"] - 50)
                     for seen in guard["enemies"])]
                 guard["enemies"] = markers
                 if again:
