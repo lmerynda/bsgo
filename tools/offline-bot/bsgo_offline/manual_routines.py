@@ -123,7 +123,6 @@ class GuardedManualRoutines:
         self.configuration, self.scope = configuration or {}, scope
         self.wheel_point, self.flight_point_assessed = wheel_point, flight_point_assessed
         self.sample_seconds, self.snapshot_provider, self.clock = sample_seconds, snapshot_provider, clock
-        self.weapons = None  # the start-up read of the weapon tooltips (loadout.py), once per window
         self.stats_db = stats_db  # SQLite history (stats.py) each finished run is loaded into
 
     def __call__(self, name, **kwargs):
@@ -181,16 +180,16 @@ class GuardedManualRoutines:
             finally:
                 source.close()
         def weapons():
-            """Each weapon's range off its tooltip, read once before the first run that needs it."""
-            if not self.weapons:
-                from .loadout import read_loadout
-                on_progress(output / "loadout" / "loadout")
-                read = read_loadout(output / "loadout", dispatcher_factory=dispatcher,
-                    observe=self.snapshot_provider, frame=frame, configuration=self.configuration,
-                    profile=self.profile, frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope,
-                    focused=self._game_in_front if self.scope == "native" else None)
-                self.weapons = read if any(w.get("range") for w in read.values()) else None
-            return self.weapons or {}
+            """Each weapon's range off its tooltip, read at the start of every run that needs it:
+            live, a read kept from the mining fit (slot 8 at 89 m) gave the rocket ship a 79 m
+            rocket range, and Spectris farm saw no target in range."""
+            from .loadout import read_loadout
+            on_progress(output / "loadout" / "loadout")
+            read = read_loadout(output / "loadout", dispatcher_factory=dispatcher,
+                observe=self.snapshot_provider, frame=frame, configuration=self.configuration,
+                profile=self.profile, frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope,
+                focused=self._game_in_front if self.scope == "native" else None)
+            return read if any(w.get("range") for w in read.values()) else {}
         if name == "spectris_farm":
             from .loadout import rocket_range
             from .spectris_farm import ROCKET_RANGE, run_spectris_farm

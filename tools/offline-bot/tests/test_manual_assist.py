@@ -293,6 +293,20 @@ class ManualCompositionTests(unittest.TestCase):
                 self.assertEqual(result["reason"],"assessed_reduced_speed_wheel_point_required")
                 probe.assert_not_called()
 
+    def test_each_run_reads_the_loadout_afresh(self):
+        # Live: a read kept from the mining fit (slot 8 at 89 m) gave the rocket ship a 79 m range.
+        with scratch_directory() as directory:
+            fits=[{1:{"range":2688.89,"optimal":None},8:{"range":89.,"optimal":None}},
+                  {1:{"range":2688.89,"optimal":None},6:{"range":2688.89,"optimal":None}}]
+            runtime=self.runtime(None)
+            with patch("bsgo_offline.loadout.read_loadout",side_effect=fits) as read,                 patch("bsgo_offline.spectris_farm.run_spectris_farm",return_value={}) as farm:
+                for run in ("one","two"):
+                    runtime("spectris_farm",output=directory/run,cancel_file=directory/"cancel",expected_target=None,
+                        assessment={"targets":["Platforms"]},on_progress=lambda path:None,
+                        on_delivery=lambda *args:None,may_deliver=lambda:True)
+            self.assertEqual(read.call_count,2)
+            self.assertEqual([call.kwargs["rocket_range"] for call in farm.call_args_list],[79.,2678.89])
+
     def runtime(self,source,recognizer=recognize):
         return GuardedManualRoutines(source_factory=lambda interval:source,
             recognizer_factory=lambda:recognizer,dispatcher_factory=lambda *args:None,
