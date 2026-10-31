@@ -482,8 +482,8 @@ class MiningTests(unittest.TestCase):
                     field.hull = 2400
                 return snapshot
             field.observe = hit
-            # A slow fall: the fast-fall watch stays quiet, the half-hull floor ends the run.
-            result, _ = self.run_mining(directory, field, hull_drop=10000)
+            # Both fall watches quiet: the half-hull floor ends the run.
+            result, _ = self.run_mining(directory, field, hull_drop=10000, hull_drain=10000)
             self.assertIn("hull_below_half_while_mining", result["reason"])
             self.assertEqual(field.dispatcher.keys.count("G"), 2)
             self.assertFalse(result["weapons_left_on"])
@@ -512,6 +512,22 @@ class MiningTests(unittest.TestCase):
             threat = next(row for row in result["loop"]["decisions"] if row["kind"] == "threat")
             self.assertEqual(threat["speeds"][-1]["speed"], 0.)
             self.assertIn("mining_select", [row["reason"] for row in threat["clicks"]])
+
+    def test_a_slow_hull_fall_counts_as_an_attack_too(self):
+        # Live in Hatir: a Phantom Maul's 12-40 per hit never made 200 in 4 s; the run mined on
+        # to half the hull and the retreat came too late.
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 1e9,
+                                        "resource": "Tylium"}})
+            original = field.observe
+            def hit():
+                if field.dispatcher and field.dispatcher.keys.count("G"):
+                    field.hull = max(3000, field.hull - 4)
+                return original()
+            field.observe = hit
+            result, _ = self.run_mining(directory, field)
+            self.assertEqual(result["reason"], "under_attack")
+            self.assertGreater(field.hull, 4400, "at about 400 lost, long before half")
 
     def test_the_retreat_turns_toward_the_edge_away_from_the_enemy(self):
         from bsgo_offline.mining import turn_edge

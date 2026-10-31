@@ -80,7 +80,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                approach_seconds=120., stop_timeout=30.,
                turn_seconds=4., deceleration=2.75, roam_distance=1000., roam_moves=5, turn_views=8, turn_settle=8., lost_seconds=1.5, yield_delay=1.5,
                focused=None, focus_wait=300., delivery_timeout=1.5, weapons_state=None, moving_state=None,
-               choose=None, hull_drop=200, hull_window=4., threat_every=2., player_range=3000,
+               choose=None, hull_drop=200, hull_window=4., hull_drain=400, drain_window=30., threat_every=2., player_range=3000,
                retreat_seconds=150., retreat_calm=8., close_range=800, platform_range=3500, turn_clicks=10,
                laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
@@ -124,7 +124,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     shutdown, error, dispatcher = {}, None, None
     tried = []  # identities given up in this run
     choose = choose or random.choice  # which cluster a move heads for
-    guard = {"on": True, "hull": deque(), "looked": 0., "enemies": []}  # the threat watch (watch()); off for cleanup
+    guard = {"on": True, "hull": deque(), "drain": deque(), "looked": 0., "enemies": []}  # the threat watch (watch()); off for cleanup
     # For the threat record: the latest clicks and speed readings. Live in Hatir, hits of 2600-2900
     # came while scanning or choosing, the ship read as stopped: drifting from a click, or a turn?
     clicks, speeds = deque(maxlen=4), deque(maxlen=6)
@@ -198,6 +198,13 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             while len(guard["hull"]) > 2 and now - guard["hull"][0][0] > hull_window:
                 guard["hull"].popleft()
             if guard["hull"] and max(h for _, h in guard["hull"]) - hull > hull_drop:
+                raise Threat("under_attack")
+            # A slow fall too: live in Hatir, a Phantom Maul's 12-40 per hit (about 30/s) never
+            # made 200 in 4 s; the run mined on to half the hull, and the retreat came too late.
+            guard["drain"].append((now, hull))
+            while now - guard["drain"][0][0] > drain_window:
+                guard["drain"].popleft()
+            if max(h for _, h in guard["drain"]) - hull > hull_drain:
                 raise Threat("under_attack")
         if frame is not None and now - guard["looked"] >= threat_every:
             guard["looked"] = now

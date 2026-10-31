@@ -1099,7 +1099,7 @@ tooltip (`loadout.py`); the mining lasers' ranges set the distances.
   debris are not proposed. Still nothing: it turns in place to the next view (up
   to 8, or a full circle), then flies up to 1 km toward a rock cluster, at most
   five empty moves in a row; with no cluster in view it pitches up, then down.
-- **Safety.** Half the hull or less, a hull drop of 200 in 4 s, or an enemy's
+- **Safety.** Half the hull or less, a hull drop of 200 in 4 s or of 400 in 30 s (live, a Phantom Maul's 12-40 per hit never made 200 in 4 s), or an enemy's
   distance label in range ends the run, the ship stopped and the lasers off.
   Enemies go by marker colour (`factions.py`): we are Cylon, drawn red, so red
   labels are allies and never stop a run; blue (Colonial players) and yellow (NPC
