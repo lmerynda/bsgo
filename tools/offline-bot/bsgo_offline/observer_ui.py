@@ -72,7 +72,7 @@ class UnattachedManualActions:
         return {"accepted": False, "reason": "controller_not_attached",
                 "state": self.actions_snapshot()}
 
-    def stop_action(self, name):
+    def stop_action(self, name, source=None):
         return {"accepted": False, "reason": "controller_not_attached",
                 "state": self.actions_snapshot()}
 
@@ -812,7 +812,9 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                             decision = {"accepted": False, "reason": "routine_not_active",
                                         "state": current}
                         else:
-                            decision = actions.stop_action(name)
+                            # Where the stop came from ("panel switch", "F9", "cli") goes into the run.
+                            source = data.get("source")
+                            decision = actions.stop_action(name, source=source if isinstance(source, str) else None)
                         decision["state"] = action_status()
             except Exception as exc:
                 self._json(503, {"error": "action_adapter_unavailable",

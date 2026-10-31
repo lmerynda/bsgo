@@ -40,6 +40,7 @@ from .combat_log import read_last_yield
 from .sector import read_sector
 from .selected_scan_vision import read_selected_marker
 from .factions import enemy_markers
+from .program import stopped_by
 from .visible_scan_vision import (card_brightness, darkest_turn_point, dense_heading, pitch_point, same_view, scanned_rocks,
                                   too_bright, turn_point, view_brightness, view_fingerprint)
 
@@ -1100,7 +1101,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         shutdown["recognition"] = shutdown["source"] = True  # passes own and close their own
     result["yield"] = dict(yields)
     result.update(mined=dict(mined), skipped=dict(skipped), weapons_left_on=g_on["on"] or bool(lit),
-                  final_stop_observed=not moving_state["on"], cancel_requested=canceled())
+                  final_stop_observed=not moving_state["on"], cancel_requested=canceled(),
+                  stopped_by=stopped_by(cancel_path))
     current[0] = None
     decide("ended", reason=result["reason"])
     publish("ended", reason=result["reason"])

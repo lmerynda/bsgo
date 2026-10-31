@@ -116,7 +116,7 @@ class Wingman:
         return self.post("/api/manual-actions", {"action": "start", "routine": routine, "request": request})
 
     def stop(self, routine):
-        return self.post("/api/manual-actions", {"action": "stop", "routine": routine})
+        return self.post("/api/manual-actions", {"action": "stop", "routine": routine, "source": "cli"})
 
     def shot(self, path, crop=None):
         from PIL import ImageGrab

@@ -116,6 +116,16 @@ class MarkerTests(unittest.TestCase):
         self.assertEqual(player_markers(frame, 1.2972), [{"x": 2520, "y": 1284, "distance": 449},
                                                          {"x": 1450, "y": 1522, "distance": 449}])
 
+    def test_three_digits_among_other_labels_are_not_a_near_player(self):
+        # Live: in a cluster of players at 3.7-4.3 km, "3758" read 375 and "3967" read 967.
+        frame = image("oct29-4k-hostile-player-449.png")
+        label = frame.crop((2470, 1262, 2570, 1306))
+        text = label.convert("L").point(lambda v: 255 if v > 60 else 0)  # the digits, not their background
+        frame.paste(label, (1400, 1500), text)
+        frame.paste(label, (1400, 1500 + 21 + 2), text)  # another label 2 px below (digits are 21 px tall)
+        self.assertEqual(player_markers(frame, 1.2972), [{"x": 2520, "y": 1284, "distance": 449}],
+                         "the lone 449 counts; the touching pair does not")
+
     def test_gold_weapon_slots_are_not_markers(self):
         markers = hostile_markers(image("oct29-windowed-platform-slot6-on.png"), SCALE)
         self.assertFalse([m for m in markers if m["x"] > .73 * 2650 and m["y"] > .6 * 1883])

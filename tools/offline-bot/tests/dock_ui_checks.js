@@ -123,7 +123,7 @@ const scenarios={
     assert.equal(el('m-mining').disabled,true);assert.equal(el('m-npc').disabled,true);assert.equal(el('m-spectris').disabled,false);
     assert.equal(el('t-Platforms').disabled,true,'a run takes the toggles at its start');assert.equal(el('t-Drones').disabled,true);
     await click('m-mining');assert.equal(el('m-spectris').attrs['aria-pressed'],'true');
-    await press('scan_view');assert.deepEqual(posts.at(-1),{url:'/api/manual-actions',body:{action:'stop',routine:'spectris_farm'}});
+    await press('scan_view');assert.deepEqual(posts.at(-1),{url:'/api/manual-actions',body:{action:'stop',routine:'spectris_farm',source:'F9'}});
     // A panel showing Asteroids while the farm runs (opened or reloaded meanwhile) moves to its mode.
     S.actions=farm();await poll();await click('m-mining');assert.equal(el('m-mining').attrs['aria-pressed'],'true');
     S.actions=farm({active:true,state:'active'});await poll();
@@ -237,7 +237,7 @@ const scenarios={
     assert.ok(el('k-scan_view').classes.has('running'));assert.equal(el('checksec').hidden,true);
     assert.equal(small('approach'),'Scanning this view is running.');
     await click('k-scan_view');
-    assert.deepEqual(posts,[{url:'/api/manual-actions',body:{action:'stop',routine:'scan_nearby_unscanned'}}]);
+    assert.deepEqual(posts,[{url:'/api/manual-actions',body:{action:'stop',routine:'scan_nearby_unscanned',source:'panel switch'}}]);
     S.actions=readyActions({routines:{...readyActions().routines,auto_scan_selected:{active:true,waiting_for:'x'}},
       selected_scan_toggle:{attempts:3}});
     await poll();
@@ -318,7 +318,7 @@ const scenarios={
     assert.equal(el('loop-check').textContent,'2 checked · none in range');
     S.actions=running({step:'pause',skipped:4,checked:true,last:{fire:false,reason:'no_squad_targets'}});await poll();
     assert.equal(el('loop-check').textContent,'No squadmate has a target');
-    await press('scan_view');assert.deepEqual(posts.at(-1),{url:'/api/manual-actions',body:{action:'stop',routine:'npc_fight'}});
+    await press('scan_view');assert.deepEqual(posts.at(-1),{url:'/api/manual-actions',body:{action:'stop',routine:'npc_fight',source:'F9'}});
     // A paused session: one press enables, then starts Auto-fight.
     S.actions=readyActions({paused:true});S.startup=connected({enabled:false,paused:true,acknowledgment_token:'a'});await poll();
     await click('k-npc_fight');
@@ -426,7 +426,7 @@ const scenarios={
     await poll();assert.equal(posts.length,0,'presses before load are never replayed');assert.equal(read('seenHotkey'),5);
     await press('scan_view');
     assert.deepEqual(posts,[{url:'/api/dock',body:{action:'claim_hotkey',sequence:6}},
-      {url:'/api/manual-actions',body:{action:'stop',routine:'scan_nearby_unscanned'}}]);
+      {url:'/api/manual-actions',body:{action:'stop',routine:'scan_nearby_unscanned',source:'F9'}}]);
     S.actions=readyActions();await poll();
     await press('scan_view');
     assert.deepEqual(starts().map(p=>p.body.request.assessment_token),['vis-1']);

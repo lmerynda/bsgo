@@ -262,7 +262,7 @@ class ManualAssistController:
             self._toggle_stop.set()
             owner = self._job["name"] if self._job else None
         if owner:
-            self.stop_action(owner,focus_requested=False)
+            self.stop_action(owner,focus_requested=False,source="pause")
         return {"accepted":True,"reason":"manual_actions_paused","state":self.action_control_snapshot()}
 
     def focus_handover_snapshot(self):
@@ -771,7 +771,7 @@ class ManualAssistController:
                 job["thread"]=Thread(target=self._run,args=(job,),daemon=True,name="manual-selected-scan-action")
                 job["thread"].start()
 
-    def stop_action(self, name, *, focus_requested=True):
+    def stop_action(self, name, *, focus_requested=True, source=None):
         if name not in ROUTINES:
             return {"accepted": False, "reason": "unknown_routine", "state": self.actions_snapshot()}
         with self._lock:
@@ -800,7 +800,7 @@ class ManualAssistController:
             if self.activation_ready() is not None:
                 job["waiting_for"] = "waiting_for_game_focus_and_image_verified_stop"
             try:
-                job["cancel"].write_text("explicit stop", encoding="utf-8")
+                job["cancel"].write_text("explicit stop: " + (source or "unknown"), encoding="utf-8")
             except OSError as exc:
                 return {"accepted": False, "reason": "cancel_file_write_failed: " + str(exc),
                         "state": self.actions_snapshot()}
@@ -815,7 +815,7 @@ class ManualAssistController:
             self._toggle_stop.set()
             job = self._job
         if job:
-            self.stop_action(job["name"], focus_requested=False)
+            self.stop_action(job["name"], focus_requested=False, source="dashboard closing")
             job["thread"].join(timeout)
         if self._toggle_thread:
             self._toggle_thread.join(min(timeout,2.))

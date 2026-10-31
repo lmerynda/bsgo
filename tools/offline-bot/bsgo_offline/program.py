@@ -55,6 +55,15 @@ class Program:
         return {}
 
 
+def stopped_by(cancel_path):
+    """Who asked the run to stop, as the stop request wrote it ("explicit stop: panel switch",
+    "paused"), or None: live, two farm runs ended "stopped" and nobody knew why."""
+    try:
+        return Path(cancel_path).read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
 def run_program(program, output, *, dispatcher_factory, observe, frame, configuration, profile, frame_size,
                 cancel_file, scope="native", focused=None, focus_wait=300., delivery_timeout=1.5, guard=None,
                 max_frames=1):
@@ -115,7 +124,7 @@ def run_program(program, output, *, dispatcher_factory, observe, frame, configur
             error = error or f"input_cancel_failure: {type(exc).__name__}: {exc}"
         shutdown["input_idle"] = not backend.pending_requests and not backend.held_keys
         shutdown["recognition"] = shutdown["source"] = True  # the observation feed belongs to the session
-    result.update(program.finish(ship), cancel_requested=ship.canceled())
+    result.update(program.finish(ship), cancel_requested=ship.canceled(), stopped_by=stopped_by(cancel_path))
     program.decide("ended", reason=result["reason"])
     program.publish("ended", reason=result["reason"])
     report = diagnostic.close(shutdown=shutdown, result=result, error=error)

@@ -2,6 +2,7 @@
 from threading import Event, Thread
 from dataclasses import replace
 import time
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -106,9 +107,10 @@ class ManualLeaseTests(unittest.TestCase):
 
     def test_atomic_single_owner_and_cancel_waits_for_observed_stop(self):
         with scratch_directory() as directory:
-            entered, finish = Event(), Event()
+            entered, finish, cancel = Event(), Event(), []
             def runner(name, **args):
                 args["on_delivery"](None, "injected")
+                cancel.append(args["cancel_file"])
                 entered.set()
                 finish.wait(2)
                 return {**drained(), "cancel_requested": True}
@@ -120,8 +122,10 @@ class ManualLeaseTests(unittest.TestCase):
             for thread in threads: thread.join()
             self.assertEqual(sum(answer["accepted"] for answer in answers), 1)
             self.assertTrue(entered.wait(1))
-            controller.stop_action("approach_current_target")
+            controller.stop_action("approach_current_target", source="panel switch")
             self.assertEqual(controller.actions_snapshot()["ownership"]["state"], "stopping")
+            # The run can say who stopped it (live, two farm runs ended "stopped" unexplained).
+            self.assertEqual(Path(cancel[0]).read_text(encoding="utf-8"), "explicit stop: panel switch")
             finish.set()
             state = wait_finished(controller)
             self.assertIsNone(state["ownership"]["owner"])

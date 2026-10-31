@@ -280,6 +280,7 @@ class SpectrisFarmTests(unittest.TestCase):
             self.assertNotIn("click", scene.dispatcher.keys)
             self.assertEqual(scene.steers, 0)
             self.assertEqual(result["reason"], "stopped")
+            self.assertEqual(result["stopped_by"], "stop", "the stop request's own words")
 
     def test_a_hull_below_half_ends_the_run_without_pressing_anything(self):
         with scratch_directory() as directory:

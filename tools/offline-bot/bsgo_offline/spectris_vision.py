@@ -112,6 +112,15 @@ def _cut(box, rects, size, gap):
     return False
 
 
+def _crowded(text, box, scale, limit=20):
+    """Whether label-coloured pixels (any marker colour) touch `box`: within 8 native px
+    beside it or 4 above and below (live: 71-76 around cut readings, 0 around a lone label)."""
+    left, top, right, bottom = box
+    side, edge = int(8 * scale), int(4 * scale)
+    around = text[max(0, top - edge):bottom + edge, max(0, left - side):right + side].sum()
+    return int(around - text[top:bottom, left:right].sum()) > limit
+
+
 def _blue(rgb):
     """Blue marker text, (100, 134, 196) live: hostile players. A blue nebula is far dimmer
     ((67, 82, 100) at its brightest) and does not match."""
@@ -150,14 +159,22 @@ def colour_markers(image, scale, colour, font=None):
     # "player at 392 m" nobody could see.
     for left, top, right, bottom in PANELS + NO_CLICK:
         mask[int(top * height):int(bottom * height), int(left * width):int(right * width)] = False
-    found = []
+    found, text = [], None
     edges = np.flatnonzero(np.diff(np.r_[False, mask.any(1), False]))
     for top, bottom in zip(edges[::2], edges[1::2]):
         if bottom - top < LABEL_HEIGHT[0] * scale:
             continue
         for left, label_top, right, label_bottom, distance in _labels(mask[top:bottom], scale, font):
-            if _cut((left, top + label_top, right, top + label_bottom), PANELS + NO_CLICK, (width, height), 8 * scale):
+            box = (left, top + label_top, right, top + label_bottom)
+            if _cut(box, PANELS + NO_CLICK, (width, height), 8 * scale):
                 continue
+            if distance < 1000:
+                # Three digits among other labels are a longer number partly covered: live, in a
+                # cluster of players at 3.7-4.3 km, "3758" read 375 and "3967" read 967.
+                if text is None:
+                    text = _blue(rgb) | _yellow(rgb) | _red(rgb)
+                if _crowded(text, box, scale):
+                    continue
             found.append({"x": int((left + right) / 2), "y": int(top + (label_top + label_bottom) / 2),
                           "distance": distance, "colour": colour})
     return found
