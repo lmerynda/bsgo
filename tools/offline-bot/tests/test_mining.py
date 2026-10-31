@@ -509,11 +509,31 @@ class MiningTests(unittest.TestCase):
             self.assertIn("retreated", [row["kind"] for row in result["loop"]["decisions"]])
             self.assertTrue(result["final_stop_observed"])
 
-    def test_the_retreat_turns_away_through_the_view_centre(self):
-        from bsgo_offline.mining import away_point
-        self.assertEqual(away_point((2560, 1440), {"x": 900, "y": 500}), (1660, 1008))
-        self.assertEqual(away_point((2560, 1440), {"x": 100, "y": 100}), (2048, 1008), "kept in the view")
-        self.assertEqual(away_point((2560, 1440), None), (1997, 763), "no enemy seen: the right side")
+    def test_the_retreat_turns_toward_the_edge_away_from_the_enemy(self):
+        from bsgo_offline.mining import turn_edge
+        self.assertEqual(turn_edge((2560, 1440), {"x": 900, "y": 500}), (1997, 533))
+        self.assertEqual(turn_edge((2560, 1440), {"x": 1900, "y": 1300}), (563, 533))
+        self.assertEqual(turn_edge((2560, 1440), None), (1997, 533), "no enemy seen: the right side")
+
+    def test_a_retreat_turns_until_the_label_is_out_of_view_and_as_far_again_then_flies_clear(self):
+        # Live in Hatir: retreats that flew toward a mirror point closed on a platform from
+        # 3183 m to 1416 m, where it fired. Away means turned round, and far enough.
+        with scratch_directory() as directory:
+            field = Field({})
+            seen = {"looks": 0}
+            def marker(image, scale):
+                turns = [b for b in field.dispatcher.buttons if b[1] == "right"] if field.dispatcher else []
+                # In view (and in range) until two turn clicks; never seen again behind the ship.
+                return [{"x": 1500, "y": 900, "distance": 3450, "colour": "yellow"}] if len(turns) < 2 else []
+            with patch("bsgo_offline.mining.enemy_markers", side_effect=marker):
+                result, _ = self.run_mining(directory, field, roam_moves=1, retreat_seconds=60)
+            self.assertEqual(result["reason"], "hostile_near: yellow enemy at 3450 m")
+            turns = [point for point, button in field.dispatcher.buttons if button == "right"]
+            self.assertEqual(turns, [(563, 533)] * 4, "out of view after 2, then 2 more, all on the far side")
+            retreated = next(row for row in result["loop"]["decisions"] if row["kind"] == "retreated")
+            # Out of view is not out of reach: on until 3500 + 500 - 3450 = 550 m flown (20 m/s here).
+            self.assertGreaterEqual(retreated["travelled_m"], 550)
+            self.assertLess(retreated["seconds"], 60)
 
     def test_a_player_label_in_range_ends_the_run(self):
         from PIL import ImageDraw
@@ -526,9 +546,9 @@ class MiningTests(unittest.TestCase):
                        return_value=[{"x": 900, "y": 500, "distance": 449, "colour": "blue"}]):
                 result, _ = self.run_mining(directory, field, frame=frame, roam_moves=1)
             self.assertEqual(result["reason"], "hostile_near: blue enemy at 449 m")
-            # The user: retreat. A right-click away from the enemy (mirrored through the view's
-            # centre), then full throttle until it is out of range or the hull holds; then brake.
-            self.assertIn(((1660, 1008), "right"), field.dispatcher.buttons)
+            # The user: retreat. Right-clicks near the edge away from the enemy, then full
+            # throttle until it is out of range and the hull holds; then brake.
+            self.assertIn(((1997, 533), "right"), field.dispatcher.buttons)
             keys = [key for key in field.dispatcher.keys if key != "click"]
             self.assertEqual(keys[-2:], ["PageUp", "PageDown"])
             self.assertIn("retreated", [row["kind"] for row in result["loop"]["decisions"]])

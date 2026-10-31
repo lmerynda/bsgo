@@ -54,17 +54,14 @@ class Threat(RuntimeError):
         self.marker = marker
 
 
-def away_point(size, marker):
-    """Where a right-click turns the ship away from `marker`: its mirror image through the
-    view's centre, kept inside the view clear of the HUD edges; with no marker (or one at the
-    centre), the right side of the view."""
+def turn_edge(size, marker):
+    """Where a right-click turns the ship away from `marker`, a step at a time: empty sky near
+    the view's edge on the other side (with no marker, the right). A mirror through the view's
+    centre stays in front of the ship: live in Hatir, three retreats that way flew from a
+    platform at 3183 m to 2703 m, then 1416 m, where it fired."""
     width, height = size
-    cx, cy = width / 2, height * .53
-    if not marker or abs(marker["x"] - cx) + abs(marker["y"] - cy) < .05 * width:
-        return round(width * .78), round(cy)
-    x = min(max(2 * cx - marker["x"], .2 * width), .8 * width)
-    y = min(max(2 * cy - marker["y"], .25 * height), .7 * height)
-    return round(x), round(y)
+    left = marker is not None and marker["x"] > width / 2
+    return round(width * (.22 if left else .78)), round(height * .37)
 
 
 def gap(size, point, distance, marker, view_degrees=60.):
@@ -84,7 +81,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                turn_seconds=4., deceleration=2.75, roam_distance=1000., roam_moves=5, turn_views=8, turn_settle=8., lost_seconds=1.5, yield_delay=1.5,
                focused=None, focus_wait=300., delivery_timeout=1.5, weapons_state=None, moving_state=None,
                choose=None, hull_drop=200, hull_window=4., threat_every=2., player_range=3000,
-               retreat_seconds=60., retreat_calm=8., close_range=800, platform_range=3500,
+               retreat_seconds=150., retreat_calm=8., close_range=800, platform_range=3500, turn_clicks=10,
                laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns).
@@ -242,28 +239,58 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         return any(gap(image.size, point, distance, m) < platform_range
                    for m in enemy_markers(image, scale or image.size[1] / 1665) if m["colour"] == "yellow")
 
+    def turn_away(marker):
+        """Right-clicks near the edge away from the enemy (turn_edge), `turn_seconds` apart,
+        until no enemy label in range is in view; then as many again, so it ends up behind
+        rather than just out of view; at most `turn_clicks`. The selection is dropped first:
+        the game's Target camera holds on it, and the view would not follow the ship."""
+        if field(latest(), "distance") is not None:
+            press("C")
+        clicks, out = 0, None
+        while clicks < turn_clicks and (out is None or clicks < 2 * out) and not canceled():
+            image = capture()
+            if image is None:
+                break
+            if out is None:
+                scale = field(latest(), "hud_scale")
+                scale = scale.get("scale") if hasattr(scale, "get") else None
+                seen = in_range(enemy_markers(image, scale or image.size[1] / 1665))
+                if seen:
+                    marker = min(seen, key=lambda m: m["distance"])
+                elif clicks:
+                    out = clicks
+                    continue
+            x, y = turn_edge(image.size, marker)
+            click(x, y, "mining_retreat_turn", button="right")
+            clicks += 1
+            time.sleep(turn_seconds)
+        decide("turned_away", clicks=clicks)
+
     def retreat(marker):
-        """The user: on a confirmed threat retreat, not fight and not sit still. Lasers off, a
-        right-click away from the enemy (away_point), full throttle; on until no enemy is in
-        range and the hull has not fallen for `retreat_calm` s, at most `retreat_seconds`; the
-        cleanup then brakes. Live, a stopped ship was destroyed by an NPC in 2 minutes."""
+        """The user: on a confirmed threat retreat, not fight and not sit still. Lasers off, the
+        ship turned away (turn_away), full throttle; on until no enemy is in range and the hull
+        has not fallen for `retreat_calm` s, and from a yellow enemy until the flight has put
+        `platform_range` (plus 500 m) between them: behind the ship its label is out of view.
+        At most `retreat_seconds`; the cleanup then brakes. Live, a stopped ship was destroyed
+        by an NPC in 2 minutes."""
         guard["on"] = False  # the retreat watches for itself
         weapons(False)
         lights_out()
         retreating["on"] = True
         try:
-            image = capture()
-            if image is not None and marker is not None:
-                x, y = away_point(image.size, marker)
-                click(x, y, "mining_retreat_turn", button="right")
+            turn_away(marker)
+            need = platform_range + 500 - marker["distance"] if marker and marker["colour"] == "yellow" else 0
             moving_state["on"] = True
             result["final_stop_observed"] = False
             last = press("PageUp")
             started = calm = time.monotonic()
-            hull, looked = None, 0.
+            hull, looked, travelled, speed = None, 0., 0., 0.
             while time.monotonic() - started < retreat_seconds and not canceled():
                 snapshot = fresh(last)
                 if snapshot is not None:
+                    reading = field(snapshot, "speed")
+                    speed = reading if type(reading) in (int, float) and reading >= 0 else speed
+                    travelled += speed * (snapshot.acquired_at - last)
                     last = snapshot.acquired_at
                     now_hull = field(snapshot, "hull_current")
                     if type(now_hull) in (int, float):
@@ -278,10 +305,10 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                         scale = scale.get("scale") if hasattr(scale, "get") else None
                         if in_range(enemy_markers(image, scale or image.size[1] / 1665)):
                             calm = time.monotonic()
-                if time.monotonic() - calm >= retreat_calm:
+                if time.monotonic() - calm >= retreat_calm and travelled >= need:
                     break
-                publish("retreating", hull=hull)
-            decide("retreated", seconds=round(time.monotonic() - started), hull=hull)
+                publish("retreating", hull=hull, travelled_m=round(travelled))
+            decide("retreated", seconds=round(time.monotonic() - started), hull=hull, travelled_m=round(travelled))
         finally:
             retreating["on"] = False
 

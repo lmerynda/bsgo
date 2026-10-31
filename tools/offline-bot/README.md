@@ -1116,10 +1116,16 @@ tooltip (`loadout.py`); the mining lasers' ranges set the distances.
   spoiling a digit is not read at all (live, a rock on the last digit of "3915" read
   as 391 m).
   On a confirmed threat, or the hull falling fast, the ship **retreats** (the user's
-  choice, over fighting or sitting still): lasers off, a right-click away from the
-  enemy's label (mirrored through the view's centre), full throttle until no enemy is
-  in range and the hull has held for 8 s (at most 60 s), then it brakes. Live, a ship
-  left stopped after a threat stop was destroyed by an NPC in 2 minutes.
+  choice, over fighting or sitting still): lasers off, the selection dropped (C) so
+  the camera follows the ship, then right-clicks on empty sky near the view's edge
+  away from the enemy's label, 4 s apart, until no enemy label in range is in view,
+  then as many clicks again so it ends up behind (at most 10). Then full throttle
+  until no enemy is in range and the hull has held for 8 s, and, from a yellow enemy,
+  until the flight has put 3.5 km plus 500 m between them (its label is out of view
+  behind the ship); at most 150 s, then it brakes. Live, a ship left stopped after a
+  threat stop was destroyed by an NPC in 2 minutes, and retreats toward a point
+  mirrored through the view's centre (still in front of the ship) closed on a
+  platform from 3183 m to 1416 m, where it fired.
   The frame a threat stop was judged on is kept as
   `mining/threat.png` with the labels found in `threat.json`, the only frame a run
   keeps. When the game is not in front it waits for it, up to 5 minutes.
