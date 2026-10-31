@@ -538,24 +538,73 @@ class MiningTests(unittest.TestCase):
                 self.assertEqual(threat.size, (2560, 1440))
             self.assertEqual(json.loads((kept / "threat.json").read_text())["markers"][0]["distance"], 449)
 
-    def test_an_enemy_sitting_still_beyond_close_range_does_not_stop_the_run(self):
-        # Live in Hatir: a yellow enemy sitting still at 2.85-2.9 km ended two runs in retreats.
+    def test_a_player_sitting_still_beyond_close_range_does_not_stop_the_run(self):
+        with scratch_directory() as directory:
+            field = Field({})
+            still = [{"x": 56, "y": 878, "distance": 2849, "colour": "blue"}]
+            with patch("bsgo_offline.mining.enemy_markers", return_value=still):
+                result, _ = self.run_mining(directory, field, roam_moves=1)
+            self.assertNotIn("hostile_near", result["reason"])
+
+    def test_a_yellow_enemy_within_platform_range_stops_the_run_sitting_still(self):
+        # The user: a yellow enemy may be a platform, stationary with a 2.5 km reach; never
+        # closer than 3.5 km. Live in Hatir, one sat still at 2.85-2.9 km.
         with scratch_directory() as directory:
             field = Field({})
             still = [{"x": 56, "y": 878, "distance": 2849, "colour": "yellow"}]
             with patch("bsgo_offline.mining.enemy_markers", return_value=still):
                 result, _ = self.run_mining(directory, field, roam_moves=1)
+            self.assertEqual(result["reason"], "hostile_near: yellow enemy at 2849 m")
+            self.assertIn("retreated", [row["kind"] for row in result["loop"]["decisions"]])
+
+    def test_a_yellow_enemy_beyond_platform_range_does_not_stop_the_run(self):
+        with scratch_directory() as directory:
+            field = Field({})
+            far = [{"x": 56, "y": 878, "distance": 3600, "colour": "yellow"}]
+            with patch("bsgo_offline.mining.enemy_markers", return_value=far):
+                result, _ = self.run_mining(directory, field, roam_moves=1)
             self.assertNotIn("hostile_near", result["reason"])
 
-    def test_a_still_enemy_the_ship_flies_toward_does_not_stop_the_run(self):
-        # Live: a run flying to a rock past a parked yellow enemy retreated at 1196 m.
+    def test_the_gap_to_a_label_follows_the_angle_between_them(self):
+        from bsgo_offline.mining import gap
+        marker = {"x": 1280, "y": 700, "distance": 3600}
+        self.assertAlmostEqual(gap((2560, 1440), (1280, 700), 1000, marker), 2600, "straight at it")
+        # A quarter of a 60-degree view apart: 15 degrees.
+        self.assertAlmostEqual(gap((2560, 1440), (1920, 700), 1000, marker), 2646.8, places=1)
+
+    def test_a_far_rock_toward_a_platform_is_not_flown_to(self):
+        with scratch_directory() as directory:
+            field = Field({(900, 500): {"identity": "asteroid:hp:4000", "distance": 160, "hp": 1500,
+                                        "resource": "Water", "reach": 100}})
+            # Beyond platform_range, so no stop; but the rock lies 3.44 km from it.
+            platform = [{"x": 950, "y": 500, "distance": 3600, "colour": "yellow"}]
+            with patch("bsgo_offline.mining.enemy_markers", return_value=platform):
+                result, _ = self.run_mining(directory, field, resources=("Water",), roam_moves=1)
+            self.assertNotIn("hostile_near", result["reason"])
+            self.assertGreaterEqual(result["skipped"]["by_platform"], 1)
+            self.assertEqual(result["targets"], [])
+            self.assertNotIn("PageUp", field.dispatcher.keys, "no flight toward the platform")
+            self.assertIn("platform_ahead", [row["kind"] for row in result["loop"]["decisions"]])
+
+    def test_a_far_rock_away_from_a_platform_is_flown_to(self):
+        with scratch_directory() as directory:
+            field = Field({(900, 500): {"identity": "asteroid:hp:4000", "distance": 160, "hp": 1500,
+                                        "resource": "Water", "reach": 100}})
+            platform = [{"x": 950, "y": 500, "distance": 5000, "colour": "yellow"}]
+            with patch("bsgo_offline.mining.enemy_markers", return_value=platform):
+                result, _ = self.run_mining(directory, field, resources=("Water",), targets=1)
+            self.assertEqual(result["targets"][0]["approach"], "in_range")
+
+    def test_a_still_player_the_ship_flies_toward_does_not_stop_the_run(self):
+        # Live: a run flying to a rock past a parked enemy retreated at 1196 m.
         with scratch_directory() as directory:
             field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 200, "hp": 1500,
                                         "resource": "Tylium", "reach": 100}})
-            looks = iter([[{"x": 56, "y": 878, "distance": d, "colour": "yellow"}] for d in range(1400, 800, -40)])
+            looks = iter([[{"x": 56, "y": 878, "distance": d, "colour": "blue"}] for d in range(1400, 800, -40)])
             def marker(image, scale):
                 # Nearer only while the ship flies; the same while it is stopped.
-                return next(looks, [{"x": 56, "y": 878, "distance": 820, "colour": "yellow"}]) if field.speed else                     [{"x": 56, "y": 878, "distance": 1400, "colour": "yellow"}]
+                return next(looks, [{"x": 56, "y": 878, "distance": 820, "colour": "blue"}]) if field.speed else \
+                    [{"x": 56, "y": 878, "distance": 1400, "colour": "blue"}]
             with patch("bsgo_offline.mining.enemy_markers", side_effect=marker):
                 result, _ = self.run_mining(directory, field, targets=1)
             self.assertNotIn("hostile_near", result["reason"])
@@ -563,11 +612,11 @@ class MiningTests(unittest.TestCase):
     def test_an_enemy_closing_in_stops_the_run_even_beyond_close_range(self):
         with scratch_directory() as directory:
             field = Field({})
-            looks = iter([[{"x": 56, "y": 878, "distance": d, "colour": "yellow"}] for d in (2900, 2700, 2500)])
+            looks = iter([[{"x": 56, "y": 878, "distance": d, "colour": "blue"}] for d in (2900, 2700, 2500)])
             with patch("bsgo_offline.mining.enemy_markers",
                        side_effect=lambda image, scale: next(looks, [])):
                 result, _ = self.run_mining(directory, field, roam_moves=1)
-            self.assertEqual(result["reason"], "hostile_near: yellow enemy at 2700 m")
+            self.assertEqual(result["reason"], "hostile_near: blue enemy at 2700 m")
 
     def test_an_enemy_on_one_look_only_does_not_stop_the_run(self):
         # Live: one misread label (a yellow "3915" read as 391 m) stopped a run.

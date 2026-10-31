@@ -20,13 +20,15 @@ flies up to `roam_distance` toward a cluster of rocks picked at random
 (dense_heading) and looks around again (no cluster in view: it pitches up, then down twice, looking all
 around after each, and only then ends the run); `roam_moves` empty moves in a row end
 the run. A turn that does not change the view falls back to that move. A hull below half ends it at once; mining goes on while the
-hull regenerates. A blue (player) label within `player_range`, or over `hull_drop` hull lost
-in `hull_window` seconds, ends it too, the ship stopped and the lasers off. G off and PageDown are always
+hull regenerates. A blue (player) label within `player_range`, a yellow (NPC) one within
+`platform_range`, or over `hull_drop` hull lost in `hull_window` seconds, ends it too, in a
+retreat with the lasers off. No flight heads to a place within `platform_range` of a yellow label. G off and PageDown are always
 allowed through, also after a stop request.
 """
 from collections import Counter, deque
 from pathlib import Path
 import json
+import math
 import random
 import time
 
@@ -65,6 +67,16 @@ def away_point(size, marker):
     return round(x), round(y)
 
 
+def gap(size, point, distance, marker, view_degrees=60.):
+    """About how far the place `distance` m away toward `point` (image pixels) lies from `marker`
+    (its label's point and distance): the angle between the two from their spacing in an image
+    `view_degrees` wide (a guess, not measured: a narrower view counts places nearer), then the
+    law of cosines."""
+    angle = math.radians(view_degrees) * math.hypot(point[0] - marker["x"], point[1] - marker["y"]) / size[0]
+    far = marker["distance"]
+    return math.sqrt(max(0., distance * distance + far * far - 2 * distance * far * math.cos(angle)))
+
+
 def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_runner, configuration,
                profile, frame_size, cancel_file, scope="native", targets=None, fire_from=1200.,
                fire_on=1000., stop_at=700., max_target_distance=2000., stall_seconds=12.,
@@ -72,7 +84,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                turn_seconds=4., deceleration=2.75, roam_distance=1000., roam_moves=5, turn_views=8, turn_settle=8., lost_seconds=1.5, yield_delay=1.5,
                focused=None, focus_wait=300., delivery_timeout=1.5, weapons_state=None, moving_state=None,
                choose=None, hull_drop=200, hull_window=4., threat_every=2., player_range=3000,
-               retreat_seconds=60., retreat_calm=8., close_range=800,
+               retreat_seconds=60., retreat_calm=8., close_range=800, platform_range=3500,
                laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns).
@@ -84,7 +96,11 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
 
     `brake_at`: PageDown on an approach once the rock is this near, whatever the coast estimate
     says. The user: brake at 1 km and the line ship comes to rest about 300 m out; live in Hatir,
-    braking at 650-710 m by the estimate rammed rocks for 2500-2800 hull."""
+    braking at 650-710 m by the estimate rammed rocks for 2500-2800 hull.
+
+    `platform_range`: the user, of yellow (NPC) enemies: "If that yellow enemy is a platform then it
+    is a powerful stationary NPC with huge range - 2,5k. We should not be closer than 3,5k to it".
+    One this near ends the run in a retreat, and no flight heads within this of one."""
     resources = tuple(name for name in RESOURCES if name in (resources or ()))
     if scope not in ("native", "synthetic"):
         raise ValueError("scope")
@@ -190,18 +206,18 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 image = None
             if image is not None:
                 # Enemies by colour (factions.py): blue players and yellow NPCs; red are allies.
-                markers = [m for m in enemy_markers(image, scale or image.size[1] / 1665)
-                           if m["distance"] <= player_range]
+                markers = in_range(enemy_markers(image, scale or image.size[1] / 1665))
                 # The same enemy (its colour, within 500 m of where it was) on two looks in a row:
                 # one misread label stopped a run (a yellow "3915" read as 391 m).
-                # ... and near (`close_range`) or closing in (50 m nearer than the look before) while
-                # this ship is stopped, so its own flight does not count: live in Hatir, a yellow
-                # enemy sitting still ended three runs in retreats, at 2.85-2.9 km and, as the run
-                # flew toward a rock past it, at 1196 m. Damage (the hull's fall) ends a run anyway.
+                # A yellow one within `platform_range` counts as it is: platforms sit still and
+                # reach 2.5 km. A blue one only near (`close_range`) or closing in (50 m nearer than
+                # the look before) while this ship is stopped, so its own flight does not count.
+                # Damage (the hull's fall) ends a run anyway.
                 stopped = field(snapshot, "speed") == 0
                 again = [m for m in markers if any(
                     m["colour"] == seen["colour"] and abs(m["distance"] - seen["distance"]) <= 500
-                    and (m["distance"] <= close_range or stopped and m["distance"] <= seen["distance"] - 50)
+                    and (m["colour"] == "yellow" or m["distance"] <= close_range
+                         or stopped and m["distance"] <= seen["distance"] - 50)
                     for seen in guard["enemies"])]
                 guard["enemies"] = markers
                 if again:
@@ -209,6 +225,22 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     keep_threat_frame(image, markers)
                     nearest = min(markers, key=lambda m: m["distance"])
                     raise Threat(f"hostile_near: {nearest['colour']} enemy at {nearest['distance']} m", nearest)
+
+    def in_range(markers):
+        """The enemy labels the watch acts on: blue ones within `player_range`, yellow ones
+        within `platform_range`."""
+        return [m for m in markers
+                if m["distance"] <= (platform_range if m["colour"] == "yellow" else player_range)]
+
+    def toward_platform(image, point, distance):
+        """Whether flying `distance` m toward `point` in `image` ends within `platform_range`
+        of a yellow label there (gap)."""
+        if image is None:
+            return False
+        scale = field(latest(), "hud_scale")
+        scale = scale.get("scale") if hasattr(scale, "get") else None
+        return any(gap(image.size, point, distance, m) < platform_range
+                   for m in enemy_markers(image, scale or image.size[1] / 1665) if m["colour"] == "yellow")
 
     def retreat(marker):
         """The user: on a confirmed threat retreat, not fight and not sit still. Lasers off, a
@@ -244,8 +276,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     if image is not None:
                         scale = field(latest(), "hud_scale")
                         scale = scale.get("scale") if hasattr(scale, "get") else None
-                        if [m for m in enemy_markers(image, scale or image.size[1] / 1665)
-                                if m["distance"] <= player_range]:
+                        if in_range(enemy_markers(image, scale or image.size[1] / 1665)):
                             calm = time.monotonic()
                 if time.monotonic() - calm >= retreat_calm:
                     break
@@ -434,6 +465,10 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         if (now is not None and now["identity"] not in tried and now["resource"] in resources
                 and now["distance"] <= max_target_distance):
             point = on_screen(now)
+            if point and now["distance"] > fire_from and toward_platform(capture(), point, now["distance"]):
+                tried.append(now["identity"])
+                skipped["by_platform"] += 1
+                point = None
             if point:
                 prefer[0] = None
                 return {**now, "point": point, "box": None}
@@ -469,6 +504,10 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                       "box": row.get("box")}
             if target["distance"] <= fire_from:
                 return target
+            if toward_platform(image, target["point"], target["distance"]):
+                # Mined where it is, but not flown to: the flight would end near a platform.
+                skipped["by_platform"] += 1
+                continue
             if nearest is None or target["distance"] < nearest["distance"]:
                 nearest = target
         if nearest is not None:
@@ -788,6 +827,14 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         field will do: rocks are everywhere); distance from the HUD speed."""
         image = capture()
         heading = dense_heading(image, choose=choose) if image is not None else None
+        if heading and toward_platform(image, (heading["x"], heading["y"]), roam_distance):
+            # Another cluster, once: none (or the same) and this view has no move.
+            again = dense_heading(image, choose=choose)
+            heading = None if not again or (again["x"], again["y"]) == (heading["x"], heading["y"]) or \
+                toward_platform(image, (again["x"], again["y"]), roam_distance) else again
+            if heading is None:
+                decide("platform_ahead")
+                return False
         if not heading:
             # No rocks to fly toward: flying straight ahead left the field (live, three moves
             # took the ship from 4 to 5.2 km off the nearest rock). The run ends instead.
