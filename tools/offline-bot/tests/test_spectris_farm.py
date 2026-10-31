@@ -133,9 +133,9 @@ class SpectrisFarmTests(unittest.TestCase):
 
     def test_platforms_down_are_counted_and_a_small_drone_comes_next_not_a_strong_one(self):
         with scratch_directory() as directory:
-            scene = Scene({(900, 1300): {"max_hp": 1250, "side": "left", "dps": 6000.},
-                           (1300, 1000): {"max_hp": 3000, "side": "right"},
-                           (1500, 1100): {"max_hp": 800, "side": "right"}})
+            scene = Scene({(900, 1300): {"max_hp": 1250, "side": "left", "dps": 6000., "distance": 2295},
+                           (1300, 1000): {"max_hp": 3000, "side": "right", "distance": 2461},
+                           (1500, 1100): {"max_hp": 800, "side": "right", "distance": 2380}})
             result = self.farm(directory, scene, stop_when=lambda s: s.targets[(1500, 1100)]["hp"] <= 0)
             self.assertEqual(scene.targets[(1300, 1000)]["hp"], 3000, "the strong drone is never fired at")
             strong = [d for d in result["loop"]["decisions"] if d["kind"] == "drone_too_strong"]
@@ -231,6 +231,16 @@ class SpectrisFarmTests(unittest.TestCase):
             result = self.farm(directory, scene, platforms=False, timeout=2.)
             self.assertEqual(result["reason"], "hostile_near: player at 1800 m")
             self.assertEqual(scene.dispatcher.keys, [])
+
+    def test_a_drone_over_the_limit_is_clicked_once_then_passed_over_while_remembered(self):
+        # Live: eleven clicks on 1650-HP drones in a row cost two minutes between kills.
+        with scratch_directory() as directory:
+            scene = Scene({(1300, 1000): {"max_hp": 1650, "side": "right", "distance": 2461}})
+            result = self.farm(directory, scene, platforms=False, timeout=1.5)
+            self.assertEqual(result["counts"]["clicks"], 1)
+            scene = Scene({(1300, 1000): {"max_hp": 1650, "side": "right", "distance": 2461}})
+            result = self.farm(directory / "again", scene, platforms=False, timeout=1.5, pass_seconds=.2)
+            self.assertGreater(result["counts"]["clicks"], 1, "clicked again once the memory runs out")
 
     def test_a_small_drone_passed_over_says_why(self):
         # Live: a drone at 2549 m in the right arc was neither fired at nor explained.

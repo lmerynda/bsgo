@@ -52,7 +52,8 @@ class SpectrisFarm(Program):
 
     def __init__(self, *, platform_hp=PLATFORM_HP, drone_max_hp=1000, platforms=True, drones=True, clicks_per_look=8,
                  look_interval=5., relook=8., poll=2., stall_seconds=120., settle=.4, follow=40, same_platform=80,
-                 rocket_range=ROCKET_RANGE, hull_rest=.8, misclick=200, player_range=3000, player_jump=300):
+                 rocket_range=ROCKET_RANGE, hull_rest=.8, misclick=200, player_range=3000, player_jump=300,
+                 pass_seconds=60.):
         super().__init__()
         if not (platforms or drones):
             raise ValueError("targets")
@@ -66,6 +67,10 @@ class SpectrisFarm(Program):
         # parked, so each keeps its range; its screen point moves as the camera follows selections.
         self.known = {}
         self.same_platform = same_platform  # metres: a platform this far from a known one is another
+        # Markers whose click showed nothing to fire at (a drone over the HP limit, a platform not
+        # wanted): their range, not clicked again for `pass_seconds`. Live, eleven clicks on
+        # 1650-HP drones in a row cost two minutes between kills.
+        self.pass_seconds, self.passed = pass_seconds, []  # [(distance, until)]
         self.down = set()        # sides whose platform died and has not been seen alive since
         self.reset_view = False  # C pressed once since the last look that found something
         # Nothing beyond it is clicked or fired at. The rockets' tooltip (Type F1(M) 'Hounder' Heavy
@@ -189,8 +194,12 @@ class SpectrisFarm(Program):
             return "firing"
         # Out of rocket range by its label: not clicked. Three digits are a label partly hidden
         # by a neighbour (2532 read 258), so only four-digit readings are trusted for this.
+        now = time.monotonic()
+        self.passed = [(distance, until) for distance, until in self.passed if until > now]
         markers = [m for m in hostile_markers(image, scale)
-                   if not (type(m["distance"]) is int and m["distance"] >= 1000 and m["distance"] > self.rocket_range)]
+                   if not (type(m["distance"]) is int and m["distance"] >= 1000
+                           and (m["distance"] > self.rocket_range
+                                or any(abs(m["distance"] - d) <= self.same_platform for d, _ in self.passed)))]
         # Only this spot's two platforms are worked: once both are known, only their markers are
         # clicked (other markers only to find a drone, when both are down). Until then, markers
         # of known platforms first, then the rest nearest the centre.
@@ -225,6 +234,8 @@ class SpectrisFarm(Program):
             arc = [side for side in SIDES if sides[side]["in_arc"]]
             self.inspected.append({"label": clicked["distance"], "kind": kind, "max_hp": card.get("max_hp"),
                                    "hp": card.get("current_hp"), "distance": card.get("distance"), "arc": arc})
+            if (kind == "platform" and not self.platforms or kind == "strong") and card.get("distance"):
+                self.passed.append((card["distance"], time.monotonic() + self.pass_seconds))
             if kind == "platform" and not self.platforms:
                 continue
             if kind == "strong" and self.drones:
@@ -346,6 +357,6 @@ def run_spectris_farm(output, **kwargs):
     options = {key: kwargs.pop(key) for key in ("platform_hp", "drone_max_hp", "platforms", "drones", "clicks_per_look",
                                                  "look_interval", "relook", "poll", "stall_seconds", "settle", "follow",
                                                  "same_platform", "rocket_range", "hull_rest", "misclick",
-                                                 "player_range", "player_jump")
+                                                 "player_range", "player_jump", "pass_seconds")
                if key in kwargs}
     return run_program(SpectrisFarm(**options), output, **kwargs)
