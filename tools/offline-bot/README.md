@@ -1146,7 +1146,10 @@ it (`start auto_mine --resources ...` sets it too). API: `GET`/`POST
   `logs/wingman.sqlite` (`stats.py`): `stats daily`, `stats runs` (rocks per 12
   minutes per run), `stats sectors` (the sector read off the top bar,
   `sector.py`) and `stats periods --hours 4` (rocks, yield per resource and minutes
-  mined per window of local time, by when each rock broke).
+  mined per window of local time, by when each rock broke). Spectris farm runs count
+  their kills (the report's `counts`) and journal every decision to the run's
+  `timeline.jsonl`: `stats farm` gives runs, minutes, drones, platforms and drones per
+  minute per day and per run (view `farm_stats`; starting target: 1 drone a minute).
 
 **Decision graph.** In Asteroids mode the panel draws the running loop, Auto-mine
 or Scan field, as a row of boxes left to right under a bracket back to the start

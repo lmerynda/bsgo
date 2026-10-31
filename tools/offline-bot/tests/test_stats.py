@@ -3,7 +3,7 @@ import json
 import os
 import unittest
 
-from bsgo_offline.stats import connect, daily, ingest
+from bsgo_offline.stats import connect, daily, farm, ingest
 from test_trace import scratch_directory
 
 
@@ -132,3 +132,29 @@ class RunnerHistoryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FarmStatsTests(unittest.TestCase):
+    def test_farm_runs_count_their_kills_and_pace_per_day_and_run(self):
+        with scratch_directory() as logs:
+            db = logs / "w.sqlite"
+            def farm_run(name, started, ended, drones, platforms):
+                folder = logs / name / "spectris_farm"
+                folder.mkdir(parents=True)
+                (folder / "manifest.json").write_text(json.dumps({"started_utc": started}))
+                (folder / "report.json").write_text(json.dumps({"run_id": name, "mode": "native_spectris_farm",
+                    "ended_utc": ended, "result": {"state": "recorded", "reason": "stopped",
+                                                   "counts": {"drones": drones, "platforms": platforms}}}))
+                (folder / "timeline.jsonl").write_text(json.dumps({"at": 1, "decision": "drone_down", "side": "all"}) + "\n")
+            farm_run("f1", "2026-10-30T18:00:00+00:00", "2026-10-30T18:20:00+00:00", 30, 2)
+            farm_run("f2", "2026-10-30T19:00:00+00:00", "2026-10-30T19:10:00+00:00", 6, 0)
+            self.assertEqual(ingest(logs, db), 2)
+            out = farm(db)
+            self.assertEqual(out["target_drones_per_minute"], 1)
+            (day,) = out["days"]
+            self.assertEqual((day["runs"], day["minutes"], day["drones"], day["platforms"], day["drones_per_minute"]),
+                             (2, 30.0, 36, 2, 1.2))
+            self.assertEqual([(r["run_id"], r["drones_per_minute"]) for r in out["runs"]], [("f2", 0.6), ("f1", 1.5)])
+            connection = connect(db)
+            self.assertEqual(connection.execute("SELECT kind FROM events WHERE run_id='f1'").fetchall(), [("drone_down",)])
+            connection.close()

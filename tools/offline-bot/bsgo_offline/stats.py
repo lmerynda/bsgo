@@ -5,6 +5,7 @@
   python -m bsgo_offline.stats runs [--last 10]                  # each mining run: rocks per hour
   python -m bsgo_offline.stats sectors                           # totals and pace per sector
   python -m bsgo_offline.stats periods [--hours 4]               # sums per window of local time
+  python -m bsgo_offline.stats farm [--days 7] [--last 10]        # Spectris farm: drones per minute
 
 A run is a mode's report.json (Auto-mine's mining/, Spectris farm's, and so on) under the
 logs folder. Loaded per run:
@@ -12,11 +13,13 @@ logs folder. Loaded per run:
 - rocks: each rock Auto-mine took on: resource, distance, outcome, yield, when it broke;
 - steps: seconds spent per step (mining/timeline.jsonl);
 - events: every decision, with its time;
-- passes: each scan pass: seconds, clicks, Z presses, clicks on no asteroid, frame lag.
+- passes: each scan pass: seconds, clicks, Z presses, clicks on no asteroid, frame lag;
+- drones and platforms: what a Spectris farm run killed (its report's counts).
 The run folders stay the record: a changed one is loaded again, and the database can be
 deleted and rebuilt from them at any time; it is, whenever its layout changes (SCHEMA_VERSION).
 The view run_stats has each run's minutes, rocks, yield and pace (rocks per hour and per 12
-minutes) with its sector.
+minutes) with its sector; farm_stats each Spectris farm run's minutes, kills and drones per minute
+(target: at least 1).
 """
 import argparse
 import json
@@ -28,10 +31,10 @@ from .run_timing import scan_pass, steps
 
 LOGS = Path(__file__).resolve().parents[3] / "logs"
 DB = LOGS / "wingman.sqlite"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY, mode TEXT, sector TEXT, folder TEXT, started_utc TEXT,
-    ended_utc TEXT, state TEXT, reason TEXT, loaded_mtime REAL);
+    ended_utc TEXT, state TEXT, reason TEXT, loaded_mtime REAL, drones INTEGER, platforms INTEGER);
 CREATE TABLE IF NOT EXISTS rocks (run_id TEXT, identity TEXT, resource TEXT, distance REAL, outcome TEXT,
     yield INTEGER, mined_at REAL);
 CREATE TABLE IF NOT EXISTS steps (run_id TEXT, step TEXT, seconds REAL, entered INTEGER);
@@ -47,6 +50,12 @@ CREATE VIEW IF NOT EXISTS run_stats AS
     FROM runs LEFT JOIN rocks ON rocks.run_id = runs.run_id AND rocks.outcome = 'mined'
     WHERE runs.started_utc IS NOT NULL AND runs.ended_utc > runs.started_utc
     GROUP BY runs.run_id;
+CREATE VIEW IF NOT EXISTS farm_stats AS
+    SELECT run_id, started_utc, ended_utc, (julianday(ended_utc) - julianday(started_utc)) * 1440 AS minutes,
+           coalesce(drones, 0) AS drones, coalesce(platforms, 0) AS platforms,
+           coalesce(drones, 0) / ((julianday(ended_utc) - julianday(started_utc)) * 1440) AS drones_per_minute,
+           reason
+    FROM runs WHERE mode LIKE '%spectris_farm' AND started_utc IS NOT NULL AND ended_utc > started_utc;
 """
 DETAIL_TABLES = ("rocks", "steps", "events", "passes")
 
@@ -60,6 +69,7 @@ def connect(db=DB):
         for table in ("runs",) + DETAIL_TABLES:
             connection.execute(f"DROP TABLE IF EXISTS {table}")
         connection.execute("DROP VIEW IF EXISTS run_stats")
+        connection.execute("DROP VIEW IF EXISTS farm_stats")
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     connection.executescript(SCHEMA)
     return connection
@@ -81,9 +91,11 @@ def load(connection, report):
     result = data.get("result") or {}
     for table in ("runs",) + DETAIL_TABLES:
         connection.execute(f"DELETE FROM {table} WHERE run_id = ?", (run_id,))
-    connection.execute("INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    counts = result.get("counts") or {}
+    connection.execute("INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                        (run_id, data.get("mode"), result.get("sector"), str(report.parent), started,
-                        data.get("ended_utc"), result.get("state"), result.get("reason"), report.stat().st_mtime))
+                        data.get("ended_utc"), result.get("state"), result.get("reason"), report.stat().st_mtime,
+                        counts.get("drones"), counts.get("platforms")))
     timeline = report.parent / "timeline.jsonl"
     rows = ([json.loads(line) for line in timeline.read_text(encoding="utf-8").splitlines() if line.strip()]
             if timeline.exists() else [])
@@ -203,6 +215,26 @@ def periods(db=DB, hours=4):
     return rows
 
 
+def farm(db=DB, days=7, last=10):
+    """Spectris farm: per local day (newest first) its runs, minutes, drones, platforms and drones
+    per minute; then the latest runs the same way. The user's starting target: 1 drone a minute."""
+    connection = connect(db)
+    def pace(drones, minutes):
+        return round(drones / minutes, 2) if minutes else None
+    by_day = [{"day": day, "runs": count, "minutes": round(minutes, 1), "drones": drones, "platforms": platforms,
+               "drones_per_minute": pace(drones, minutes)}
+              for day, count, minutes, drones, platforms in connection.execute("""
+                  SELECT date(started_utc, 'localtime') AS day, count(*), sum(minutes), sum(drones), sum(platforms)
+                  FROM farm_stats GROUP BY day ORDER BY day DESC LIMIT ?""", (days,))]
+    latest = [{"run_id": run_id, "started_utc": started, "minutes": round(minutes, 1), "drones": drones,
+               "platforms": platforms, "drones_per_minute": pace(drones, minutes), "reason": reason}
+              for run_id, started, minutes, drones, platforms, reason in connection.execute("""
+                  SELECT run_id, started_utc, minutes, drones, platforms, reason FROM farm_stats
+                  ORDER BY started_utc DESC LIMIT ?""", (last,))]
+    connection.close()
+    return {"target_drones_per_minute": 1, "days": by_day, "runs": latest}
+
+
 def sectors(db=DB):
     """Per sector: mining runs, hours, rocks and the pace over all of them."""
     connection = connect(db)
@@ -224,11 +256,15 @@ def main(argv=None):
     sub.add_parser("runs").add_argument("--last", type=int, default=10)
     sub.add_parser("sectors")
     sub.add_parser("periods").add_argument("--hours", type=int, default=4)
+    farm_args = sub.add_parser("farm")
+    farm_args.add_argument("--days", type=int, default=7)
+    farm_args.add_argument("--last", type=int, default=10)
     args = p.parse_args(argv)
     out = ({"loaded": ingest(args.logs, args.db)} if args.command == "ingest" else
            daily(args.db, args.days) if args.command == "daily" else
            runs(args.db, args.last) if args.command == "runs" else
-           periods(args.db, args.hours) if args.command == "periods" else sectors(args.db))
+           periods(args.db, args.hours) if args.command == "periods" else
+           farm(args.db, args.days, args.last) if args.command == "farm" else sectors(args.db))
     json.dump(out, sys.stdout, indent=1)
     print()
     return 0

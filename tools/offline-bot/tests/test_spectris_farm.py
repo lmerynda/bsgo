@@ -1,5 +1,6 @@
 """Spectris farm: platforms on both sides get their side's rockets, then small drones."""
 import itertools
+import json
 from threading import Lock
 import time
 import unittest
@@ -191,6 +192,9 @@ class SpectrisFarmTests(unittest.TestCase):
             self.assertEqual(keys, ["F"])
             self.assertLessEqual(drone["hp"], 0)
             self.assertEqual(result["counts"]["drones"], 1)
+            # Every decision goes to the run's timeline for the stats history, not just the latest 12.
+            journal = (directory / "run" / "spectris_farm" / "timeline.jsonl").read_text().splitlines()
+            self.assertIn("drone_down", [json.loads(line)["decision"] for line in journal])
 
     def test_every_update_carries_the_watched_drones_hp(self):
         # Live, the panel's Drone box read "HP —": the step update after each poll had no HP.

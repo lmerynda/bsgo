@@ -12,6 +12,7 @@ Programs keep their own counters in `self.result` and their recent choices via
 `decide(kind, **detail)` (newest last, 12 kept).
 """
 from collections import deque
+import json
 from pathlib import Path
 import time
 
@@ -29,11 +30,16 @@ class Program:
     def __init__(self):
         self.result = {"state": "blocked", "reason": "not_started", "loop": None}
         self.decisions = deque(maxlen=12)
+        self._journal = None  # timeline.jsonl in the run folder: every decision, for the stats history
         self.step = None
         self._publish = lambda step, loop: None
 
     def decide(self, kind, **detail):
         self.decisions.append({"at": round(time.time(), 1), "kind": kind, **detail})
+        if self._journal is not None:
+            # The panel keeps the latest 12; the history (stats.py) needs them all.
+            with open(self._journal, "a", encoding="utf-8") as journal:
+                journal.write(json.dumps(plain({"at": self.decisions[-1]["at"], "decision": kind, **detail})) + "\n")
 
     def loop(self):
         """Extra panel fields for the current state (counters, limits)."""
@@ -79,6 +85,7 @@ def run_program(program, output, *, dispatcher_factory, observe, frame, configur
         diagnostic.update_execution(phase=step, loop=plain(loop), progress=step, processing=program.name,
                                     waiting_for=step, expected_next_step="stop with F8 or the panel")
     program._publish = publish
+    program._journal = diagnostic.directory / "timeline.jsonl"
     ship = Ship(backend, observe=observe, frame=frame, cancel_file=cancel_path, focused=focused,
                 focus_wait=focus_wait, delivery_timeout=delivery_timeout,
                 on_wait=lambda reason: program.publish(reason), guard=guard)
