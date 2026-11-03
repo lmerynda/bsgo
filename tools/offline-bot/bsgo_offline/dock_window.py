@@ -1,4 +1,9 @@
-"""Side-panel window beside the game; placement never focuses or touches the game."""
+"""Side-panel window beside the game.
+
+Placement never sends the game input. The one focus change: a panel sent behind
+the game while it holds the keyboard (a freshly opened window) hands focus back
+to the game, or keys typed into the game would go to the hidden panel.
+"""
 import ctypes
 from ctypes import wintypes
 import os
@@ -11,10 +16,21 @@ PANEL_TITLE = "Wingman"
 PANEL_WIDTH = 640
 GAME_TITLE = "Battlestar Galactica Online"
 HWND_TOPMOST = -1
+HWND_NOTOPMOST = -2
+HWND_BOTTOM = 1
 SWP_NOACTIVATE = 0x0010
 SWP_SHOWWINDOW = 0x0040
 GWL_EXSTYLE = -20
 WS_EX_NOACTIVATE = 0x08000000
+# The panel handles F9-F11 in its page. A minimised or covered browser window
+# throttles page timers to once a second, later once a minute, so a press would
+# expire (3 s) unclaimed; these switches keep the page running behind the game.
+BACKGROUND_SWITCHES = ("--disable-background-timer-throttling", "--disable-renderer-backgrounding",
+                       "--disable-backgrounding-occluded-windows")
+# Window layer per dock mode. Beside the game the panel stays on top and never
+# takes focus. Over a game that fills the screen (one monitor) it sits behind the
+# game, so captures see the game, and Alt+Tab or the taskbar brings it up.
+LAYERS = {"beside_right": "topmost", "over_game": "bottom", "waiting": "normal"}
 BROWSERS = (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe")
 
 
@@ -60,6 +76,8 @@ class _Win32:
         user32.IsWindow.argtypes = [wintypes.HWND]
         user32.IsWindowVisible.argtypes = [wintypes.HWND]
         user32.IsIconic.argtypes = [wintypes.HWND]
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
         user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
                                         ctypes.c_int, ctypes.c_int, wintypes.UINT]
         user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
@@ -127,13 +145,26 @@ class _Win32:
         self.user32.EnumDisplayMonitors(None, None, self.monitor_callback(visit), 0)
         return areas
 
-    def place(self, hwnd, x, y, width, height):
+    def place(self, hwnd, x, y, width, height, layer="topmost"):
         style = self.user32.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
-        if not style & WS_EX_NOACTIVATE:
-            # Clicking the panel must not take keyboard focus from the game.
-            self.user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE)
-        return bool(self.user32.SetWindowPos(hwnd, HWND_TOPMOST, x, y, width, height,
+        # On top beside the game, clicking the panel must not take keyboard focus
+        # from the game. Behind the game it must activate, or a click (or the
+        # taskbar) could never bring it forward.
+        wanted = style | WS_EX_NOACTIVATE if layer == "topmost" else style & ~WS_EX_NOACTIVATE
+        if wanted != style:
+            self.user32.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted)
+        after = {"topmost": HWND_TOPMOST, "normal": HWND_NOTOPMOST, "bottom": HWND_BOTTOM}[layer]
+        return bool(self.user32.SetWindowPos(hwnd, after, x, y, width, height,
                                              SWP_NOACTIVATE | SWP_SHOWWINDOW))
+
+    def hand_back(self, panel, game):
+        """Give the foreground to the game, only if the panel has it."""
+        if not game or self.user32.GetForegroundWindow() != panel:
+            return False
+        # A synthetic Alt tap lets a background process change the foreground.
+        self.user32.keybd_event(0x12, 0, 0, 0)
+        self.user32.keybd_event(0x12, 0, 2, 0)
+        return bool(self.user32.SetForegroundWindow(game))
 
 
 def open_panel(url, profile_directory, placement, *, browser=None, popen=subprocess.Popen, scale=1.):
@@ -149,7 +180,8 @@ def open_panel(url, profile_directory, placement, *, browser=None, popen=subproc
     Path(profile_directory).mkdir(parents=True, exist_ok=True)
     return popen([str(browser), f"--app={url}", f"--user-data-dir={profile_directory}",
                   f"--window-position={x},{y}", f"--window-size={width},{height}",
-                  "--no-first-run", "--no-default-browser-check", "--disable-features=Translate"],
+                  *BACKGROUND_SWITCHES, "--no-first-run", "--no-default-browser-check",
+                  "--disable-features=Translate,IntensiveWakeUpThrottling"],
                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -166,7 +198,7 @@ class DockFollower:
         self.win32 = win32
         self._stop = Event()
         self._thread = None
-        self._panel = self._placed = None
+        self._panel = self._placed = self._layer = None
         self.released = False
         self.last = {"panel": False, "game": False, "mode": None, "rect": None}
 
@@ -174,8 +206,9 @@ class DockFollower:
         win32 = self.win32
         panel = win32.find(PANEL_TITLE)
         if panel != self._panel:
-            self._panel, self._placed, self.released = panel, None, False
-        game_rect = win32.rect(win32.find(GAME_TITLE))
+            self._panel, self._placed, self._layer, self.released = panel, None, None, False
+        game = win32.find(GAME_TITLE)
+        game_rect = win32.rect(game)
         current = win32.rect(panel) if panel else None
         if current is not None and self._placed is not None and current != self._placed:
             self.released = True
@@ -187,9 +220,16 @@ class DockFollower:
         # Physical pixels: keep the panel's CSS width constant across display scaling.
         width = round(self.width * win32.scale(panel)) if panel else self.width
         placement = dock_placement(game_rect, monitors, width) if monitors else None
-        if panel and placement and current != (placement[0], placement[1],
-                placement[0] + placement[2], placement[1] + placement[3]):
-            win32.place(panel, *placement[:4])
+        layer = LAYERS[placement[4]] if placement else None
+        # The layer is set once per mode: a panel the user raised over the game
+        # stays up until they click the game again.
+        # A minimised panel is left alone: the user restores it from the taskbar.
+        if current is not None and placement and (layer != self._layer or current != (placement[0], placement[1],
+                placement[0] + placement[2], placement[1] + placement[3])):
+            win32.place(panel, *placement[:4], layer=layer)
+            if layer == "bottom":
+                win32.hand_back(panel, game)
+            self._layer = layer
             current = win32.rect(panel)
         if panel:
             self._placed = current

@@ -40,8 +40,8 @@ class PlacementTests(unittest.TestCase):
 class FakeWin32:
     def __init__(self, panel=7, game_rect=(0, 0, 2560, 1440), scale=1.5):
         self.panel, self.game_rect, self.factor = panel, game_rect, scale
-        self.placed = []
-        self.panel_rect = None
+        self.placed, self.layers, self.handed = [], [], []
+        self.panel_rect = (0, 0, 10, 10)  # a fresh browser window, not yet docked
 
     def find(self, title):
         return {PANEL_TITLE: self.panel, GAME_TITLE: 9 if self.game_rect else None}[title]
@@ -55,10 +55,14 @@ class FakeWin32:
     def scale(self, hwnd):
         return self.factor
 
-    def place(self, hwnd, *rect):
+    def place(self, hwnd, *rect, layer):
         self.placed.append((hwnd, rect))
+        self.layers.append(layer)
         x, y, width, height = rect
         self.panel_rect = (x, y, x + width, y + height)
+
+    def hand_back(self, panel, game):
+        self.handed.append((panel, game))
 
 
 class FollowerTests(unittest.TestCase):
@@ -76,21 +80,47 @@ class FollowerTests(unittest.TestCase):
         follower.tick()
         win32.game_rect = (100, 0, 2000, 1200)
         follower.tick()
-        self.assertEqual(len(win32.placed), 1)  # same screen edge: nothing to move
+        self.assertEqual(len(win32.placed), 2)  # same screen edge, only the layer changes
         follower.tick()
+        self.assertEqual(len(win32.placed), 2)
         # Dragged onto the second monitor: left there, even when the game moves.
         win32.panel_rect = (3000, 100, 3320, 1000)
         self.assertEqual(follower.tick(), {"panel": True, "game": True, "mode": "undocked",
                                            "rect": [3000, 100, 3320, 1000]})
         win32.game_rect = (2560, 0, 5120, 1440)
         follower.tick()
-        self.assertEqual(len(win32.placed), 1)
+        self.assertEqual(len(win32.placed), 2)
         # Closing and reopening the panel docks the new window again.
         win32.panel = None
         follower.tick()
         win32.panel = 8
         self.assertEqual(follower.tick()["mode"], "over_game")
         self.assertEqual(win32.placed[-1], (8, (4800, 0, 320, 1392)))
+
+    def test_one_monitor_puts_the_panel_behind_the_game_once(self):
+        # The game fills the only screen: the panel goes behind it (captures see
+        # the game), and is not pushed back again after the user raises it.
+        win32 = FakeWin32(scale=1.)
+        follower = DockFollower(win32=win32, width=320)
+        follower.tick()
+        follower.tick()
+        self.assertEqual(win32.layers, ["bottom"])
+        # A new panel takes the keyboard on launch: it goes back to the game once.
+        self.assertEqual(win32.handed, [(7, 9)])
+        # Minimised (no rectangle): never placed, never handed focus.
+        rect, win32.panel_rect = win32.panel_rect, None
+        follower.tick()
+        self.assertEqual((len(win32.placed), len(win32.handed)), (1, 1))
+        win32.panel_rect = rect
+        # A windowed game leaves the edge free: the panel docks on top beside it.
+        win32.game_rect = (100, 0, 2000, 1200)
+        follower.tick()
+        self.assertEqual(win32.layers, ["bottom", "topmost"])
+        self.assertEqual(len(win32.placed), 2)  # same rectangle, new layer
+        # No game: an ordinary window waiting on the primary screen.
+        win32.game_rect = None
+        follower.tick()
+        self.assertEqual(win32.layers[-1], "normal")
 
     def test_missing_panel_is_never_placed(self):
         win32 = FakeWin32(panel=None)
@@ -106,6 +136,11 @@ class FollowerTests(unittest.TestCase):
             self.assertIn("--app=http://127.0.0.1:1/dock", arguments)
             self.assertIn(f"--user-data-dir={directory / 'profile'}", arguments)
             self.assertIn("--window-position=10,20", arguments)
+            # Hotkeys are claimed by the page, so it must keep running behind the game.
+            for switch in ("--disable-background-timer-throttling", "--disable-renderer-backgrounding",
+                           "--disable-backgrounding-occluded-windows",
+                           "--disable-features=Translate,IntensiveWakeUpThrottling"):
+                self.assertIn(switch, arguments)
 
     def test_open_panel_converts_physical_placement_to_scaled_browser_units(self):
         # 150% scaling: the 2088 px tall work area must not open 3132 px tall.

@@ -519,9 +519,15 @@ still start paused; the app remains the owner of passive game capture.
 
 The launcher opens the **side panel** instead of the full dashboard: a 640 px
 Edge/Chrome app window (`/dock`, own profile under `logs/mining/dashboard-launcher`)
-kept always-on-top beside the game. With two monitors it sits on the monitor that
-touches the game's edge; on one monitor it overlays the game's right edge. It is
+docked at the right edge of the game's screen. When the game leaves that edge free
+(a windowed game, or the panel's own monitor) the panel stays always-on-top and is
 marked non-activating, so clicking it does not take keyboard focus from the game.
+When the game fills the screen (one monitor) the panel sits **behind** the game:
+captures see only the game, keyboard focus goes back to the game once when the
+panel first opens, and Alt+Tab or the taskbar brings the panel up until you click
+the game again. A minimised panel is left minimised. F8-F11 work either way: the
+browser is started with background throttling off, so the hidden page still claims
+each press within the 3 s window (checked live after 5½ minutes minimised).
 Drag it anywhere, such as onto a second monitor, and it stays there (the panel's
 footer says **moved by you**); close and reopen it to dock it beside the game again.
 Pass `--dashboard` to also open the full dashboard; the panel's **Full dashboard ›**
