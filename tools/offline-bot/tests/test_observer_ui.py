@@ -395,7 +395,7 @@ class ObserverUiTests(unittest.TestCase):
                 self.state = "active"
                 return {"accepted":True,"reason":None,"state":self.actions_snapshot()}
 
-            def stop_action(self, name):
+            def stop_action(self, name, source=None):
                 self.state = "stopping"
                 return {"accepted":True,"reason":None,"state":self.actions_snapshot()}
 
@@ -467,7 +467,7 @@ class ObserverUiTests(unittest.TestCase):
             def start_action(self, name, request=None):
                 raise AssertionError("competing start reached native adapter")
 
-            def stop_action(self, name):
+            def stop_action(self, name, source=None):
                 self.stopped = True
                 return {"accepted":True,"reason":None,"state":self.actions_snapshot()}
 
@@ -517,7 +517,7 @@ class ObserverUiTests(unittest.TestCase):
             def start_action(self, name, request=None):
                 raise AssertionError("competing start reached adapter")
 
-            def stop_action(self, name):
+            def stop_action(self, name, source=None):
                 self.active = False
                 return {"accepted":True,"reason":"toggle_disabled",
                         "state":self.actions_snapshot()}
@@ -585,7 +585,7 @@ class ObserverUiTests(unittest.TestCase):
                 self.starts += 1
                 raise AssertionError("start must not reach adapter")
 
-            def stop_action(self, name):
+            def stop_action(self, name, source=None):
                 self.stopped = True
                 self.owner = None
                 return {"accepted":True,"reason":"stopping","state":self.actions_snapshot()}
@@ -672,7 +672,7 @@ class ObserverUiTests(unittest.TestCase):
                 self.owner = name
                 return {"accepted":True,"reason":"started"}
 
-            def stop_action(self, name):
+            def stop_action(self, name, source=None):
                 self.owner = None
                 return {"accepted":True,"reason":"stopping"}
 
@@ -766,7 +766,7 @@ class ObserverUiTests(unittest.TestCase):
                 self.starts += 1
                 return {"accepted":True,"reason":"started"}
 
-            def stop_action(self, name):
+            def stop_action(self, name, source=None):
                 return {"accepted":False,"reason":"no_owner"}
 
         with scratch_directory() as directory:
