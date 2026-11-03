@@ -135,6 +135,20 @@ class MarkerTests(unittest.TestCase):
         self.assertEqual(player_markers(frame, 1.2972), [{"x": 2520, "y": 1284, "distance": 449}],
                          "the lone 449 counts; the touching pair does not")
 
+    def test_near_objects_in_gold_brackets_are_offered_at_their_icon(self):
+        # Live 4K Spectris, 2026-11-03: two platforms at 1.7-1.8 km and a drone at 2.1 km were
+        # drawn in brackets with the icon up-left of the label, and the farm saw no markers.
+        markers = hostile_markers(image("nov03-4k-near-brackets.png"), 1.2975)
+        read = {m["distance"]: (m["x"], m["y"]) for m in markers}
+        for distance, (x, y) in {1794: (1801, 1118), 1705: (2416, 1131), 2098: (2277, 1265)}.items():
+            with self.subTest(distance=distance):
+                self.assertIn(distance, read)
+                self.assertLess(abs(read[distance][0] - x) + abs(read[distance][1] - y), 12)
+
+    def test_the_selected_drones_bracket_is_not_offered(self):
+        # Its bracket carries the red hull bar and crosshair: it is selected already.
+        self.assertEqual(hostile_markers(image("nov03-4k-selected-drone-bracket.png"), 1.2975), [])
+
     def test_gold_weapon_slots_are_not_markers(self):
         markers = hostile_markers(image("oct29-windowed-platform-slot6-on.png"), SCALE)
         self.assertFalse([m for m in markers if m["x"] > .73 * 2650 and m["y"] > .6 * 1883])

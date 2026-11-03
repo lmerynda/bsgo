@@ -8115,6 +8115,54 @@
     3840,
     2160
    ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/nov03-4k-near-brackets.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      1150,
+      420
+     ],
+     "box": [
+      1650,
+      1000,
+      2800,
+      1420
+     ],
+     "sheet": "sheet-10.png"
+    }
+   ],
+   "size": [
+    3840,
+    2160
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/nov03-4k-selected-drone-bracket.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      420,
+      400,
+      250
+     ],
+     "box": [
+      2300,
+      1250,
+      2700,
+      1500
+     ],
+     "sheet": "sheet-10.png"
+    }
+   ],
+   "size": [
+    3840,
+    2160
+   ]
   }
  }
 }

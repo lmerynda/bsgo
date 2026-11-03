@@ -559,7 +559,11 @@ An **Asteroids | NPC farm | Spectris farm** switch at the top of the panel picks
 the activity, remembered per panel, and is locked while a routine runs. Each farm
 mode hides the mining keys, checks and scan list and keeps F8 and ship readings;
 F9 toggles its own routine, and F10/F11 do nothing there. Spectris farm shows its
-Platforms/Drones toggles, its switch and its loop graph. The farm ends on a blue
+Platforms/Drones toggles, its switch and its loop graph. It clicks a yellow distance
+label's marker icon: above the label, or, for a near object drawn in a gold bracket
+(live, platforms at 1.7 km and a drone at 2.1 km), up and left of the label in the
+bracket's corner; a bracket with the red hull bar is the selected target and is
+skipped (`spectris_vision.py`). The farm ends on a blue
 (player) label within 3 km seen on two looks in a row; after one such look it starts
 nothing new until the next look, 2 s later (live, a one-look "player at 392 m" nobody
 saw stopped it).

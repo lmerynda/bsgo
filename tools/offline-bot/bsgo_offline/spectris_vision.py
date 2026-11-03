@@ -12,6 +12,8 @@ LABEL_HEIGHT = (9, 18)       # native rows of a distance label's digits (16-17 m
 ICON_STRIP = (34, 10)        # native px searched above a label's top, and to each side of its centre
 ICON_PIXELS = 40             # icon pixels there: 85-242 live and on fixtures; a selected target's,
                              # in its red bracket, 12-27
+BRACKET_ICON = (11, 20, 50, 14)  # native px around a near object's icon: left and right of the
+                                 # label's left edge, and from/to above its top
 # HUD widgets with gold or yellow in them, as (left, top, right, bottom) shares of the client.
 PANELS = ((0, 0, .26, .13),        # own ship and target cards
           (.75, 0, 1, .35),        # assignments
@@ -35,7 +37,24 @@ def _icon(rgb, x, top, scale):
     selected target's icon sits in its red bracket and scores low: it is selected already."""
     above, side = int(ICON_STRIP[0] * scale), int(ICON_STRIP[1] * scale)
     y0, x0 = max(0, top - above), max(0, x - side)
-    patch = rgb[y0:max(y0, top - 1), x0:x + side]
+    return _gold(rgb, x0, y0, x + side, max(y0, top - 1))
+
+
+def _bracket_icon(rgb, left, top, scale):
+    """(count, centre) of the icon of a near object, drawn in a gold bracket around it: the
+    icon sits in the bracket's top-left corner, up and left of the label, which starts right
+    of the bracket's chamfer. Live in Spectris, two platforms at 1.7-1.8 km and a drone at
+    2.1 km in brackets were never clicked and the farm idled. The selected target's bracket
+    carries a red hull bar and crosshair (343 red px live, 0-24 unselected): it scores 0, as
+    it is selected already."""
+    out, inside, high, low = (int(v * scale) for v in BRACKET_ICON)
+    if _red(rgb[max(0, top - int(75 * scale)):top, max(0, left - out):left + int(90 * scale)]).sum() > 100:
+        return 0, None
+    return _gold(rgb, max(0, left - out), max(0, top - high), left + inside, max(0, top - low))
+
+
+def _gold(rgb, x0, y0, x1, y1):
+    patch = rgb[y0:y1, x0:x1]
     red, green, blue = patch[..., 0], patch[..., 1], patch[..., 2]
     ys, xs = np.nonzero((red > 45) & (green > .55 * red) & (blue < .6 * red) & (red - blue > 25))
     return len(ys), ((x0 + xs.mean(), y0 + ys.mean()) if len(ys) else None)
@@ -209,6 +228,8 @@ def hostile_markers(image, scale, font=None):
             if _cut((left, top + label_top, right, top + label_bottom), PANELS, (width, height), 8 * scale):
                 continue
             count, centre = _icon(rgb, int(round((left + right) / 2)), top + label_top, scale)
+            if count < ICON_PIXELS:
+                count, centre = _bracket_icon(rgb, left, top + label_top, scale)
             if count < ICON_PIXELS:
                 continue  # no marker icon there: a click would land on empty space and turn the ship
             x, y = centre
