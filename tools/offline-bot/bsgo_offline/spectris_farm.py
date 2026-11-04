@@ -24,6 +24,10 @@ States:
   ~10 s to fly 2.7 km and drones dodge) is noted once; the side stays busy.
 - waiting: nothing to shoot: look again after `look_interval`.
 
+Prey "blue" hunts Colonial NPCs by their blue labels instead (live in Gemino: Elite
+Vipers among the asteroids). Blue players then look the same as the prey, so no blue
+label ends the run; only the hull guard does.
+
 Never pressed: guns, F while any rocket slot fires, and any slot key at the end. A slot key with no live
 target would start firing at whatever is selected, so firing slots are left to
 stop on their own as their targets die. A hull below half ends the run.
@@ -53,10 +57,11 @@ class SpectrisFarm(Program):
     def __init__(self, *, platform_hp=PLATFORM_HP, drone_max_hp=1000, platforms=True, drones=True, clicks_per_look=8,
                  look_interval=5., relook=8., poll=2., stall_seconds=120., settle=.4, follow=40, same_platform=80,
                  rocket_range=ROCKET_RANGE, hull_rest=.8, misclick=200, player_range=3000, player_jump=300,
-                 pass_seconds=30., pass_metres=20):
+                 pass_seconds=30., pass_metres=20, prey="yellow"):
         super().__init__()
-        if not (platforms or drones):
+        if not (platforms or drones) or prey not in ("yellow", "blue"):
             raise ValueError("targets")
+        self.prey = prey  # the label colour clicked: yellow NPCs, or blue (Colonial) NPCs
         self.platform_hp, self.drone_max_hp = platform_hp, drone_max_hp
         self.platforms, self.drones = platforms, drones
         self.clicks_per_look, self.look_interval, self.poll = clicks_per_look, look_interval, poll
@@ -93,14 +98,15 @@ class SpectrisFarm(Program):
                 "known": {side: known["distance"] for side, known in self.known.items()},
                 "inspected": list(self.inspected),
                 "limits": {"platform_hp": self.platform_hp, "drone_max_hp": self.drone_max_hp,
-                           "platforms": self.platforms, "drones": self.drones, "rocket_range": self.rocket_range}}
+                           "platforms": self.platforms, "drones": self.drones, "rocket_range": self.rocket_range,
+                           "prey": self.prey}}
 
     # Readings.
     def view(self, ship):
         """(image, scale, sides) from one fresh capture; a hostile player in range raises."""
         image = ship.capture()
         scale = ship.scale(ship.latest()) or image.size[1] / 1658  # 2160 px at the 1.3025 4K HUD
-        near = [m["distance"] for m in player_markers(image, scale) if m["distance"] <= self.player_range]
+        near = [] if self.prey == "blue" else             [m["distance"] for m in player_markers(image, scale) if m["distance"] <= self.player_range]
         # Live, a Colonial player destroyed the mining ship in 40 s. Drones fight back (expected);
         # players are the user's call. Only a reading seen on two looks in a row counts: live, the
         # farm stopped for a "player at 392 m" nobody saw (a label cut short among NPCs and HUD).
@@ -125,7 +131,7 @@ class SpectrisFarm(Program):
         clicked at its old spot, where the click would turn the ship.
         """
         image = ship.capture()
-        near = [m for m in hostile_markers(image, scale)
+        near = [m for m in hostile_markers(image, scale, colour=self.prey)
                 if math.hypot(m["x"] - point[0], m["y"] - point[1]) <= self.follow * scale]
         if not near:
             return None
@@ -197,7 +203,7 @@ class SpectrisFarm(Program):
         # by a neighbour (2532 read 258), so only four-digit readings are trusted for this.
         now = time.monotonic()
         self.passed = [(distance, until) for distance, until in self.passed if until > now]
-        seen = hostile_markers(image, scale)
+        seen = hostile_markers(image, scale, colour=self.prey)
         def remembered(m):
             return any(abs(m["distance"] - d) <= self.pass_metres for d, _ in self.passed)
         trusted = [m for m in seen if type(m["distance"]) is int and m["distance"] >= 1000]
@@ -362,6 +368,6 @@ def run_spectris_farm(output, **kwargs):
     options = {key: kwargs.pop(key) for key in ("platform_hp", "drone_max_hp", "platforms", "drones", "clicks_per_look",
                                                  "look_interval", "relook", "poll", "stall_seconds", "settle", "follow",
                                                  "same_platform", "rocket_range", "hull_rest", "misclick",
-                                                 "player_range", "player_jump", "pass_seconds", "pass_metres")
+                                                 "player_range", "player_jump", "pass_seconds", "pass_metres", "prey")
                if key in kwargs}
     return run_program(SpectrisFarm(**options), output, **kwargs)

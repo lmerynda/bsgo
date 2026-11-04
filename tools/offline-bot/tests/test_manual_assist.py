@@ -278,6 +278,24 @@ class TokenlessTests(unittest.TestCase):
                 with self.subTest(body=body):
                     self.assertEqual(controller.start_action("spectris_farm", body)["reason"], "farm_targets_required")
 
+    def test_spectris_farm_takes_blue_prey_and_a_max_hp(self):
+        with scratch_directory() as directory:
+            seen = {}
+            def runner(name, **args):
+                seen.update(args["assessment"])
+                return drained()
+            class Runner:
+                supports_spectris_farm = True
+                __call__ = staticmethod(runner)
+            controller = ManualAssistController(directory, snapshot_provider=snapshot, runner=Runner())
+            for body in ({"targets": ["Drones"], "prey": "green"}, {"targets": ["Drones"], "max_hp": "2000"}):
+                with self.subTest(body=body):
+                    self.assertEqual(controller.start_action("spectris_farm", body)["reason"], "farm_options_invalid")
+            body = {"targets": ["Drones"], "prey": "blue", "max_hp": 2500}
+            self.assertEqual(controller.start_action("spectris_farm", body)["reason"], "arming")
+            wait_finished(controller)
+            self.assertEqual(seen, {"targets": ["Drones"], "prey": "blue", "max_hp": 2500})
+
 
 class ManualCompositionTests(unittest.TestCase):
     def test_only_fresh_request_assesses_candidate_static_flag_cannot_authorize(self):

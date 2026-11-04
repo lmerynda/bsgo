@@ -8163,6 +8163,30 @@
     3840,
     2160
    ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/nov04-4k-gemino-blue-npcs.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      450,
+      350
+     ],
+     "box": [
+      1550,
+      1000,
+      2000,
+      1350
+     ],
+     "sheet": "sheet-11.png"
+    }
+   ],
+   "size": [
+    3840,
+    2160
+   ]
   }
  }
 }

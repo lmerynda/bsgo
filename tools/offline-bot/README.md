@@ -567,6 +567,11 @@ skipped (`spectris_vision.py`). The farm ends on a blue
 (player) label within 3 km seen on two looks in a row; after one such look it starts
 nothing new until the next look, 2 s later (live, a one-look "player at 392 m" nobody
 saw stopped it).
+Where the NPCs are Colonial (blue labels, live in Gemino: Elite Vipers of 719-860 HP),
+`wingman start spectris_farm --targets Drones --prey blue [--max-hp N]` hunts blue
+markers instead (faint blue icons, also in brackets). Blue players then look like
+the prey, so no blue label ends that run; only the hull guard does. `--max-hp`
+(default 1000) bounds what is fired at; the panel starts yellow runs only.
 In NPC farm F9 toggles **Auto-fight** (`npc_fight`), an experimental live loop.
 The game no longer selects the next enemy on X, so targets come from the squad:
 a squadmate with a target shows a red crosshair button right of their squad card,

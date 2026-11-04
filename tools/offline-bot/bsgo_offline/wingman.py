@@ -94,7 +94,7 @@ class Wingman:
                 return True
         return False
 
-    def start(self, routine, resources=None, targets=None):
+    def start(self, routine, resources=None, targets=None, prey=None, max_hp=None):
         if not self.focus():
             return {"accepted": False, "reason": "game_window_not_foreground"}
         a = self.get("/api/manual-actions")
@@ -104,6 +104,8 @@ class Wingman:
             a = self.get("/api/manual-actions")
         if routine in TOKENLESS:
             request = {"targets": list(targets or ("Platforms", "Drones"))} if routine == "spectris_farm" else {}
+            if routine == "spectris_farm":
+                request.update({k: v for k, v in (("prey", prey), ("max_hp", max_hp)) if v})
             return self.post("/api/manual-actions", {"action": "start", "routine": routine, "request": request})
         context = a.get("visible_assessment_context" if routine in ("scan_nearby_unscanned", "scan_field", "auto_mine")
                         else "assessment_context") or {}
@@ -154,6 +156,11 @@ def main(argv=None):
                                              metavar="RESOURCE", help="Tylium, Water, Titanium; none: show")
     sub.choices["start"].add_argument("--targets", nargs="+", choices=("Platforms", "Drones"),
                                       help="spectris_farm: what to fire at (default both)")
+    sub.choices["start"].add_argument("--prey", choices=("yellow", "blue"),
+                                      help="spectris_farm: label colour hunted (blue: Colonial NPCs; "
+                                           "blue labels then never stop the run)")
+    sub.choices["start"].add_argument("--max-hp", type=int,
+                                      help="spectris_farm: fire only at targets under this max HP (default 1000)")
     args = p.parse_args(argv)
     w = Wingman(args.port)
     if args.command == "status": out = w.status()
@@ -165,7 +172,7 @@ def main(argv=None):
     elif args.command == "resources": out = w.resources(args.names)
     elif args.command == "stop": out = {k: v for k, v in w.stop(args.routine).items() if k != "state"}
     else:
-        out = w.start(args.routine, args.resources, args.targets)
+        out = w.start(args.routine, args.resources, args.targets, args.prey, args.max_hp)
         deadline = time.monotonic()+args.wait
         while out.get("accepted") and time.monotonic() < deadline:
             time.sleep(.5)

@@ -149,6 +149,16 @@ class MarkerTests(unittest.TestCase):
         # Its bracket carries the red hull bar and crosshair: it is selected already.
         self.assertEqual(hostile_markers(image("nov03-4k-selected-drone-bracket.png"), 1.2975), [])
 
+    def test_blue_npcs_are_markers_when_blue_is_the_prey(self):
+        # Live 4K Gemino: an Elite Viper in its blue bracket at 1940 m and another at 2305 m,
+        # each a faint blue triangle ((55, 59, 85)) over a purple sky; no yellow there.
+        frame = image("nov04-4k-gemino-blue-npcs.png")
+        read = {m["distance"]: (m["x"], m["y"]) for m in hostile_markers(frame, 1.2975, colour="blue")}
+        self.assertEqual(sorted(read), [1940, 2305])
+        for distance, (x, y) in {1940: (1860, 1239), 2305: (1691, 1098)}.items():
+            self.assertLess(abs(read[distance][0] - x) + abs(read[distance][1] - y), 12)
+        self.assertEqual(hostile_markers(frame, 1.2975), [])
+
     def test_gold_weapon_slots_are_not_markers(self):
         markers = hostile_markers(image("oct29-windowed-platform-slot6-on.png"), SCALE)
         self.assertFalse([m for m in markers if m["x"] > .73 * 2650 and m["y"] > .6 * 1883])

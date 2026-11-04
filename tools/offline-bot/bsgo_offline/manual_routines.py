@@ -196,7 +196,9 @@ class GuardedManualRoutines:
             reach = rocket_range(weapons(), None)
             on_progress(output / "spectris_farm")
             targets = assessment.get("targets") or ()
+            limit = {"drone_max_hp": assessment["max_hp"]} if assessment.get("max_hp") else {}
             return run_spectris_farm(output, platforms="Platforms" in targets, drones="Drones" in targets,
+                prey=assessment.get("prey", "yellow"), **limit,
                 rocket_range=reach - 10 if reach else ROCKET_RANGE,
                 dispatcher_factory=dispatcher, observe=self.snapshot_provider,
                 frame=frame, configuration=self.configuration, profile=self.profile, frame_size=self.frame_size,

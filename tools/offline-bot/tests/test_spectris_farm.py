@@ -81,10 +81,11 @@ class Scene:
             return Snapshot(sequence, 1, sequence, now, now, "test", (2650, 1883),
                             {key: FieldValue(value, now) for key, value in values.items()}, window_id="42:17")
 
-    def markers(self, image, scale):
+    def markers(self, image, scale, colour="yellow"):
         with self.lock:
             return [{"x": p[0], "y": p[1], "distance": t.get("distance", 2500), "label": None}
-                    for p, t in self.targets.items() if t["hp"] > 0 and not t.get("hidden")]
+                    for p, t in self.targets.items()
+                    if t["hp"] > 0 and not t.get("hidden") and t.get("colour", "yellow") == colour]
 
     def slot_states(self, image, scale):
         with self.lock:
@@ -232,6 +233,18 @@ class SpectrisFarmTests(unittest.TestCase):
             self.assertEqual(result["reason"], "hostile_near: player at 1800 m")
             self.assertEqual(scene.dispatcher.keys, [])
 
+    def test_blue_prey_fires_at_blue_npcs_and_no_blue_label_ends_the_run(self):
+        # Live in Gemino the prey are Colonial NPCs (Elite Vipers) under blue labels.
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 1800, "side": "right", "distance": 1940, "colour": "blue"},
+                           (900, 700): {"max_hp": 800, "side": "left", "distance": 2000}})
+            scene.players = [{"x": 1500, "y": 1080, "distance": 1940}]
+            result = self.farm(directory, scene, platforms=False, prey="blue", drone_max_hp=2000,
+                               stop_when=lambda scene: scene.targets[(1500, 1100)]["hp"] <= 0)
+            self.assertEqual(scene.targets[(1500, 1100)]["hp"], 0)
+            self.assertEqual(scene.targets[(900, 700)]["hp"], 800, "yellow markers are not the prey")
+            self.assertNotIn("hostile_near", result.get("reason") or "")
+
     def test_a_drone_over_the_limit_is_clicked_once_then_passed_over_while_remembered(self):
         # Live: eleven clicks on 1650-HP drones in a row cost two minutes between kills.
         with scratch_directory() as directory:
@@ -300,7 +313,7 @@ class SpectrisFarmTests(unittest.TestCase):
         with scratch_directory() as directory:
             scene = Scene({(900, 1300): {"max_hp": 1250, "side": "left"}})
             calls = []
-            def markers(image, scale):
+            def markers(image, scale, colour="yellow"):
                 calls.append(1)
                 # Seen in the first look; gone by the image taken just before the click.
                 return Scene.markers(scene, image, scale) if len(calls) == 1 else []

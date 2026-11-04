@@ -30,17 +30,17 @@ def _yellow(rgb):
     return (r > 110) & (g > 85) & (b < .45 * r) & (g > .68 * r) & (g < .92 * r)
 
 
-def _icon(rgb, x, top, scale):
+def _icon(rgb, x, top, scale, ink):
     """(count, centre) of a marker icon's gold pixels in the strip above a label whose
     digits start at row `top`. Live, faint outlined triangles ((60, 48, 15)) sat a little
     lower than a fixed 22 native px and two drones in range were never clicked. The
     selected target's icon sits in its red bracket and scores low: it is selected already."""
     above, side = int(ICON_STRIP[0] * scale), int(ICON_STRIP[1] * scale)
     y0, x0 = max(0, top - above), max(0, x - side)
-    return _gold(rgb, x0, y0, x + side, max(y0, top - 1))
+    return _ink(rgb, ink, x0, y0, x + side, max(y0, top - 1))
 
 
-def _bracket_icon(rgb, left, top, scale):
+def _bracket_icon(rgb, left, top, scale, ink):
     """(count, centre) of the icon of a near object, drawn in a gold bracket around it: the
     icon sits in the bracket's top-left corner, up and left of the label, which starts right
     of the bracket's chamfer. Live in Spectris, two platforms at 1.7-1.8 km and a drone at
@@ -50,13 +50,24 @@ def _bracket_icon(rgb, left, top, scale):
     out, inside, high, low = (int(v * scale) for v in BRACKET_ICON)
     if _red(rgb[max(0, top - int(75 * scale)):top, max(0, left - out):left + int(90 * scale)]).sum() > 100:
         return 0, None
-    return _gold(rgb, max(0, left - out), max(0, top - high), left + inside, max(0, top - low))
+    return _ink(rgb, ink, max(0, left - out), max(0, top - high), left + inside, max(0, top - low))
 
 
-def _gold(rgb, x0, y0, x1, y1):
+def _gold_icon(red, green, blue):
+    return (red > 45) & (green > .55 * red) & (blue < .6 * red) & (red - blue > 25)
+
+
+def _blue_icon(red, green, blue):
+    """Faint blue triangles, (55, 59, 85) live in Gemino over a (40, 29, 41) purple sky."""
+    return (blue > 55) & (blue - red > 15) & (green >= red)
+
+
+ICON_INK = {"yellow": _gold_icon, "blue": _blue_icon}
+
+
+def _ink(rgb, ink, x0, y0, x1, y1):
     patch = rgb[y0:y1, x0:x1]
-    red, green, blue = patch[..., 0], patch[..., 1], patch[..., 2]
-    ys, xs = np.nonzero((red > 45) & (green > .55 * red) & (blue < .6 * red) & (red - blue > 25))
+    ys, xs = np.nonzero(ICON_INK[ink](patch[..., 0], patch[..., 1], patch[..., 2]))
     return len(ys), ((x0 + xs.mean(), y0 + ys.mean()) if len(ys) else None)
 
 
@@ -204,8 +215,9 @@ def colour_markers(image, scale, colour, font=None):
     return found
 
 
-def hostile_markers(image, scale, font=None):
-    """Yellow distance labels outside the HUD panels, nearest the screen centre first.
+def hostile_markers(image, scale, font=None, colour="yellow"):
+    """Distance labels of `colour` (yellow NPCs; blue where the farm hunts Colonial NPCs)
+    outside the HUD panels, nearest the screen centre first.
 
     Each is {"x", "y"} (the marker icon above the label, where a click selects
     the object), the label box and its distance in metres. Only labels that
@@ -215,7 +227,7 @@ def hostile_markers(image, scale, font=None):
     font = font or ScaledFont()
     rgb = np.asarray(image.convert("RGB"), dtype=int)
     height, width = rgb.shape[:2]
-    mask = _yellow(rgb)
+    mask = COLOURS[colour](rgb)
     for left, top, right, bottom in PANELS:
         mask[int(top * height):int(bottom * height), int(left * width):int(right * width)] = False
     found = []
@@ -227,9 +239,9 @@ def hostile_markers(image, scale, font=None):
         for left, label_top, right, label_bottom, distance in _labels(mask[top:bottom], scale, font):
             if _cut((left, top + label_top, right, top + label_bottom), PANELS, (width, height), 8 * scale):
                 continue
-            count, centre = _icon(rgb, int(round((left + right) / 2)), top + label_top, scale)
+            count, centre = _icon(rgb, int(round((left + right) / 2)), top + label_top, scale, colour)
             if count < ICON_PIXELS:
-                count, centre = _bracket_icon(rgb, left, top + label_top, scale)
+                count, centre = _bracket_icon(rgb, left, top + label_top, scale, colour)
             if count < ICON_PIXELS:
                 continue  # no marker icon there: a click would land on empty space and turn the ship
             x, y = centre
