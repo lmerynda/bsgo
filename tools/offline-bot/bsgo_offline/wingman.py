@@ -8,6 +8,7 @@ panel applies (pause, ownership, still-scene tokens, delivery gates) still hold.
   python -m bsgo_offline.wingman fit | retry | enable | pause
   python -m bsgo_offline.wingman resources [Water Titanium]  # show or set what Auto-mine takes
   python -m bsgo_offline.wingman start scan_selected [--wait 20]
+  python -m bsgo_offline.wingman start gemino_farm      # Spectris farm on blue NPCs of any HP
   python -m bsgo_offline.wingman stop auto_scan_selected
 """
 import argparse, json, sys, time, urllib.error, urllib.request
@@ -34,6 +35,9 @@ def dashboard_url(port=None, listener=LISTENER):
         except (OSError, ValueError, KeyError, TypeError):
             port = PORT
     return f"http://127.0.0.1:{port}"
+
+
+GEMINO_MAX_HP = 1000000  # as the panel's Gemino farm: no HP filter
 
 
 class Wingman:
@@ -95,6 +99,8 @@ class Wingman:
         return False
 
     def start(self, routine, resources=None, targets=None, prey=None, max_hp=None):
+        if routine == "gemino_farm":  # the panel's Gemino farm: blue (Colonial) NPCs of any HP
+            routine, targets, prey, max_hp = "spectris_farm", ("Drones",), "blue", max_hp or GEMINO_MAX_HP
         if not self.focus():
             return {"accepted": False, "reason": "game_window_not_foreground"}
         a = self.get("/api/manual-actions")

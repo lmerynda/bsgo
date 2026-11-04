@@ -97,6 +97,25 @@ const scenarios={
     assert.equal(el('graph-stats').textContent,'3 platforms · 1 drone · 12 clicks');
     assert.match(el('graph-trail').children[0].children[1].textContent,/Rockets 6-8 at the right platform · 2,617 m/);
   },
+  async gemino_mode_farms_blue_npcs_of_any_hp(){
+    // Live in Gemino the prey are Colonial NPCs under blue labels; the user fires at all of them.
+    const farm=(extra={})=>readyActions({visible_assessment_context:null,routines:{...readyActions().routines,
+      spectris_farm:{...idleRoutine,...extra}},...(extra.active?{ownership:{owner:'spectris_farm',state:'active'}}:{})});
+    await boot(connected(),farm());
+    await click('m-gemino');
+    assert.equal(el('m-gemino').attrs['aria-pressed'],'true');
+    assert.equal(el('k-spectris_farm').hidden,false);assert.equal(el('farmpick').hidden,true);
+    assert.equal(el('k-spectris_farm').children[0].textContent,'Gemino farm');
+    assert.equal(small('spectris_farm'),'Ready · blue NPCs, any HP');
+    assert.equal(status().line,'Press F9 to start Gemino farm.');
+    await press('scan_view');
+    assert.deepEqual(posts.at(-1),{url:'/api/manual-actions',body:{action:'start',routine:'spectris_farm',
+      request:{targets:['Drones'],prey:'blue',max_hp:1000000}}});
+    // A panel reloaded during a blue run comes up in Gemino farm, not Spectris farm.
+    await click('m-mining');
+    S.actions=farm({active:true,state:'active',loop:{step:'look',limits:{prey:'blue'},decisions:[]}});await poll();
+    assert.equal(el('m-gemino').attrs['aria-pressed'],'true');assert.equal(el('m-spectris').disabled,true);
+  },
   async spectris_mode_is_its_own_activity(){
     const farm=(extra={})=>readyActions({visible_assessment_context:null,routines:{...readyActions().routines,
       spectris_farm:{...idleRoutine,...extra}},...(extra.active?{ownership:{owner:'spectris_farm',state:'active'}}:{})});

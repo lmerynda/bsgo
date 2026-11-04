@@ -571,7 +571,16 @@ Where the NPCs are Colonial (blue labels, live in Gemino: Elite Vipers of 719-86
 `wingman start spectris_farm --targets Drones --prey blue [--max-hp N]` hunts blue
 markers instead (faint blue icons, also in brackets). Blue players then look like
 the prey, so no blue label ends that run; only the hull guard does. `--max-hp`
-(default 1000) bounds what is fired at; the panel starts yellow runs only.
+(default 1000) bounds what is fired at. The panel's **Gemino farm** mode (CLI
+`wingman start gemino_farm`) is that run with no HP limit; a panel opened during a
+blue run comes up in it.
+Lasers (G, one per side at the rear) join only once the watched target fires back:
+a rocket's launch does not aggro an NPC, only its hit does, so a full volley is in
+flight before the first lands. G goes on when the hull drops more than 20 within
+8 s and the volley has had time to land (range / 85 m/s), and off when that target
+dies or the run ends. While the hull is dropping the farm keeps fighting; it rests
+below 80% only when nothing is hitting it (live, it rested while a 580-HP Elite
+Viper at 430 m shot it to half hull).
 In NPC farm F9 toggles **Auto-fight** (`npc_fight`), an experimental live loop.
 The game no longer selects the next enemy on X, so targets come from the squad:
 a squadmate with a target shows a red crosshair button right of their squad card,

@@ -28,7 +28,14 @@ Prey "blue" hunts Colonial NPCs by their blue labels instead (live in Gemino: El
 Vipers among the asteroids). Blue players then look the same as the prey, so no blue
 label ends the run; only the hull guard does.
 
-Never pressed: guns, F while any rocket slot fires, and any slot key at the end. A slot key with no live
+Lasers (G, one on each side at the rear) only once the watched target fires back: a rocket's
+launch does not aggro an NPC, only its hit does, so a full volley is in flight before the
+first lands and the lasers join once the hull starts dropping. G again when that target
+dies. While the hull is dropping the farm keeps fighting; it rests below `hull_rest`
+only when nothing is hitting it (live in Gemino, it rested while a 580-HP Elite Viper at
+430 m shot it to half hull).
+
+Never pressed: F while any rocket slot fires, and any slot key at the end. A slot key with no live
 target would start firing at whatever is selected, so firing slots are left to
 stop on their own as their targets die. A hull below half ends the run.
 """
@@ -57,11 +64,17 @@ class SpectrisFarm(Program):
     def __init__(self, *, platform_hp=PLATFORM_HP, drone_max_hp=1000, platforms=True, drones=True, clicks_per_look=8,
                  look_interval=5., relook=8., poll=2., stall_seconds=120., settle=.4, follow=40, same_platform=80,
                  rocket_range=ROCKET_RANGE, hull_rest=.8, misclick=200, player_range=3000, player_jump=300,
-                 pass_seconds=30., pass_metres=20, prey="yellow"):
+                 pass_seconds=30., pass_metres=20, prey="yellow", hit=20, hit_window=8., rocket_speed=85.):
         super().__init__()
         if not (platforms or drones) or prey not in ("yellow", "blue"):
             raise ValueError("targets")
         self.prey = prey  # the label colour clicked: yellow NPCs, or blue (Colonial) NPCs
+        # Hull lost by more than `hit` within `hit_window` seconds: something is firing at us.
+        self.hit, self.hit_window, self.hulls = hit, hit_window, deque()  # (time, hull)
+        self.lasers = False  # G pressed on (lasers firing at the watched target)
+        # m/s (the rockets' tooltip): the volley needs distance / speed to land. Live, a hull hit
+        # 6 s after a volley at 2246 m (26 s of flight) came from another NPC, and G went on early.
+        self.rocket_speed = rocket_speed
         self.platform_hp, self.drone_max_hp = platform_hp, drone_max_hp
         self.platforms, self.drones = platforms, drones
         self.clicks_per_look, self.look_interval, self.poll = clicks_per_look, look_interval, poll
@@ -122,7 +135,23 @@ class SpectrisFarm(Program):
         if ship.hull_lost(ship.latest()):
             self.result.update(state="recorded", reason="hull_below_half")
             return False
+        hull, now = ship.field(ship.latest(), "hull_current"), time.monotonic()
+        if type(hull) in (int, float):
+            self.hulls.append((now, hull))
+        while self.hulls and now - self.hulls[0][0] > self.hit_window:
+            self.hulls.popleft()
         return True
+
+    def under_fire(self):
+        """The hull dropped by more than `hit` within the window: an NPC is shooting us."""
+        return len(self.hulls) > 1 and max(h for _, h in self.hulls) - self.hulls[-1][1] > self.hit
+
+    def lasers_off(self, ship):
+        if self.lasers:
+            ship.press("G", reason="spectris_lasers_off")
+            self.lasers = False
+            ship.cleanup_keys.discard("G")
+            self.decide("lasers_off")
 
     def select(self, ship, point, scale):
         """Click the marker nearest `point` in a fresh image; (marker, card, sides) or None.
@@ -185,7 +214,7 @@ class SpectrisFarm(Program):
         if not self.hull_check(ship):
             return None
         hull, maximum = ship.field(ship.latest(), "hull_current"), ship.field(ship.latest(), "hull_max")
-        if type(hull) in (int, float) and type(maximum) in (int, float) and maximum and hull < self.hull_rest * maximum:
+        if type(hull) in (int, float) and type(maximum) in (int, float) and maximum and hull < self.hull_rest * maximum                 and not self.under_fire():
             # Live, a drone rammed the ship from 2.6 km down to 49 m and took 1170 hull: start
             # nothing new until the hull has regenerated.
             self.decide("hull_recovering", hull=hull, maximum=maximum)
@@ -308,7 +337,7 @@ class SpectrisFarm(Program):
         else:
             self.fire(ship, side, "drone")
         self.drone = {"side": side, "max_hp": card["max_hp"], "best": card.get("current_hp"),
-                      "drop_at": time.monotonic()}
+                      "drop_at": time.monotonic(), "fired_at": time.monotonic(), "distance": card.get("distance")}
         self.decide("drone_fired", side=side, hp=card.get("current_hp"), max_hp=card["max_hp"],
                     distance=card.get("distance"))
         return "drone"
@@ -341,7 +370,15 @@ class SpectrisFarm(Program):
             self.counts["drones"] += 1
             self.decide("drone_down", side=drone["side"])
             self.drone = None
+            self.lasers_off(ship)
             return "look"
+        landed = now - drone["fired_at"] >= (drone["distance"] or 0) / self.rocket_speed
+        if not self.lasers and landed and self.under_fire():
+            # It fires back: the rockets have landed, the lasers join (G fires at the selection).
+            ship.press("G", reason="spectris_lasers_on")
+            self.lasers = True
+            ship.cleanup_keys.add("G")  # its off-press passes any gate (a stop, the hull guard)
+            self.decide("lasers_on", hull=self.hulls[-1][1])
         hp = ship.card(snapshot).get("current_hp")
         if type(hp) is int and (drone["best"] is None or hp < drone["best"]):
             drone.update(best=hp, drop_at=now)
@@ -353,12 +390,16 @@ class SpectrisFarm(Program):
             self.counts["stalled"] += 1
             self.decide("drone_stalled", side=drone["side"], hp=drone["best"])
             self.drone = None
+            self.lasers_off(ship)
             return "look"
         return "drone"
 
     def state_waiting(self, ship):
         time.sleep(self.look_interval)
         return "look"
+
+    def cleanup(self, ship):
+        self.lasers_off(ship)  # a stop or the hull guard mid-fight still switches them off
 
     def finish(self, ship):
         return {"counts": dict(self.counts), "engaged_at_end": dict(self.engaged)}
@@ -367,7 +408,7 @@ class SpectrisFarm(Program):
 def run_spectris_farm(output, **kwargs):
     options = {key: kwargs.pop(key) for key in ("platform_hp", "drone_max_hp", "platforms", "drones", "clicks_per_look",
                                                  "look_interval", "relook", "poll", "stall_seconds", "settle", "follow",
-                                                 "same_platform", "rocket_range", "hull_rest", "misclick",
+                                                 "same_platform", "rocket_range", "hull_rest", "misclick", "hit", "hit_window", "rocket_speed",
                                                  "player_range", "player_jump", "pass_seconds", "pass_metres", "prey")
                if key in kwargs}
     return run_program(SpectrisFarm(**options), output, **kwargs)

@@ -61,11 +61,16 @@ class Scene:
                 target["side"] = "right"
             if target["side"] == SIDE_OF_SLOT[key]:  # a slot hits only what is on its side
                 target["hp"] -= target.get("dps", 600.) * dt / 3
+                target["hit"] = True
             if target["hp"] <= 0:
                 target["hp"] = 0
                 del self.slots[key]
+        for target in self.targets.values():
+            if target.get("hit") and target["hp"] > 0 and target.get("fires_back"):
+                self.hull -= target["fires_back"] * dt  # hit, it shoots back until it dies
         if self.selected and self.selected["hp"] <= 0:
             self.selected = None
+        self.hull -= getattr(self, "hull_loss", 0.) * dt  # an attacker the farm has not hit yet
 
     def observe(self):
         with self.lock:
@@ -217,6 +222,46 @@ class SpectrisFarmTests(unittest.TestCase):
             result = self.farm(directory, scene, platforms=False, timeout=1.)
             self.assertEqual(scene.dispatcher.keys, [])
             self.assertIn("hull_recovering", [d["kind"] for d in result["loop"]["decisions"]])
+
+    def test_lasers_join_only_once_the_target_fires_back_and_stop_when_it_dies(self):
+        # A launch does not aggro an NPC, only a hit does: the volley first, G once it shoots us.
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 1900, "dps": 150.,
+                                          "fires_back": 200.}})
+            self.farm(directory, scene, platforms=False, timeout=8., rocket_speed=1e6,  # lands at once
+                               stop_when=lambda scene:
+                               scene.dispatcher.keys.count("G") >= 2)
+            keys = [key for key in scene.dispatcher.keys if key != "click"]
+            self.assertEqual(keys, ["F", "G", "G"], "F volley, G on when hit, G off when it died")
+            journal = (directory / "run" / "spectris_farm" / "timeline.jsonl").read_text(encoding="utf-8")
+            kinds = [json.loads(line)["decision"] for line in journal.splitlines()]
+            self.assertLess(kinds.index("lasers_on"), kinds.index("drone_down"))
+            self.assertLess(kinds.index("drone_down"), kinds.index("lasers_off"))
+
+    def test_a_hit_before_the_volley_can_have_landed_does_not_start_the_lasers(self):
+        # Live: a hull hit 6 s after a volley at 2246 m came from another NPC (26 s of flight).
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 2200, "dps": 0.}})
+            scene.hull_loss = 150.
+            self.farm(directory, scene, platforms=False, timeout=2., rocket_speed=85.)
+            self.assertIn("F", scene.dispatcher.keys)
+            self.assertNotIn("G", scene.dispatcher.keys)
+
+    def test_no_lasers_while_nothing_fires_back(self):
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 1900, "dps": 120.}})
+            self.farm(directory, scene, platforms=False,
+                      stop_when=lambda scene: scene.targets[(1500, 1100)]["hp"] <= 0)
+            self.assertNotIn("G", scene.dispatcher.keys)
+
+    def test_under_fire_a_damaged_hull_keeps_fighting(self):
+        # Live in Gemino: it rested at 3918 hull while a 580-HP Elite Viper at 430 m shot it to half.
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 430}}, hull=3900)
+            scene.hull_loss = 150.
+            self.farm(directory, scene, platforms=False, timeout=3.,
+                      stop_when=lambda scene: "F" in scene.dispatcher.keys)
+            self.assertIn("F", scene.dispatcher.keys)
 
     def test_a_selection_with_nothing_in_view_is_dropped_once_to_bring_the_camera_back(self):
         with scratch_directory() as directory:

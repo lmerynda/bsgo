@@ -82,7 +82,7 @@
   .notice { min-height: 18px; color: var(--warn); font-size: 13px; }
   .foot { margin-top: auto; padding: 10px 14px; font-size: 12px; color: var(--t2); display: flex; justify-content: space-between; gap: 8px; }
   .foot button { background: none; border: 0; color: var(--accent); padding: 0; font-size: 12px; }
-  .modes { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; margin: 10px 14px 0; padding: 3px; border-radius: 10px; background: var(--s1); border: 1px solid var(--line); }
+  .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 10px 14px 0; padding: 3px; border-radius: 10px; background: var(--s1); border: 1px solid var(--line); }
   .modes button { min-height: 34px; border: 0; border-radius: 7px; background: none; color: var(--t2); font: 600 13px "Segoe UI", sans-serif; }
   .modes button[aria-pressed="true"] { background: var(--s2); color: var(--t1); box-shadow: inset 0 0 0 1px var(--accent); }
   .modes button:disabled { cursor: not-allowed; opacity: .5; }
@@ -140,6 +140,7 @@
     <button id="m-mining" type="button" aria-pressed="true">Asteroids</button>
     <button id="m-npc" type="button" aria-pressed="false">NPC farm</button>
     <button id="m-spectris" type="button" aria-pressed="false">Spectris farm</button>
+    <button id="m-gemino" type="button" aria-pressed="false" title="Blue (Colonial) NPCs of any HP, lasers once they fire back">Gemino farm</button>
   </div>
 
   <section class="sec" aria-live="polite">
@@ -255,7 +256,10 @@ function farmChoice(){ return FARM.filter(t=>$('t-'+t).checked); }
 function loadFarmChoice(){ let saved=null; try { saved=JSON.parse(localStorage.getItem('wingman-farm')||'null'); } catch {}
   for(const t of FARM) $('t-'+t).checked=Array.isArray(saved)?saved.includes(t):true; }
 function saveFarmChoice(){ try { localStorage.setItem('wingman-farm',JSON.stringify(farmChoice())); } catch {} }
-const READY_LINE={mining:'Press F11 to auto-scan or F9 to scan this view.',npc:'Press F9 to start Auto-fight.',spectris:'Press F9 to start Spectris farm.'};
+const READY_LINE={mining:'Press F11 to auto-scan or F9 to scan this view.',npc:'Press F9 to start Auto-fight.',spectris:'Press F9 to start Spectris farm.',gemino:'Press F9 to start Gemino farm.'};
+// Gemino farm is Spectris farm hunting blue (Colonial) NPCs of any HP.
+const GEMINO_REQUEST={targets:['Drones'],prey:'blue',max_hp:1000000};
+const FARM_MODES=['spectris','gemino'];
 const LABEL={npc_fight:'Auto-fight',scan_nearby_unscanned:'Scanning this view',approach_current_target:'Approaching target',auto_scan_selected:'Auto-scan on',scan_selected:'Scanning target',scan_field:'Scanning the field',auto_mine:'Mining',spectris_farm:'Farming Spectris'};
 const WORDS={
   game_connection_not_attached:'The game is not connected.',controller_not_attached:'The game is not connected.',
@@ -294,7 +298,10 @@ const SIZES=['2560x1440','3840x2160'];
 let startup=null, actions=null, game=null, dock=null, statusOk=false, inFlight=false;
 let seenHotkey=null, checks={visible:null,target:null}, noticeUntil=0, lastActive=null;
 let mode='mining', npcStats=null;
-const MODES=['mining','npc','spectris'], MODE_OF={npc_fight:'npc',spectris_farm:'spectris'};
+const MODES=['mining','npc','spectris','gemino'], MODE_OF={npc_fight:'npc',spectris_farm:'spectris'};
+// A running farm shows in the mode it was started from: blue prey is Gemino farm.
+function modeOf(active){ if(active!=='spectris_farm') return MODE_OF[active]||'mining';
+  const r=routines()[active]||{}; return (r.loop||r.result?.probe_evidence?.loop)?.limits?.prey==='blue'?'gemino':'spectris'; }
 try { const saved=localStorage.getItem('wingman-mode'); if(MODES.includes(saved)) mode=saved; } catch {}
 
 
@@ -344,7 +351,7 @@ function readiness(action){
   const name=ROUTINE[action], r=routines()[name]||{}, active=activeRoutine();
   if(active===name) return {ok:true,running:true};
   if(name==='auto_mine' && !mineChoice().length) return {ok:false,why:'Pick at least one resource to mine.'};
-  if(name==='spectris_farm' && !farmChoice().length) return {ok:false,why:'Pick what to fire at.'};
+  if(name==='spectris_farm' && mode==='spectris' && !farmChoice().length) return {ok:false,why:'Pick what to fire at.'};
   if(!connected()) return {ok:false,why:'Waiting for the game.'};
   const blocked=sizeBlock(name); if(blocked) return blocked;
   const paused=control().enabled!==true || actions?.paused!==false;
@@ -412,7 +419,7 @@ async function trigger(action,source){
     }
     const bound=TOKENLESS.includes(name)?{}:name==='approach_current_target'?checks[kind]:freshToken(kind);
     if(!bound){ notice(prefix+'Waiting for a still view. Stop the ship.'); return; }
-    const request=name==='spectris_farm'?{targets:farmChoice()}:TOKENLESS.includes(name)?{}
+    const request=name==='spectris_farm'?(mode==='gemino'?GEMINO_REQUEST:{targets:farmChoice()}):TOKENLESS.includes(name)?{}
       :{assessment_token:bound.token,supervisor_assessment,...(name==='auto_mine'?{resources:mineChoice()}:{})};
     const d=await post('/api/manual-actions',{action:'start',routine:name,request});
     if(d.accepted) lastActive=name;
@@ -571,7 +578,7 @@ function renderGraph(){
   const active=activeRoutine(), r=routines();
   if(GRAPHS[active]) lastGraph=active;
   // Each mode draws its own loop: Spectris farm's in its mode, the asteroid ones in Asteroids.
-  const name=mode==='spectris'?'spectris_farm':GRAPHS[active]&&active!=='spectris_farm'?active
+  const name=FARM_MODES.includes(mode)?'spectris_farm':GRAPHS[active]&&active!=='spectris_farm'?active
     :lastGraph==='spectris_farm'?'auto_mine':lastGraph, running=active===name;
   // A finished run keeps its last loop in the result: why it ended stays on screen.
   const loop=running?r[name]?.loop:r[name]?.result?.probe_evidence?.loop||null, L=loop?.limits||{};
@@ -716,13 +723,14 @@ function render(){
     el.disabled=inFlight; el.setAttribute('aria-disabled',String(!r.ok)); el.setAttribute('aria-pressed',String(!!r.running));
     // The switch shows on/off and the graph what a run does; the readiness reason is the tooltip.
     el.querySelector('small').textContent=r.running?''
-      :r.ok?({scan_field:'Ready · scans, moves a little, scans again',auto_mine:`Ready · ${mineChoice().join(', ')}`,spectris_farm:`Ready · ${farmChoice().join(', ')}`}[action]||'Ready'):r.why;
+      :r.ok?({scan_field:'Ready · scans, moves a little, scans again',auto_mine:`Ready · ${mineChoice().join(', ')}`,spectris_farm:mode==='gemino'?'Ready · blue NPCs, any HP':`Ready · ${farmChoice().join(', ')}`}[action]||'Ready'):r.why;
     el.title=el.querySelector('small').textContent;
   }
   const canAct=connected() && layout?.control_supported!==false && ctl.enabled===true;
   const npcMode=mode==='npc', mining=mode==='mining';
   $('checksec').hidden=!mining || !connected() || layout?.control_supported===false || !!active;
-  for(const action of Object.keys(ROUTINE)) $('k-'+action).hidden=action==='spectris_farm'?mode!=='spectris':!mining;
+  for(const action of Object.keys(ROUTINE)) $('k-'+action).hidden=action==='spectris_farm'?!FARM_MODES.includes(mode):!mining;
+  $('k-spectris_farm').querySelector('.label').textContent=mode==='gemino'?'Gemino farm':'Spectris farm';
   $('minepick').hidden=!mining; $('farmpick').hidden=mode!=='spectris';
   // A run takes the toggles at its start: locked while it runs (live, unticking Platforms mid-run did nothing).
   for(const t of FARM){ const box=$('t-'+t); box.disabled=active==='spectris_farm'; box.title=box.disabled?'Stop the farm to change what it fires at':''; }
@@ -758,7 +766,7 @@ function render(){
   else $('target').textContent=hudMismatch()?'Target unreadable: the HUD scale changed.':connected()?'No target selected.':'Target appears here when the game is connected.';
 
   const reg=dock?.hotkeys?.registered||{}, missing=Object.keys(reg).filter(k=>reg[k]===false);
-  $('hotkeys').textContent=!dock?'Hotkeys unavailable':missing.length?`${missing.join(', ')} in use by another app`:{npc:'F8 pause · F9 Auto-fight work in game',spectris:'F8 pause · F9 Spectris farm work in game'}[mode]||'F8–F11 work in game';
+  $('hotkeys').textContent=!dock?'Hotkeys unavailable':missing.length?`${missing.join(', ')} in use by another app`:{npc:'F8 pause · F9 Auto-fight work in game',spectris:'F8 pause · F9 Spectris farm work in game',gemino:'F8 pause · F9 Gemino farm work in game'}[mode]||'F8–F11 work in game';
 }
 
 /* ---------- polling ---------- */
@@ -772,7 +780,7 @@ async function refresh(){
     if(active) lastActive=active;
     // A running routine shows in its own mode (the other modes are locked meanwhile): a panel
     // opened during a Spectris farm run came up in Asteroids with the farm hidden.
-    const owned=active&&(MODE_OF[active]||'mining');
+    const owned=active&&modeOf(active);
     if(owned && owned!==mode){ mode=owned; clearChecks(); try { localStorage.setItem('wingman-mode',mode); } catch {} refreshStats(); }
     else if(lastActive){ const r=routines()[lastActive]||{};
       if(['blocked','faulted'].includes(r.state)) notice(`${LABEL[lastActive]||'Action'} stopped: ${human(r.error||r.result?.reason||r.reason)}`,15);
@@ -787,7 +795,7 @@ async function refresh(){
           // F9 is each farm mode's own toggle; the other mining keys do nothing there: leave the
           // press for nobody rather than act on it.
           if(mode==='npc' && last.action==='scan_view') claimHotkey(last,()=>npcTrigger('hotkey'));
-          else if(mode==='spectris' && last.action==='scan_view') claimHotkey(last,()=>trigger('spectris_farm','hotkey'));
+          else if(FARM_MODES.includes(mode) && last.action==='scan_view') claimHotkey(last,()=>trigger('spectris_farm','hotkey'));
           else if(mode!=='mining') notice(`${last.key||'That key'} is an asteroid-mining key. Switch to Asteroids to use it.`);
           else claimHotkey(last); } } }
   } catch { statusOk=false; }
@@ -815,6 +823,7 @@ function setMode(next){
 $('m-mining').addEventListener('click',()=>setMode('mining'));
 $('m-npc').addEventListener('click',()=>setMode('npc'));
 $('m-spectris').addEventListener('click',()=>setMode('spectris'));
+$('m-gemino').addEventListener('click',()=>setMode('gemino'));
 $('k-npc_fight').addEventListener('click',()=>npcTrigger('button'));
 setInterval(refreshStats,2000); refreshStats();
 
