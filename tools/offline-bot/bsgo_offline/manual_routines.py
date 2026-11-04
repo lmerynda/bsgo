@@ -199,7 +199,8 @@ class GuardedManualRoutines:
             return run_npc_fight(fight, dispatcher_factory=fight_dispatcher, configuration=self.configuration,
                 profile=self.profile, frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope,
                 guns_state=guns, observe=self.snapshot_provider, repair_enabled=repair_enabled,
-                frame=frame, **slots, stats_directory=getattr(self, "stats_directory", None))
+                frame=frame, **slots, stats_directory=getattr(self, "stats_directory", None),
+                focused=self._game_in_front if self.scope == "native" else None)
         if name == "spectris_farm":
             from .loadout import laser_slots, rocket_range
             from .spectris_farm import ROCKET_RANGE, run_spectris_farm
@@ -319,12 +320,26 @@ class GuardedManualRoutines:
         return self._result(legs, slow["state"], slow["reason"])
 
     def _game_in_front(self):
-        """Whether the game window (window_id "pid:hwnd") is the foreground window."""
+        """Whether the game window (window_id "pid:hwnd") is the foreground window; when it is
+        not, bring it back (at most every 2 s) and say whether that worked. The user: "the app
+        should be bringing focus on when it is lost" (live, Auto-fight ended on a lost focus)."""
         import ctypes
         try:
-            return ctypes.windll.user32.GetForegroundWindow() == int(str(self.window_id).split(":")[1])
+            user32, hwnd = ctypes.windll.user32, int(str(self.window_id).split(":")[1])
         except (AttributeError, IndexError, ValueError, OSError):
             return False
+        if user32.GetForegroundWindow() == hwnd:
+            return True
+        now = time.monotonic()
+        if now - getattr(self, "_refocused_at", 0.) < 2.:
+            return False
+        self._refocused_at = now
+        # A synthetic Alt tap lets a background process take the foreground (as `wingman focus`).
+        user32.keybd_event(0x12, 0, 0, 0)
+        user32.keybd_event(0x12, 0, 2, 0)
+        user32.SetForegroundWindow(hwnd)
+        time.sleep(.3)
+        return user32.GetForegroundWindow() == hwnd
 
     @staticmethod
     def _result(legs, state, reason):

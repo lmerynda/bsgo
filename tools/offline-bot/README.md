@@ -619,8 +619,11 @@ key and click waits a random 100–500 ms after the previous input. A stop or pa
 once a weapon is on still turns it off. NPCs and players are not
 distinguished, and a squadmate targeting a friendly is only left once it takes
 no damage, so use it only in a safe spot. Every key and click goes through the
-guarded native dispatcher; the game
-losing focus, a refused key, F8 or a second F9 ends it. F10/F11 do nothing in
+guarded native dispatcher. Before each input and capture every routine brings the
+game back to the front when it lost it (Alt tap and SetForegroundWindow, at most
+every 2 s; the user: "the app should be bringing focus on when it is lost"), and
+ends only when that has not worked for 5 minutes. A refused key, F8 or a second F9
+ends it. To use another window meanwhile, pause first. F10/F11 do nothing in
 NPC mode, and switching activity is refused while either side's action runs. With the native
 target-card reader (HP and shield ratios on any bar fill, range, asteroid
 title), Auto-fight then stays on that target: every 1–2 s it reads the HP from a

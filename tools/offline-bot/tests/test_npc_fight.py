@@ -280,6 +280,28 @@ class NpcFightTests(unittest.TestCase):
         self.assertEqual(keys, [])
         self.assertEqual(result["last_target"]["reason"], "hud_layout_mismatch")
 
+    def test_a_lost_focus_is_brought_back_and_the_fight_goes_on(self):
+        # Live, a lost focus ended the run; the user: the app should bring the focus back.
+        scene = SquadScene({2: npc(2000)})
+        checks = []
+        def focused():
+            checks.append(time.monotonic())
+            return len(checks) > 3  # away for the first checks, then back in front
+        with scratch_directory() as directory:
+            result, keys = self.run_squad(directory, scene, stall_seconds=5, focused=focused,
+                                          stop_when=lambda scene: scene.on["F"])
+        self.assertEqual(keys[:3], ["click", "G", "F"])
+        self.assertNotIn("game_window_not_in_front", result["reason"])
+        self.assertGreater(len(checks), 3)
+
+    def test_a_focus_that_never_comes_back_ends_the_run_with_its_cause(self):
+        scene = SquadScene({2: npc(2000)})
+        with scratch_directory() as directory:
+            result, keys = self.run_squad(directory, scene, focused=lambda: False, focus_wait=.6)
+        self.assertEqual(result["state"], "blocked")
+        self.assertIn("game_window_not_in_front", result["reason"])
+        self.assertEqual(keys, [])
+
     def test_refused_key_ends_the_loop_with_its_cause(self):
         scene = SquadScene({2: npc(2000)})
         with scratch_directory() as directory:

@@ -56,7 +56,8 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
                   cancel_file, observe, scope="native", gap=(.1, .5), delay=(1., 2.), rng=None,
                   delivery_timeout=1.5, guns_state=None, frame=None, gun_slots=(), rocket_slots=(),
                   max_range=2500, confirm_timeout=1.5, settle=.15, stall_seconds=8.,
-                  stats_directory=None, repair_enabled=lambda: True, repair_at=1000, repair_wait=60.):
+                  stats_directory=None, repair_enabled=lambda: True, repair_at=1000, repair_wait=60.,
+                  focused=None, focus_wait=300.):
     """Fight squadmates' targets until canceled; `gap` s before each input, `delay` s between looks."""
     gap_lo, gap_hi = _window(gap, "gap", .05, 5)
     lo, hi = _window(delay, "delay", .2, 10)
@@ -132,9 +133,25 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
             time.sleep(.01)
         raise RuntimeError(f"{label}_delivery_timeout")
 
+    def in_front(cleanup=False):
+        """Inputs and captures need the game in front: `focused()` brings it back when it can.
+        Live, a lost focus ended the run ("Target window is not foreground")."""
+        if focused is None or focused():
+            return
+        until = time.monotonic() + focus_wait
+        while time.monotonic() < until and (cleanup or not canceled()):
+            diagnostic.update_execution(phase="fighting", processing="Bringing the game back to the front")
+            time.sleep(.5)
+            if focused():
+                time.sleep(.5)  # let the window settle in front before input
+                return
+        if not canceled() and not cleanup:
+            raise RuntimeError("game_window_not_in_front")
+
     def pace():
         """A random gap since the previous input; short, so a stop waits it out."""
         time.sleep(max(0., last_input[0] + rng.uniform(gap_lo, gap_hi) - time.monotonic()))
+        in_front(cleanup=bool(weapons_on) and canceled())
 
     def press(key):
         pace()
@@ -194,6 +211,7 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
         state = {key: key in weapons_on for key in KEYS}
         if frame is None or not any(groups.values()):
             return state
+        in_front(cleanup=canceled())
         image = frame()
         if image is None:
             return state
