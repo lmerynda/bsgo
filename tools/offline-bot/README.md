@@ -580,10 +580,13 @@ flight before the first lands. G goes on when the hull drops more than 20 within
 8 s and the volley has had time to land (range / 85 m/s), and off when that target
 dies or the run ends. While the hull is dropping the farm keeps fighting; it rests
 below 80% only when nothing is hitting it (live, it rested while a 580-HP Elite
-Viper at 430 m shot it to half hull). With the hull 2000 or more below full it
-clicks the instant hull repair (the ability with a use count, third in the row under
+Viper at 430 m shot it to half hull). Auto-repair (`auto_repair.py`, shared by every farm, Auto-fight included): with
+the hull 1000 or more below full it clicks the hull repair (it heals over time: live, about 1900 in 40 s) (the ability with a use count, third in the row under
 the weapon slots; (3408, 2016) at 4K, anchored to the bottom-right corner), at most
-once a minute, and notes `repair_no_effect` when the hull did not rise.
+once a minute, and notes `repair_no_effect` when the hull did not rise. One
+switch turns it on or off: the panel's Auto-repair box or `wingman repair on|off`,
+stored in `auto-repair.json` beside the runs and read on every check, so it takes
+effect in a running farm.
 In NPC farm F9 toggles **Auto-fight** (`npc_fight`), an experimental live loop.
 The game no longer selects the next enemy on X, so targets come from the squad:
 a squadmate with a target shows a red crosshair button right of their squad card,
@@ -603,20 +606,25 @@ previous click still shows it, because a click on empty space steers the ship.
 With no squad target in range (or no buttons) the pass is skipped and counted,
 then it starts over after a random 1–2 s pause. A target given up without dying
 (no damage, unreadable HP, left range) makes the next pass start at the
-squadmate after it. On the chosen target it toggles the guns (G) and rockets
-(F) on, then G and F off again, so both start fresh on each target. Every key
-and click waits a random 100–500 ms after the previous input. A stop or pause
-once the guns are on skips any further on press but still turns off each
-weapon that went on. NPCs and players are not
+squadmate after it, and a target already at 0 HP (a button that outlived its
+kill) is skipped. Weapons stay on for the whole target (the user: "we should not
+be flipping weapons off after every single firing"): G (guns, lasers) and F
+(rockets) are toggles, so it reads their state off the weapon slots' white
+outline and presses a key only to change it: on when a target is chosen or the
+game dropped it mid-fight, off only when a target is given up alive or the run
+ends. A target that dies stops them in the game; nothing is pressed. Which slots
+are guns (an optimal range on the tooltip) and which rockets comes from the
+loadout read at the start; without it the loop keeps its own on/off record. Every
+key and click waits a random 100–500 ms after the previous input. A stop or pause
+once a weapon is on still turns it off. NPCs and players are not
 distinguished, and a squadmate targeting a friendly is only left once it takes
-no damage, so use it only in a safe spot. `run_npc_fight(selector="x")` keeps
-the older loop that presses X instead. Every key and click goes through the
+no damage, so use it only in a safe spot. Every key and click goes through the
 guarded native dispatcher; the game
 losing focus, a refused key, F8 or a second F9 ends it. F10/F11 do nothing in
 NPC mode, and switching activity is refused while either side's action runs. With the native
 target-card reader (HP and shield ratios on any bar fill, range, asteroid
 title), Auto-fight then stays on that target: every 1–2 s it reads the HP from a
-fresh image and bursts again while the HP keeps dropping. It picks again once the
+fresh image and keeps the weapons on while the HP keeps dropping. It picks again once the
 target dies (HP 0, or the card vanishes after damage), switches, leaves range,
 takes no damage for 8 s, or its HP stays unreadable; hidden HP (`-- / --`) is
 unknown, never a number. The panel's loop shows the live HP and kill count. Under it, **This run** shows kills,

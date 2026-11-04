@@ -42,6 +42,8 @@ async function fakeFetch(url,options={}){
   if(options.method==='POST'){const body=JSON.parse(options.body);posts.push({url,body});
     if(url==='/api/mining-resources'){S.actions={...S.actions,mining_resources:body.resources};
       return {json:async()=>({accepted:true,resources:body.resources})};}
+    if(url==='/api/auto-repair'){S.actions={...S.actions,auto_repair:body.enabled};
+      return {json:async()=>({accepted:true,enabled:body.enabled})};}
     const reply=S.replies[body.action]||{accepted:true};
     if(body.action==='enable_manual_actions' && reply.accepted){S.startup={...S.startup,action_control:{enabled:true,paused:false}};
       if(S.actions)S.actions={...S.actions,paused:false};}
@@ -151,6 +153,14 @@ const scenarios={
     S.actions=farm();await poll();assert.equal(el('t-Platforms').disabled,false);await click('m-mining');
     assert.equal(el('k-auto_mine').hidden,false);assert.equal(el('k-spectris_farm').hidden,true);
     assert.equal(el('graph-title').textContent.startsWith('Auto-mine loop'),true);
+  },
+  async auto_repair_switch_shows_and_sets_the_one_setting(){
+    // Every farm reads one auto-repair switch; the panel shows it and writes to it (as the CLI).
+    await boot(connected(),readyActions({auto_repair:false}));
+    assert.equal(el('auto-repair').checked,false);
+    posts.length=0;el('auto-repair').checked=true;el('auto-repair').fire('change');await flush();
+    assert.deepEqual(posts,[{url:'/api/auto-repair',body:{enabled:true}}]);
+    await poll();assert.equal(el('auto-repair').checked,true);
   },
   async mining_needs_a_resource_and_sends_the_chosen_ones(){
     // The toggles show the dashboard's one selection (the CLI's too) and write to it.
@@ -328,7 +338,7 @@ const scenarios={
     assert.equal(el('loop-stay').classes.has('hit'),true,'re-firing at the same target lights the stay path');
     S.actions=running({step:'select',kills:3,bursts:11,skipped:1,checked:true,engaged:null,last_outcome:'killed',
       last:{fire:true,distance:1205,reason:'target_in_range'}});await poll();
-    assert.equal(el('loop-pause').textContent,'Killed → back to 1');assert.equal(el('loop-watch').textContent,'HP read 1–2 s after each burst');
+    assert.equal(el('loop-pause').textContent,'Killed → back to 1');assert.equal(el('loop-watch').textContent,'HP read every 1–2 s');
     S.actions=running({step:'pause',fired:3,skipped:2,checked:true,max_range:2500,last:{fire:false,distance:null,reason:'no_target'}});await poll();
     assert.deepEqual(loopNow(),['pause']);assert.equal(el('loop-check').textContent,'No target');assert.equal(el('loop-skip').classes.has('hit'),true);
     // Squad targets: every squadmate's target checked, none close enough.

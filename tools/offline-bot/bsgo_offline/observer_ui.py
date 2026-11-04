@@ -413,6 +413,8 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                UnattachedStartup())
     actions_lock = Lock()
     mining = MiningSelection(Path(runs_root) / "mining-resources.json")
+    from .auto_repair import SETTING_FILE, RepairSetting
+    repair = RepairSetting(Path(runs_root) / SETTING_FILE)
 
     def mode_snapshot():
         state = controller.snapshot()
@@ -425,7 +427,7 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
         return state
 
     def action_status():
-        state = {**actions.actions_snapshot(), "mining_resources": mining.get()}
+        state = {**actions.actions_snapshot(), "mining_resources": mining.get(), "auto_repair": repair.get()}
         mode = controller.snapshot()
         artifacts = state.get("action_artifacts")
         if isinstance(artifacts, dict):
@@ -616,6 +618,9 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
             if request.path == "/api/mining-resources":
                 self._json(200, {"resources": mining.get()})
                 return
+            if request.path == "/api/auto-repair":
+                self._json(200, {"enabled": repair.get()})
+                return
             if request.path == "/api/manual-actions":
                 try:
                     payload = action_status()
@@ -684,7 +689,7 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                 return
             path = urlsplit(self.path).path
             if path not in ("/api/control-mode", "/api/manual-actions", "/api/startup", "/api/features", "/api/npc-farm",
-                            "/api/mining-resources",
+                            "/api/mining-resources", "/api/auto-repair",
                             "/api/dock"):
                 self._json(404, {"error": "not_found"})
                 return
@@ -700,6 +705,12 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                 self._json(400, {"error": "invalid_mode_request"})
                 return
             try:
+                if path == "/api/auto-repair":
+                    if not isinstance(data, dict) or set(data) != {"enabled"} or not repair.set(data["enabled"]):
+                        self._json(400, {"error": "invalid_auto_repair"})
+                        return
+                    self._json(200, {"accepted": True, "enabled": repair.get()})
+                    return
                 if path == "/api/mining-resources":
                     if not isinstance(data, dict) or set(data) != {"resources"} or not mining.set(data["resources"]):
                         self._json(400, {"error": "invalid_mining_resources"})

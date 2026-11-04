@@ -202,7 +202,7 @@
     <ol class="loop" id="npc-loop" aria-label="Auto-fight loop">
       <li data-step="select"><i>1</i><b>Pick a squad target</b><small id="loop-select">Squadmates in order, first in range</small></li>
       <li data-step="check"><i>2</i><b>Check target</b><small id="loop-check">In range, not an asteroid</small><span class="skip" id="loop-skip">none → 5</span></li>
-      <li data-step="fire"><i>3</i><b>Fire burst</b><small id="loop-fire">G, F on · G, F off · 100–500 ms apart</small></li>
+      <li data-step="fire"><i>3</i><b>Fire burst</b><small id="loop-fire">G, F on while it lives · 100–500 ms apart</small></li>
       <li data-step="watch"><i>4</i><b>Watch target</b><small id="loop-watch">HP read 1–2 s after each burst</small><span class="skip" id="loop-stay">HP dropping → 3</span></li>
       <li data-step="pause"><i>5</i><b>Next enemy</b><small id="loop-pause">When it dies, stalls or leaves range</small></li>
     </ol>
@@ -228,7 +228,9 @@
     <div class="target" id="target">No target selected.</div>
   </section>
 
-  <div class="foot"><span id="hotkeys">Hotkeys starting…</span><button id="full">Full dashboard ›</button></div>
+  <div class="foot"><span id="hotkeys">Hotkeys starting…</span>
+    <label title="Every farm clicks the hull repair 1,000 below full, at most once a minute"><input type="checkbox" id="auto-repair" checked>Auto-repair</label>
+    <button id="full">Full dashboard ›</button></div>
 
 <script>
 'use strict';
@@ -255,6 +257,12 @@ const FARM=['Platforms','Drones'];
 function farmChoice(){ return FARM.filter(t=>$('t-'+t).checked); }
 function loadFarmChoice(){ let saved=null; try { saved=JSON.parse(localStorage.getItem('wingman-farm')||'null'); } catch {}
   for(const t of FARM) $('t-'+t).checked=Array.isArray(saved)?saved.includes(t):true; }
+// One auto-repair switch for every farm, stored by the server (the CLI sets the same one).
+let repairWriting=false;
+async function saveRepair(){ repairWriting=true;
+  try { const d=await post('/api/auto-repair',{enabled:$('auto-repair').checked}); $('auto-repair').checked=d.enabled; }
+  catch { notice('The auto-repair switch did not save. Try again.'); }
+  repairWriting=false; }
 function saveFarmChoice(){ try { localStorage.setItem('wingman-farm',JSON.stringify(farmChoice())); } catch {} }
 const READY_LINE={mining:'Press F11 to auto-scan or F9 to scan this view.',npc:'Press F9 to start Auto-fight.',spectris:'Press F9 to start Spectris farm.',gemino:'Press F9 to start Gemino farm.'};
 // Gemino farm is Spectris farm hunting blue (Colonial) NPCs of any HP.
@@ -438,15 +446,15 @@ function renderLoop(){
   for(const li of $('npc-loop').children) li.classList.toggle('now',!!loop && li.dataset.step===loop.step);
   if(loop){
     const range=Number.isFinite(loop.max_range)?fmt(loop.max_range):'2,500';
-    if(Array.isArray(loop.gap_ms)) $('loop-fire').textContent=`G, F on · G, F off · ${loop.gap_ms[0]}–${loop.gap_ms[1]} ms apart`;
+    if(Array.isArray(loop.gap_ms)) $('loop-fire').textContent=`G, F on while it lives · ${loop.gap_ms[0]}–${loop.gap_ms[1]} ms apart`;
     const e=loop.engaged, outcome={killed:'Killed',gone:'Target gone',switched:'Target switched',out_of_range:'Left range',
       no_damage:`No damage ${loop.stall_s||8} s`,unreadable:'HP unreadable'}[loop.last_outcome];
     $('loop-watch').textContent=e&&Number.isFinite(e.hp)&&Number.isFinite(e.max)
-      ? `HP ${fmt(e.hp)} / ${fmt(e.max)}${e.best<e.max?' · dropping':''}` : e ? 'HP not readable yet' : 'HP read 1–2 s after each burst';
+      ? `HP ${fmt(e.hp)} / ${fmt(e.max)}${e.best<e.max?' · dropping':''}` : e ? 'HP not readable yet' : 'HP read every 1–2 s';
     $('loop-stay').classList.toggle('hit',!!e && loop.step==='fire');
     $('loop-pause').textContent=outcome?`${outcome} → back to 1`:'When it dies, stalls or leaves range';
     const last=loop.last, tried=Array.isArray(last?.tried)?last.tried.length:0;
-    $('loop-select').textContent=loop.selector==='x'?'Press X':last?.fire&&Number.isFinite(last.slot)
+    $('loop-select').textContent=last?.fire&&Number.isFinite(last.slot)
       ?`Squadmate ${last.slot}'s target`:'Squadmates in order, first in range';
     $('loop-check').textContent=!loop.checked?'Not checked':!last?`Target within ${range} m?`:
       last.fire?`${fmt(last.distance)} m · in range`:({no_target:'No target',out_of_range:`${fmt(last.distance)} m · too far`,
@@ -460,7 +468,7 @@ function renderLoop(){
   } else {
     $('loop-select').textContent='Squadmates in order, first in range';
     $('loop-check').textContent='In range, not an asteroid'; $('loop-skip').classList.remove('hit'); $('loop-stay').classList.remove('hit');
-    $('loop-watch').textContent='HP read 1–2 s after each burst'; $('loop-pause').textContent='When it dies, stalls or leaves range';
+    $('loop-watch').textContent='HP read every 1–2 s'; $('loop-pause').textContent='When it dies, stalls or leaves range';
     $('loop-stats').textContent=running?'Starting…':'Not running.';
   }
 }
@@ -775,6 +783,7 @@ async function refresh(){
     const [s,a,d]=await Promise.all([getJson('/api/startup'),getJson('/api/manual-actions'),getJson('/api/dock').catch(()=>null)]);
     startup=s; actions=a.routines?a:null; dock=d&&d.hotkeys?d:null; statusOk=true;
     showMineChoice(a.mining_resources);
+    if(!repairWriting && typeof a.auto_repair==='boolean') $('auto-repair').checked=a.auto_repair;
     // A routine that ends on its own reports how it ended; never fall silently back to Ready.
     const active=activeRoutine();
     if(active) lastActive=active;
@@ -810,6 +819,7 @@ $('fitlink').addEventListener('click',()=>stateAction('fit'));
 for(const r of MINE) $('r-'+r).addEventListener('change',()=>{ saveMineChoice(); render(); });
 loadFarmChoice();
 for(const t of FARM) $('t-'+t).addEventListener('change',()=>{ saveFarmChoice(); render(); });
+$('auto-repair').addEventListener('change',saveRepair);
 $('c-safe').addEventListener('change',e=>{ if(e.target.checked) bindCheck(); else clearChecks(); render(); });
 for(const id of ['c-corridor','c-heading','c-point']) $(id).addEventListener('change',render);
 $('full').addEventListener('click',()=>window.open('/','wingman-dashboard'));

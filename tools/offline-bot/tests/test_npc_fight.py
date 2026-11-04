@@ -1,12 +1,14 @@
-"""Experimental fight loop with a fake dispatcher; no native window or game calls.
+"""Squad fight loop with a fake dispatcher; no native window or game calls.
 
-Targets come from squadmates' target buttons by default; the older X loop is
-still covered with selector="x".
+Targets come from squadmates' target buttons; G and F stay on while a target lives,
+read back off the weapon slots' outline (faked by SquadScene).
 """
 from threading import Event, Lock, Thread
-import random
 import time
 import unittest
+from unittest.mock import patch
+
+from PIL import Image
 
 from bsgo_offline.native_input import DeliveryRecord
 from bsgo_offline.npc_fight import run_npc_fight
@@ -83,12 +85,33 @@ class SquadScene:
     """
     POINTS = {slot: (300 + slot, 200 + slot) for slot in range(1, 10)}
 
-    def __init__(self, targets, buttons=None, on_click=None):
+    GUNS, ROCKETS = (1, 8), (2, 3, 4, 5, 6, 7)  # the Gemino loadout: lasers in 1 and 8
+
+    def __init__(self, targets, buttons=None, on_click=None, hull=5005):
         self.targets, self.on_click_hook = targets, on_click
         self.buttons = sorted(targets) if buttons is None else buttons
         self.selected, self.sequence, self.clicks = None, 0, []
+        self.hull, self.dispatcher, self.seen = hull, None, 0
+        self.on = {"G": False, "F": False}  # what the slot outlines show
+        self.repair_clicks = []
+
+    def slot_states(self, image, scale):
+        """G and F toggle what they fire; the game clears both when the selected target dies."""
+        keys = self.dispatcher.keys if self.dispatcher else []
+        for key in keys[self.seen:]:
+            if key in self.on:
+                self.on[key] = not self.on[key]
+        self.seen = len(keys)
+        card = self.targets.get(self.selected)
+        if card is None or card.get("current_hp") == 0:
+            self.on = {"G": False, "F": False}
+        lit = (self.GUNS if self.on["G"] else ()) + (self.ROCKETS if self.on["F"] else ())
+        return {slot: {"active": slot in lit, "in_arc": True} for slot in range(1, 9)}
 
     def click(self, point):
+        if tuple(point) not in self.POINTS.values():
+            self.repair_clicks.append(tuple(point))
+            return
         self.selected = next(slot for slot, at in self.POINTS.items() if at == tuple(point))
         self.clicks.append(self.selected)
         if self.on_click_hook:
@@ -104,64 +127,165 @@ class SquadScene:
                   "distance": FieldValue(card["distance"] if card else None, at, bool(card),
                                          None if card else "unreadable"),
                   "asteroid_selected": FieldValue(False, at),
-                  "selected_target": FieldValue(card or {"present": None}, at)}
+                  "selected_target": FieldValue(card or {"present": None}, at),
+                  "hull_current": FieldValue(self.hull, at), "hull_max": FieldValue(5005, at),
+                  "hud_scale": FieldValue({"scale": 1.0}, at)}
         return Snapshot(self.sequence, 1, self.sequence, at, at, "largehud-20261003", (2560, 1440), fields)
 
 
 class NpcFightTests(unittest.TestCase):
-    def run_loop(self, directory, **options):
-        made, fail_on = [], options.pop("fail_on", None)
+    def run_squad(self, directory, scene, *, stop_when=None, timeout=6., fail_on=None, **options):
+        made, stop = [], directory / "stop.request"
+        deadline = time.monotonic() + timeout
         def factory(backend, journal):
-            made.append(KeyDispatcher(backend, fail_on=fail_on))
+            made.append(KeyDispatcher(backend, fail_on=fail_on, on_click=scene.click))
+            scene.dispatcher = made[0]
             return made[0]
-        options.setdefault("selector", "x")
-        result = run_npc_fight(directory / "run", dispatcher_factory=factory, configuration={"fixture": True},
-            profile="largehud-20261003", frame_size=(2560, 1440), cancel_file=directory / "stop.request",
-            scope="synthetic", **options)
-        return result, made[0]
+        def observe():
+            if stop_when and stop_when(scene) or time.monotonic() > deadline:
+                stop.write_text("done", encoding="utf-8")
+            return scene()
+        options = {"gap": (.05, .05), "delay": (.2, .2), "confirm_timeout": .6, "settle": 0,
+                   "frame": lambda: Image.new("RGB", (2560, 1440)), "gun_slots": scene.GUNS,
+                   "rocket_slots": scene.ROCKETS, **options}
+        with patch("bsgo_offline.weapon_slots.slot_states", side_effect=scene.slot_states):
+            result = run_npc_fight(directory / "run", dispatcher_factory=factory, configuration={},
+                profile="largehud-20261003", frame_size=(2560, 1440), cancel_file=stop,
+                scope="synthetic", observe=observe, **options)
+        return result, made[0].keys
 
-    def test_cycles_press_x_g_f_g_with_bounded_random_waits(self):
-        waits = []
-        class Recording(random.Random):
-            def uniform(self, a, b):
-                waits.append((a, b))
-                return a
+    def test_squad_fires_at_the_first_target_in_range_and_skips_the_rest(self):
+        scene = SquadScene({1: npc(2000, distance=3100), 3: npc(2000, distance=900), 6: npc(2000, distance=600)})
         with scratch_directory() as directory:
-            started = time.monotonic()
-            result, dispatcher = self.run_loop(directory, gap=(.1, .3), delay=(.2, .3), max_cycles=2, rng=Recording())
-            self.assertEqual(result["state"], "recorded", result)
-            self.assertEqual(dispatcher.keys, ["X", "G", "F", "G", "F", "X", "G", "F", "G", "F"])
-            self.assertEqual(result["presses"], {"X": 2, "G": 4, "F": 4})
-            self.assertFalse(result["guns_left_on"])
-            gaps = [(.1, .3)] * 5
-            self.assertEqual(waits, gaps + [(.2, .3)] + gaps, "a gap before every key, a pause between cycles")
-            self.assertGreaterEqual(time.monotonic() - started, .4)
-            self.assertTrue(all(result["shutdown"].values()))
+            result, keys = self.run_squad(directory, scene, stop_when=lambda scene: scene.on["F"], stall_seconds=5)
+        self.assertEqual(result["state"], "recorded", result)
+        self.assertEqual(scene.clicks, [1, 3], "slot 6 is never tried once slot 3 is in range")
+        self.assertEqual(keys[:4], ["click", "click", "G", "F"])
+        last = result["last_target"]
+        self.assertEqual((last["slot"], last["distance"], last["fire"]), (3, 900, True))
+        self.assertEqual(last["tried"], [{"slot": 1, "reason": "out_of_range", "distance": 3100}])
 
-    def test_cancel_stops_before_the_next_key(self):
+    def test_weapons_stay_on_while_the_target_loses_hp_and_nothing_is_pressed_when_it_dies(self):
+        # The user: keep weapons on for as long as there is a target to shoot.
+        target = npc(2000)
+        scene = SquadScene({2: target})
+        looks = [0]
+        def hp_drops(scene):
+            looks[0] += 1
+            if scene.on["G"]:
+                target["current_hp"] = max(0, target["current_hp"] - 400)
+            return target["current_hp"] == 0 and looks[0] > 12
         with scratch_directory() as directory:
-            stop = directory / "stop.request"
-            def cancel_after_first(cycle):
-                stop.write_text("stop", encoding="utf-8")
-            result, dispatcher = self.run_loop(directory, delay=(.2, .2), on_cycle=cancel_after_first)
-            self.assertEqual(dispatcher.keys, ["X", "G", "F", "G", "F"])
-            self.assertTrue(result["cancel_requested"])
-            self.assertEqual(result["reason"], "stopped")
+            result, keys = self.run_squad(directory, scene, stop_when=hp_drops, stall_seconds=5)
+        self.assertEqual([key for key in keys if key != "click"], ["G", "F"], "on once; the kill stops them in the game")
+        self.assertIn({"slot": 2, "reason": "dead", "distance": 900}, result["last_target"]["tried"],
+                      "its button outlived the kill: checked, not fired at")
+        self.assertEqual(result["kills"], 1)
+        self.assertFalse(result["guns_left_on"] or result["rockets_left_on"])
 
-    def test_stop_during_the_burst_still_turns_the_guns_off(self):
+    def test_a_toggle_the_game_dropped_mid_fight_goes_back_on(self):
+        target = npc(2000)
+        scene = SquadScene({2: target})
+        dropped = [False]
+        def drop_rockets_once(scene):
+            if scene.on["F"] and not dropped[0]:
+                dropped[0] = True
+                scene.on["F"] = False  # the game cleared it (a reload, a switch)
+            target["current_hp"] -= 50
+            return scene.dispatcher is not None and scene.dispatcher.keys.count("F") >= 2
         with scratch_directory() as directory:
-            stop = directory / "stop.request"
-            calls = []
-            class StopMidBurst(random.Random):
-                def uniform(self, a, b):
-                    calls.append((a, b))
-                    if len(calls) == 3:  # the gap after G turned the guns on
-                        stop.write_text("stop", encoding="utf-8")
-                    return a
-            result, dispatcher = self.run_loop(directory, gap=(.1, .3), delay=(.2, .2), rng=StopMidBurst())
-            self.assertEqual(dispatcher.keys, ["X", "G", "G"])
-            self.assertFalse(result["guns_left_on"])
-            self.assertTrue(result["cancel_requested"])
+            result, keys = self.run_squad(directory, scene, stop_when=drop_rockets_once, stall_seconds=5)
+        self.assertEqual(keys[:4], ["click", "G", "F", "F"], "only F is pressed again")
+
+    def test_a_target_given_up_alive_has_its_weapons_switched_off(self):
+        # Slot 1's target never loses HP; the weapons would keep firing at it after the next pick.
+        scene = SquadScene({1: npc(2000), 3: npc(1800)})
+        with scratch_directory() as directory:
+            result, keys = self.run_squad(directory, scene, stall_seconds=.4,
+                                          stop_when=lambda scene: len(scene.clicks) >= 2)
+        self.assertEqual(result["outcomes"].get("no_damage"), 1, result)
+        self.assertEqual(keys[:5], ["click", "G", "F", "G", "F"], "on, then off when given up")
+        self.assertEqual(scene.clicks[:2], [1, 3], "the next pass starts after the abandoned squadmate")
+
+    def test_a_stop_mid_fight_still_switches_the_weapons_off(self):
+        scene = SquadScene({2: npc(2000)})
+        with scratch_directory() as directory:
+            result, keys = self.run_squad(directory, scene, stall_seconds=5,
+                                          stop_when=lambda scene: scene.on["G"] and scene.on["F"])
+        self.assertEqual(keys, ["click", "G", "F", "G", "F"])
+        self.assertFalse(result["guns_left_on"] or result["rockets_left_on"])
+        self.assertTrue(result["cancel_requested"])
+
+    def test_without_a_loadout_it_keeps_its_own_record_of_the_toggles(self):
+        scene = SquadScene({2: npc(2000)})
+        with scratch_directory() as directory:
+            result, keys = self.run_squad(directory, scene, stall_seconds=5, gun_slots=(), rocket_slots=(),
+                                          stop_when=lambda scene: scene.dispatcher is not None
+                                          and scene.dispatcher.keys.count("F") >= 1)
+        self.assertEqual(keys, ["click", "G", "F", "G", "F"])
+
+    def test_a_hull_1000_below_full_clicks_the_repair(self):
+        scene = SquadScene({}, buttons=[], hull=3800)
+        with scratch_directory() as directory:
+            result, keys = self.run_squad(directory, scene, timeout=1.)
+        self.assertEqual(scene.repair_clicks, [(2560 - 333, 1440 - 111)])
+        self.assertEqual(result["repairs"], 1)
+
+    def test_auto_repair_off_never_clicks_it(self):
+        scene = SquadScene({}, buttons=[], hull=3800)
+        with scratch_directory() as directory:
+            self.run_squad(directory, scene, timeout=1., repair_enabled=lambda: False)
+        self.assertEqual(scene.repair_clicks, [])
+
+    def test_squad_button_gone_after_a_click_is_not_clicked(self):
+        # Slot 3's squadmate drops their target while slot 1 is being checked.
+        scene = SquadScene({1: npc(2000, distance=3100), 3: npc(2000), 6: npc(2000, distance=1500)},
+                           buttons=lambda scene: [1, 6] if scene.clicks else [1, 3, 6])
+        with scratch_directory() as directory:
+            result, keys = self.run_squad(directory, scene, stall_seconds=5, stop_when=lambda scene: scene.on["F"])
+        self.assertEqual(scene.clicks, [1, 6])
+        self.assertEqual([row["reason"] for row in result["last_target"]["tried"]], ["out_of_range", "button_gone"])
+        self.assertEqual(result["last_target"]["slot"], 6)
+
+    def test_squad_with_nothing_in_range_pauses_and_starts_over(self):
+        scene = SquadScene({1: npc(2000, distance=3100), 2: npc(2000, distance=4000)})
+        with scratch_directory() as directory:
+            result, keys = self.run_squad(directory, scene, stop_when=lambda scene: len(scene.clicks) >= 4)
+        self.assertEqual(scene.clicks[:4], [1, 2, 1, 2])
+        self.assertNotIn("G", keys)
+        self.assertGreaterEqual(result["skipped"].get("no_squad_target_in_range", 0), 1, result)
+        self.assertEqual(result["reason"], "stopped")
+
+    def test_squad_without_buttons_never_clicks(self):
+        scene = SquadScene({}, buttons=[])
+        with scratch_directory() as directory:
+            result, keys = self.run_squad(directory, scene, stop_when=lambda scene: scene.sequence >= 3)
+        self.assertEqual(keys, [])
+        self.assertGreaterEqual(result["skipped"].get("no_squad_targets", 0), 1, result)
+        self.assertEqual(result["last_target"]["reason"], "no_squad_targets")
+
+    def test_rescaled_hud_is_the_skip_reason(self):
+        class Rescaled(SquadScene):
+            def __call__(self):
+                snapshot = super().__call__()
+                at, fields = snapshot.acquired_at, dict(snapshot.fields)
+                fields["squad_targets"] = FieldValue(None, at, False, "unreadable")
+                fields["hud_layout"] = FieldValue({"status": "mismatch"}, at)
+                return Snapshot(snapshot.sequence, 1, snapshot.sequence, at, at, "largehud-20261003",
+                                (2560, 1440), fields)
+        scene = Rescaled({}, buttons=[])
+        with scratch_directory() as directory:
+            result, keys = self.run_squad(directory, scene, stop_when=lambda scene: scene.sequence >= 3)
+        self.assertEqual(keys, [])
+        self.assertEqual(result["last_target"]["reason"], "hud_layout_mismatch")
+
+    def test_refused_key_ends_the_loop_with_its_cause(self):
+        scene = SquadScene({2: npc(2000)})
+        with scratch_directory() as directory:
+            result, keys = self.run_squad(directory, scene, fail_on="G", stall_seconds=5)
+        self.assertEqual(result["state"], "blocked")
+        self.assertIn("Target window is not foreground", result["reason"])
+        self.assertEqual(keys, ["click"])
 
     def test_controller_pause_after_guns_on_still_delivers_the_off_press(self):
         from bsgo_offline.manual_routines import GuardedManualRoutines
@@ -171,7 +295,7 @@ class NpcFightTests(unittest.TestCase):
             scene = SquadScene({2: npc(2000)})
             def factory(backend, journal):
                 made.append(KeyDispatcher(backend, on_click=scene.click))
-                return made[0]
+                return made[-1]
             def delivered(record, outcome):
                 if record.key == "G" and record.kind == "key_down" and outcome == "injected":
                     paused[0] = True  # F8 lands while the guns are on
@@ -179,269 +303,25 @@ class NpcFightTests(unittest.TestCase):
             routines = GuardedManualRoutines(source_factory=None, recognizer_factory=None,
                 dispatcher_factory=factory, profile="largehud-20261003", window_id="1:2",
                 frame_size=(2560, 1440), scope="synthetic", snapshot_provider=scene)
-            result = routines("npc_fight", output=directory / "run", cancel_file=cancel,
-                expected_target=None, assessment={}, on_progress=lambda path: None,
-                on_delivery=delivered, may_deliver=lambda: not paused[0])
-            self.assertEqual(made[0].keys, ["click", "G", "G"])
+            with patch("bsgo_offline.loadout.read_loadout", return_value={}):
+                result = routines("npc_fight", output=directory / "run", cancel_file=cancel,
+                    expected_target=None, assessment={}, on_progress=lambda path: None,
+                    on_delivery=delivered, may_deliver=lambda: not paused[0])
+            self.assertEqual(made[-1].keys, ["click", "G", "G"])
             self.assertEqual(scene.clicks, [2])
             self.assertFalse(result["guns_left_on"])
             self.assertTrue(result["cancel_requested"])
 
-    def test_refused_key_ends_the_loop_with_its_cause(self):
-        with scratch_directory() as directory:
-            result, dispatcher = self.run_loop(directory, delay=(.2, .2), fail_on="G", max_cycles=5)
-            self.assertEqual(result["state"], "blocked")
-            self.assertIn("Target window is not foreground", result["reason"])
-            self.assertEqual(dispatcher.keys, ["X"])
-
-    def test_target_check_after_x_decides_whether_to_fire(self):
-        # Each X gets the next scene from this list, captured after the press.
-        scenes = [{"distance": 886, "asteroid_selected": False},
-                  {"distance": None, "asteroid_selected": False},
-                  {"distance": 3100, "asteroid_selected": False},
-                  {"distance": 700, "asteroid_selected": True},
-                  "stale",
-                  {"distance": 1449, "asteroid_selected": False}]
-        current = {"scene": None, "x_at": 0.}
-        sequence = [0]
-        def observe():
-            scene = current["scene"]
-            sequence[0] += 1
-            at = current["x_at"] - 1 if scene == "stale" else time.monotonic()
-            values = {} if scene == "stale" else scene
-            fields = {name: FieldValue(value, at, value is not None, None if value is not None else "unreadable")
-                      for name, value in values.items()}
-            return Snapshot(sequence[0], 1, sequence[0], at, at, "largehud-20261003", (2560, 1440), fields)
-        with scratch_directory() as directory:
-            made = []
-            def factory(backend, journal):
-                dispatcher = KeyDispatcher(backend)
-                def run():
-                    # Advance the scene whenever X is delivered.
-                    while not dispatcher.stop_event.is_set():
-                        record = backend.get_action(timeout=.01)
-                        if record is None:
-                            continue
-                        permitted = (record.kind == "key_up" and record.key in dispatcher.held) or backend.delivery_allowed(record)
-                        outcome = "injected" if permitted else "skipped_dependency"
-                        if permitted and record.kind == "key_down":
-                            dispatcher.held.add(record.key)
-                            dispatcher.keys.append(record.key)
-                            if record.key == "X":
-                                current["scene"] = scenes[dispatcher.keys.count("X") - 1]
-                                current["x_at"] = time.monotonic()
-                        elif permitted:
-                            dispatcher.held.discard(record.key)
-                        with dispatcher.lock:
-                            dispatcher.rows.append(DeliveryRecord(record.sequence, time.monotonic(), record.kind,
-                                outcome, 1, 1 if permitted else 0, 0))
-                        backend.report_delivery(record, outcome)
-                dispatcher.run = run
-                made.append(dispatcher)
-                return dispatcher
-            stop = directory / "stop.request"
-            def after_x_count():
-                if made and made[0].keys.count("X") >= len(scenes):
-                    stop.write_text("done", encoding="utf-8")
-            result = run_npc_fight(directory / "run", dispatcher_factory=factory, configuration={},
-                profile="largehud-20261003", frame_size=(2560, 1440), cancel_file=stop, scope="synthetic",
-                delay=(.2, .2), observe=observe, confirm_timeout=.6, selector="x",
-                max_range=2500, on_cycle=lambda n: after_x_count())
-            keys = made[0].keys
-            self.assertEqual(keys[:5], ["X", "G", "F", "G", "F"], "886 m fires")
-            self.assertEqual(keys.count("X"), len(scenes))
-            self.assertEqual(result["fired"], 2, result)
-            self.assertEqual(result["skipped"], {"no_target": 1, "out_of_range": 1,
-                                                 "asteroid_selected": 1, "no_fresh_image": 1})
-            self.assertEqual(result["presses"]["G"], 4)
-            self.assertEqual(result["last_target"]["distance"], 1449)
-            self.assertFalse(result["guns_left_on"])
-            import json
-            loop = json.loads((directory / "run" / "status.json").read_text(encoding="utf-8"))["execution"]["loop"]
-            self.assertEqual((loop["fired"], loop["skipped"], loop["checked"]), (2, 4, True))
-            self.assertIn(loop["step"], ("select", "check", "fire", "pause"))
-
-    def test_rescaled_hud_is_the_skip_reason_instead_of_no_target(self):
-        made, sequence, stop = [], [0], []
-        layouts = iter([{"status": "confirming"}, {"status": "mismatch", "reason": "hud_layout_mismatch"}])
-        def observe():
-            if made and made[0].keys.count("X") >= 2:
-                stop[0].write_text("done", encoding="utf-8")
-            at = time.monotonic() + .05  # clearly after X even on a coarse clock
-            sequence[0] += 1
-            layout = next(layouts, {"status": "mismatch", "reason": "hud_layout_mismatch"})
-            fields = {"distance": FieldValue(None, at, False, "distance_geometry_incomplete"),
-                      "asteroid_selected": FieldValue(False, at),
-                      "hud_layout": FieldValue(layout, at)}
-            return Snapshot(sequence[0], 1, sequence[0], at, at, "largehud-20261003", (2560, 1440), fields)
-        with scratch_directory() as directory:
-            stop.append(directory / "stop.request")
-            def factory(backend, journal):
-                made.append(KeyDispatcher(backend))
-                return made[0]
-            result = run_npc_fight(directory / "run", dispatcher_factory=factory, configuration={},
-                profile="largehud-20261003", frame_size=(2560, 1440), cancel_file=stop[0],
-                scope="synthetic", delay=(.2, .2), observe=observe, confirm_timeout=.6, settle=0,
-                selector="x")
-        self.assertEqual(made[0].keys.count("G"), 0, "nothing fires without a readable target")
-        self.assertEqual(result["skipped"], {"no_target": 1, "hud_layout_mismatch": 1}, result)
-        self.assertEqual(result["last_target"]["reason"], "hud_layout_mismatch")
-
-    def run_engagement(self, script, stop_after_x=3, **options):
-        """script(x_count, bursts_since_x) -> selected_target card dict or None.
-
-        The run stops at the X press number `stop_after_x`, so every test ends.
-        """
-        made, sequence, stop = [], [0], []
-        def observe():
-            keys = made[0].keys if made else []
-            x_count = keys.count("X")
-            if x_count >= stop_after_x and stop:
-                stop[0].write_text("done", encoding="utf-8")
-            since = keys[len(keys) - keys[::-1].index("X"):] if "X" in keys else []
-            at = time.monotonic()
-            card = script(x_count, since.count("G") // 2)
-            sequence[0] += 1
-            fields = {"distance": FieldValue(card["distance"] if card else None, at, bool(card),
-                                             None if card else "unreadable"),
-                      "asteroid_selected": FieldValue(False, at),
-                      "selected_target": FieldValue(card or {"present": None}, at)}
-            return Snapshot(sequence[0], 1, sequence[0], at, at, "largehud-20261003", (2560, 1440), fields)
-        with scratch_directory() as directory:
-            stop.append(directory / "stop.request")
-            def factory(backend, journal):
-                made.append(KeyDispatcher(backend))
-                return made[0]
-            result = run_npc_fight(directory / "run", dispatcher_factory=factory, configuration={},
-                profile="largehud-20261003", frame_size=(2560, 1440), cancel_file=directory / "stop.request",
-                scope="synthetic", gap=(.05, .05), delay=(.2, .2), observe=observe, confirm_timeout=.6,
-                settle=0, selector="x", **options)
-            return result, made[0].keys
-
-    npc = staticmethod(npc)
-
-    def test_stays_on_a_target_while_hp_drops_and_moves_on_when_it_dies(self):
-        drops = [2000, 1500, 900, 300, 0]
-        def script(x_count, bursts):
-            if x_count == 1:
-                return self.npc(drops[min(bursts, 4)])
-            return self.npc(3000, 3000, 1200)  # second target never loses HP
-        result, keys = self.run_engagement(script, stall_seconds=.7)
-        # Four bursts take target 1 from 2000 to 0 HP with no X in between, then X.
-        first = keys[:keys.index("X", 1)]
-        self.assertEqual(first, ["X"] + ["G", "F", "G", "F"] * 4)
-        self.assertEqual(result["kills"], 1)
-        self.assertEqual(result["outcomes"].get("killed"), 1)
-        self.assertFalse(result["guns_left_on"])
-
-    def test_target_without_damage_is_abandoned_after_the_stall_time(self):
-        result, keys = self.run_engagement(lambda x, b: self.npc(2000), stall_seconds=.5)
-        self.assertGreaterEqual(keys.count("X"), 2, "no damage means move on with X")
-        self.assertGreaterEqual(result["outcomes"].get("no_damage", 0), 1)
-        self.assertEqual(result["kills"], 0)
-
-    def test_vanished_damaged_target_counts_as_a_kill_and_a_switch_ends_it(self):
-        def script(x_count, bursts):
-            if x_count == 1:
-                return self.npc(1200) if bursts < 2 else None  # card gone after damage
-            if x_count == 2:
-                return self.npc(800) if bursts < 1 else self.npc(5000, 5000)  # another target took over
-            return None
-        result, keys = self.run_engagement(script, stall_seconds=5)
-        self.assertEqual(result["outcomes"].get("gone"), 1)
-        self.assertEqual(result["outcomes"].get("switched"), 1)
-        self.assertEqual(result["kills"], 1)
-
-    def run_squad(self, directory, scene, **options):
-        made = []
-        def factory(backend, journal):
-            made.append(KeyDispatcher(backend, on_click=scene.click))
-            return made[0]
-        options = {"gap": (.05, .05), "delay": (.2, .2), "confirm_timeout": .6, "settle": 0, **options}
-        result = run_npc_fight(directory / "run", dispatcher_factory=factory, configuration={},
-            profile="largehud-20261003", frame_size=(2560, 1440), cancel_file=directory / "stop.request",
-            scope="synthetic", observe=scene, **options)
-        return result, made[0].keys
-
-    def test_squad_fires_at_the_first_target_in_range_and_skips_the_rest(self):
-        scene = SquadScene({1: npc(2000, distance=3100), 3: npc(2000, distance=900), 6: npc(2000, distance=600)})
-        with scratch_directory() as directory:
-            result, keys = self.run_squad(directory, scene, max_cycles=1)
-        self.assertEqual(result["state"], "recorded", result)
-        self.assertEqual(scene.clicks, [1, 3], "slot 6 is never tried once slot 3 is in range")
-        self.assertEqual(keys, ["click", "click", "G", "F", "G", "F"])
-        self.assertEqual(result["clicks"], 2)
-        self.assertEqual(result["presses"]["X"], 0)
-        last = result["last_target"]
-        self.assertEqual((last["slot"], last["distance"], last["fire"]), (3, 900, True))
-        self.assertEqual(last["tried"], [{"slot": 1, "reason": "out_of_range", "distance": 3100}])
-
-    def test_squad_button_gone_after_a_click_is_not_clicked(self):
-        # Slot 3's squadmate drops their target while slot 1 is being checked.
-        scene = SquadScene({1: npc(2000, distance=3100), 3: npc(2000), 6: npc(2000, distance=1500)},
-                           buttons=lambda scene: [1, 6] if scene.clicks else [1, 3, 6])
-        with scratch_directory() as directory:
-            result, keys = self.run_squad(directory, scene, max_cycles=1)
-        self.assertEqual(scene.clicks, [1, 6])
-        self.assertEqual([row["reason"] for row in result["last_target"]["tried"]], ["out_of_range", "button_gone"])
-        self.assertEqual(result["last_target"]["slot"], 6)
-
-    def test_squad_with_nothing_in_range_pauses_and_starts_over(self):
-        with scratch_directory() as directory:
-            stop = directory / "stop.request"
-            def stop_after_two_passes(scene):
-                if len(scene.clicks) >= 4:
-                    stop.write_text("done", encoding="utf-8")
-            scene = SquadScene({1: npc(2000, distance=3100), 2: npc(2000, distance=4000)},
-                               on_click=stop_after_two_passes)
-            result, keys = self.run_squad(directory, scene)
-        self.assertEqual(scene.clicks, [1, 2, 1, 2])
-        self.assertNotIn("G", keys)
-        self.assertEqual(result["skipped"], {"no_squad_target_in_range": 1}, result)
-        self.assertEqual(result["reason"], "stopped")
-
-    def test_squad_without_buttons_never_clicks(self):
-        with scratch_directory() as directory:
-            stop = directory / "stop.request"
-            def buttons(scene):
-                if scene.sequence >= 3:
-                    stop.write_text("done", encoding="utf-8")
-                return []
-            scene = SquadScene({}, buttons=buttons)
-            result, keys = self.run_squad(directory, scene)
-        self.assertEqual(keys, [])
-        self.assertGreaterEqual(result["skipped"].get("no_squad_targets", 0), 1, result)
-        self.assertEqual(result["last_target"]["reason"], "no_squad_targets")
-
-    def test_squad_moves_past_a_target_that_takes_no_damage(self):
-        with scratch_directory() as directory:
-            stop = directory / "stop.request"
-            def stop_at_second_click(scene):
-                if len(scene.clicks) >= 2:
-                    stop.write_text("done", encoding="utf-8")
-            # Slot 1's target never loses HP; slot 3's would.
-            scene = SquadScene({1: npc(2000), 3: npc(1800)}, on_click=stop_at_second_click)
-            result, keys = self.run_squad(directory, scene, stall_seconds=.4)
-        self.assertEqual(result["outcomes"], {"no_damage": 1}, result)
-        self.assertEqual(scene.clicks, [1, 3], "the next pass starts after the abandoned squadmate")
-
-    def test_squad_selector_needs_an_observation_feed(self):
+    def test_bounds_are_validated(self):
         with scratch_directory() as directory:
             with self.assertRaises(ValueError):
                 run_npc_fight(directory / "bad", dispatcher_factory=None, configuration={}, profile="p",
-                              frame_size=(2560, 1440), cancel_file=directory / "x")
-            with self.assertRaises(ValueError):
-                run_npc_fight(directory / "bad", dispatcher_factory=None, configuration={}, profile="p",
-                              frame_size=(2560, 1440), cancel_file=directory / "x", selector="tab",
-                              observe=lambda: None)
-
-    def test_delay_bounds_are_validated(self):
-        with scratch_directory() as directory:
+                              frame_size=(2560, 1440), cancel_file=directory / "x", observe=None)
             for options in ({"delay": (0, 1)}, {"delay": (2, 1)}, {"delay": (1, 11)}, {"delay": "1-2"},
                             {"gap": (0, .3)}, {"gap": (.3, .1)}, {"gap": (1, 6)}):
                 with self.assertRaises(ValueError):
                     run_npc_fight(directory / "bad", dispatcher_factory=None, configuration={},
-                        profile="p", frame_size=(1, 1), cancel_file=directory / "x", **options)
+                        profile="p", frame_size=(1, 1), cancel_file=directory / "x", observe=lambda: None, **options)
 
     def test_controller_starts_without_scene_token_and_respects_pause_and_owner(self):
         with scratch_directory() as directory:

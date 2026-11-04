@@ -6,6 +6,7 @@ panel applies (pause, ownership, still-scene tokens, delivery gates) still hold.
   python -m bsgo_offline.wingman status            # phase, game, control, routines, key fields
   python -m bsgo_offline.wingman shot out.png      # screenshot of the game's client area
   python -m bsgo_offline.wingman fit | retry | enable | pause
+  python -m bsgo_offline.wingman repair [on|off]            # show or set auto-repair (every farm)
   python -m bsgo_offline.wingman resources [Water Titanium]  # show or set what Auto-mine takes
   python -m bsgo_offline.wingman start scan_selected [--wait 20]
   python -m bsgo_offline.wingman start gemino_farm      # Spectris farm on blue NPCs of any HP
@@ -65,10 +66,17 @@ class Wingman:
                 "game": {k: (s.get("game") or {}).get(k) for k in
                          ("pid", "client_size", "screen_origin", "window_attached", "observation_reason")},
                 "control": control, "owner": a.get("ownership"), "mining_resources": a.get("mining_resources"),
+                "auto_repair": a.get("auto_repair"),
                 "routines": {n: {k: r.get(k) for k in ("active", "ready", "reason", "state", "phase",
                                                        "waiting_for", "result", "error") if r.get(k) is not None}
                              for n, r in (a.get("routines") or {}).items()},
                 "fields": {k: _value(fields.get(k)) for k in FIELDS if k in fields}}
+
+    def repair(self, state=None):
+        """Show or set the auto-repair switch (every farm reads it on each check)."""
+        if state:
+            return self.post("/api/auto-repair", {"enabled": state == "on"})
+        return self.get("/api/auto-repair")
 
     def resources(self, names=None):
         """The resources Auto-mine takes, the dashboard's one selection (the panel's toggles show
@@ -158,6 +166,8 @@ def main(argv=None):
     sub.choices["start"].add_argument("--resources", nargs="+", choices=("Tylium", "Water", "Titanium"),
                                       help="auto_mine: which resources to mine (also stored as the selection; "
                                            "left out, the stored selection is used)")
+    sub.add_parser("repair").add_argument("state", nargs="?", choices=("on", "off"),
+                                          help="auto-repair on or off; none: show")
     sub.add_parser("resources").add_argument("names", nargs="*", choices=("Tylium", "Water", "Titanium"),
                                              metavar="RESOURCE", help="Tylium, Water, Titanium; none: show")
     sub.choices["start"].add_argument("--targets", nargs="+", choices=("Platforms", "Drones"),
@@ -176,6 +186,7 @@ def main(argv=None):
     elif args.command == "enable": out = w.enable()
     elif args.command == "shot": out = w.shot(args.path, args.crop)
     elif args.command == "resources": out = w.resources(args.names)
+    elif args.command == "repair": out = w.repair(args.state)
     elif args.command == "stop": out = {k: v for k, v in w.stop(args.routine).items() if k != "state"}
     else:
         out = w.start(args.routine, args.resources, args.targets, args.prey, args.max_hp)

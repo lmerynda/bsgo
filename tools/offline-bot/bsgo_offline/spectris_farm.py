@@ -35,9 +35,7 @@ dies. While the hull is dropping the farm keeps fighting; it rests below `hull_r
 only when nothing is hitting it (live in Gemino, it rested while a 580-HP Elite Viper at
 430 m shot it to half hull).
 
-Repair: with the hull `repair_at` or more below full, the instant hull repair (the
-ability with a use count, third in the row under the weapon slots) is clicked; once
-per `repair_wait` seconds, and noted when the hull did not rise.
+Repair: the shared auto-repair (auto_repair.py), when its setting is on.
 
 Never pressed: F while any rocket slot fires, and any slot key at the end. A slot key with no live
 target would start firing at whatever is selected, so firing slots are left to
@@ -47,6 +45,7 @@ from collections import deque
 import math
 import time
 
+from .auto_repair import AutoRepair
 from .program import Program, run_program
 from .spectris_vision import hostile_markers, player_markers
 from .weapon_slots import SIDES, side_states, slot_states
@@ -56,8 +55,6 @@ PLATFORM_HP = 1250
 
 class PlayerNear(RuntimeError):
     """A blue (player) label within range: the farm ends."""
-# Native HUD px from the client's bottom-right corner to the instant hull repair's icon.
-REPAIR_OFFSET = (333, 111)
 # Until the start-up read of the rockets' tooltip (loadout.py): their 2026-10-29 range, 200 - 2688.89 m.
 ROCKET_RANGE = 2680.
 
@@ -71,7 +68,8 @@ class SpectrisFarm(Program):
                  look_interval=5., relook=8., poll=2., stall_seconds=120., settle=.4, follow=40, same_platform=80,
                  rocket_range=ROCKET_RANGE, hull_rest=.8, misclick=200, player_range=3000, player_jump=300,
                  pass_seconds=30., pass_metres=20, prey="yellow", hit=20, hit_window=8., rocket_speed=85.,
-                 repair_at=2000, repair_wait=60.):
+                 repair_at=1000, repair_wait=60., repair_enabled=lambda: True,
+                 rocket_slots=(1, 2, 3, 6, 7, 8), laser_slots=()):
         super().__init__()
         if not (platforms or drones) or prey not in ("yellow", "blue"):
             raise ValueError("targets")
@@ -82,7 +80,14 @@ class SpectrisFarm(Program):
         # m/s (the rockets' tooltip): the volley needs distance / speed to land. Live, a hull hit
         # 6 s after a volley at 2246 m (26 s of flight) came from another NPC, and G went on early.
         self.rocket_speed = rocket_speed
-        self.repair_at, self.repair_wait, self.repaired = repair_at, repair_wait, None  # (time, hull)
+        self.auto_repair = AutoRepair(enabled=repair_enabled, at=repair_at, wait=repair_wait)
+        # Which slots hold rockets and which the lasers G fires, from the loadout read at the start
+        # (lasers show an optimal range). Live in Gemino the lasers sat in 1 and 8 and rockets in
+        # 2-7: the farm took the lasers' outline for busy rockets and fired no rocket for 39 s.
+        self.rocket_slots, self.laser_slots = tuple(rocket_slots), tuple(laser_slots)
+        self.sides = {"left": tuple(s for s in rocket_slots if s <= 3),
+                      "right": tuple(s for s in rocket_slots if s >= 6)}
+        self.slots = {}  # the latest slot_states
         self.platform_hp, self.drone_max_hp = platform_hp, drone_max_hp
         self.platforms, self.drones = platforms, drones
         self.clicks_per_look, self.look_interval, self.poll = clicks_per_look, look_interval, poll
@@ -137,7 +142,8 @@ class SpectrisFarm(Program):
             raise PlayerNear(f"hostile_near: player at {min(again)} m")
         if near:
             self.decide("player_unconfirmed", distance=min(near))
-        return image, scale, side_states(slot_states(image, scale))
+        self.slots = slot_states(image, scale)
+        return image, scale, side_states(self.slots, self.sides)
 
     def hull_check(self, ship):
         if ship.hull_lost(ship.latest()):
@@ -152,31 +158,27 @@ class SpectrisFarm(Program):
         return True
 
     def repair(self, ship, hull, now):
-        maximum = ship.field(ship.latest(), "hull_max")
-        if self.repaired and now - self.repaired[0] >= 3 and self.repaired[1] is not None:
-            # The repair is instant: a hull that did not rise means the click did nothing.
-            if type(hull) in (int, float) and hull <= self.repaired[1]:
-                self.decide("repair_no_effect", hull=hull)
-            self.repaired = (self.repaired[0], None)
-        if type(hull) not in (int, float) or type(maximum) not in (int, float) or maximum - hull < self.repair_at:
-            return
-        if self.repaired and now - self.repaired[0] < self.repair_wait:
-            return
-        scale = ship.scale(ship.latest())
-        width, height = ship.capture().size
-        if not scale:
-            return
-        # Anchored to the bottom-right corner: 4K full screen, HUD 1.2975, it sat at (3408, 2016).
-        ship.click(round(width - REPAIR_OFFSET[0] * scale), round(height - REPAIR_OFFSET[1] * scale), "spectris_repair")
-        self.repaired = (now, hull)
-        self.counts["repairs"] = self.counts.get("repairs", 0) + 1
-        self.decide("repair_used", hull=hull, maximum=maximum)
+        snapshot = ship.latest()
+        def click(x, y):
+            ship.click(x, y, "spectris_repair")
+        if self.auto_repair.check(hull=hull, maximum=ship.field(snapshot, "hull_max"), scale=ship.scale(snapshot),
+                                  size=lambda: ship.capture().size, now=now, click=click, decide=self.decide):
+            self.counts["repairs"] = self.auto_repair.count
 
     def under_fire(self):
         """The hull dropped by more than `hit` within the window: an NPC is shooting us."""
         return len(self.hulls) > 1 and max(h for _, h in self.hulls) - self.hulls[-1][1] > self.hit
 
+    def lasers_firing(self):
+        """The laser slots' white outline, or None when the loadout named no lasers."""
+        return any(self.slots.get(slot, {}).get("active") for slot in self.laser_slots) if self.laser_slots else None
+
     def lasers_off(self, ship):
+        # G is a toggle the game also clears when the target dies: pressed only while they fire.
+        if self.lasers and self.lasers_firing() is False:
+            self.lasers = False
+            ship.cleanup_keys.discard("G")
+            self.decide("lasers_stopped")
         if self.lasers:
             ship.press("G", reason="spectris_lasers_off")
             self.lasers = False
@@ -200,7 +202,8 @@ class SpectrisFarm(Program):
         snapshot = ship.fresh(at + self.settle)
         card = ship.card(snapshot)
         image = ship.capture()
-        return marker, card, side_states(slot_states(image, scale))
+        self.slots = slot_states(image, scale)
+        return marker, card, side_states(self.slots, self.sides)
 
     def platform_side(self, marker):
         """The known platform this marker shows (by its label's range, else its spot), or None."""
@@ -222,7 +225,7 @@ class SpectrisFarm(Program):
         return "drone" if maximum < self.drone_max_hp else "strong"
 
     def fire(self, ship, side, what):
-        for slot in SIDES[side]:
+        for slot in self.sides[side]:
             ship.press(str(slot), reason=f"spectris_{what}_{side}")
         self.engaged[side] = what
 
@@ -394,7 +397,8 @@ class SpectrisFarm(Program):
         _, _, sides = self.view(ship)
         drone, now = self.drone, time.monotonic()
         watched = SIDES if drone["side"] == "all" else (drone["side"],)
-        if not any(sides[side]["active"] for side in watched):
+        rockets = self.rocket_slots if drone["side"] == "all" else self.sides[drone["side"]]
+        if not any(self.slots.get(slot, {}).get("active") for slot in rockets):
             for side in watched:
                 self.engaged.pop(side, None)
             self.counts["drones"] += 1
@@ -403,7 +407,7 @@ class SpectrisFarm(Program):
             self.lasers_off(ship)
             return "look"
         landed = now - drone["fired_at"] >= (drone["distance"] or 0) / self.rocket_speed
-        if not self.lasers and landed and self.under_fire():
+        if not self.lasers and landed and self.under_fire() and not self.lasers_firing():
             # It fires back: the rockets have landed, the lasers join (G fires at the selection).
             ship.press("G", reason="spectris_lasers_on")
             self.lasers = True
@@ -438,7 +442,7 @@ class SpectrisFarm(Program):
 def run_spectris_farm(output, **kwargs):
     options = {key: kwargs.pop(key) for key in ("platform_hp", "drone_max_hp", "platforms", "drones", "clicks_per_look",
                                                  "look_interval", "relook", "poll", "stall_seconds", "settle", "follow",
-                                                 "same_platform", "rocket_range", "hull_rest", "misclick", "hit", "hit_window", "rocket_speed", "repair_at", "repair_wait",
+                                                 "same_platform", "rocket_range", "hull_rest", "misclick", "hit", "hit_window", "rocket_speed", "repair_at", "repair_wait", "repair_enabled", "rocket_slots", "laser_slots",
                                                  "player_range", "player_jump", "pass_seconds", "pass_metres", "prey")
                if key in kwargs}
     return run_program(SpectrisFarm(**options), output, **kwargs)

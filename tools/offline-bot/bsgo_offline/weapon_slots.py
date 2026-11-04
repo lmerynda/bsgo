@@ -64,8 +64,9 @@ def slot_states(image, scale):
     return states
 
 
-def side_states(slots):
-    """Per side: any slot firing, and whether the selected target is in that side's arc."""
+def side_states(slots, sides=SIDES):
+    """Per side: any slot firing, and whether the selected target is in that side's arc
+    (two of its slots, or all of a side with fewer)."""
     return {side: {"active": any(slots[s]["active"] for s in keys),
-                   "in_arc": sum(slots[s]["in_arc"] for s in keys) >= 2}
-            for side, keys in SIDES.items()}
+                   "in_arc": bool(keys) and sum(slots[s]["in_arc"] for s in keys) >= min(2, len(keys))}
+            for side, keys in sides.items()}

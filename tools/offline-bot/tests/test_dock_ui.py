@@ -19,6 +19,9 @@ class DockUiTests(unittest.TestCase):
         self.assertIn(f"ok {name}", result.stdout)
 
     # Status line and state action
+    def test_auto_repair_switch_shows_and_sets_the_one_setting(self):
+        self.run_scenario("auto_repair_switch_shows_and_sets_the_one_setting")
+
     def test_mining_needs_a_resource_and_sends_the_chosen_ones(self):
         self.run_scenario("mining_needs_a_resource_and_sends_the_chosen_ones")
 

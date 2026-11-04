@@ -139,21 +139,12 @@ class GuardedManualRoutines:
     def _run(self, name, *, output, cancel_file, expected_target, assessment,
              on_progress, on_delivery, may_deliver):
         output = Path(output)
+        # The auto-repair switch sits beside the runs (as the mining resources): read on every check.
+        from .auto_repair import SETTING_FILE, RepairSetting
+        repair_enabled = RepairSetting(output.parent / SETTING_FILE).get
         legs = []
         def dispatcher(backend, journal):
             return self.dispatcher_factory(DeliveryGatedBackend(backend, may_deliver, on_delivery), journal)
-        if name == "npc_fight":
-            from .npc_fight import run_npc_fight
-            on_progress(output)
-            guns = {"on": False}
-            def fight_dispatcher(backend, journal):
-                # Stop/pause still let the one G that turns the guns back off through.
-                return self.dispatcher_factory(DeliveryGatedBackend(backend,
-                    lambda: may_deliver() or guns["on"], on_delivery), journal)
-            return run_npc_fight(output, dispatcher_factory=fight_dispatcher, configuration=self.configuration,
-                profile=self.profile, frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope,
-                guns_state=guns, observe=self.snapshot_provider,
-                stats_directory=getattr(self, "stats_directory", None))
         if name == "scan_flying":
             from .flying_scan import run_flying_scan
             on_progress(output)
@@ -190,15 +181,35 @@ class GuardedManualRoutines:
                 profile=self.profile, frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope,
                 focused=self._game_in_front if self.scope == "native" else None)
             return read if any(w.get("range") for w in read.values()) else {}
+        if name == "npc_fight":
+            from .loadout import laser_slots
+            from .npc_fight import run_npc_fight
+            read = weapons()  # which slots G (an optimal range on the tooltip) and F fire
+            guns_slots = laser_slots(read)
+            slots = {"gun_slots": guns_slots, "rocket_slots": tuple(s for s in range(1, 9) if s not in guns_slots)}                 if read else {}
+            on_progress(output)
+            guns = {"on": False}
+            def fight_dispatcher(backend, journal):
+                # Stop/pause still let the presses that turn weapons back off through.
+                return self.dispatcher_factory(DeliveryGatedBackend(backend,
+                    lambda: may_deliver() or guns["on"], on_delivery), journal)
+            return run_npc_fight(output, dispatcher_factory=fight_dispatcher, configuration=self.configuration,
+                profile=self.profile, frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope,
+                guns_state=guns, observe=self.snapshot_provider, repair_enabled=repair_enabled,
+                frame=frame, **slots, stats_directory=getattr(self, "stats_directory", None))
         if name == "spectris_farm":
-            from .loadout import rocket_range
+            from .loadout import laser_slots, rocket_range
             from .spectris_farm import ROCKET_RANGE, run_spectris_farm
-            reach = rocket_range(weapons(), None)
+            read = weapons()
+            reach = rocket_range(read, None)
+            # Slots that read with an optimal range are lasers/guns (G); every other slot holds rockets.
+            lasers = laser_slots(read)
+            slots = {"laser_slots": lasers, "rocket_slots": tuple(s for s in range(1, 9) if s not in lasers)}                 if read else {}
             on_progress(output / "spectris_farm")
             targets = assessment.get("targets") or ()
             limit = {"drone_max_hp": assessment["max_hp"]} if assessment.get("max_hp") else {}
             return run_spectris_farm(output, platforms="Platforms" in targets, drones="Drones" in targets,
-                prey=assessment.get("prey", "yellow"), **limit,
+                prey=assessment.get("prey", "yellow"), **limit, **slots, repair_enabled=repair_enabled,
                 rocket_range=reach - 10 if reach else ROCKET_RANGE,
                 dispatcher_factory=dispatcher, observe=self.snapshot_provider,
                 frame=frame, configuration=self.configuration, profile=self.profile, frame_size=self.frame_size,

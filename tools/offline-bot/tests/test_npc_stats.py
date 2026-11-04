@@ -69,13 +69,15 @@ class NpcStatsTests(unittest.TestCase):
             self.assertEqual((summary["runs"], summary["kills"], summary["last_run"]), (0, 0, None))
 
     def test_the_fight_loop_records_its_run(self):
-        from test_npc_fight import NpcFightTests
+        from test_npc_fight import NpcFightTests, SquadScene, npc
         with scratch_directory() as stats:
             case = NpcFightTests()
-            result, _ = case.run_loop(stats, delay=(.2, .2), max_cycles=2, stats_directory=stats / "npc-stats")
+            scene = SquadScene({2: npc(2000)})
+            result, _ = case.run_squad(stats, scene, stall_seconds=5, stats_directory=stats / "npc-stats",
+                                       stop_when=lambda scene: scene.on["F"])
             self.assertEqual(result["state"], "recorded", result)
             summary = daily_summary(stats / "npc-stats")
-            self.assertEqual((summary["runs"], summary["bursts"]), (1, 2))
+            self.assertEqual((summary["runs"], summary["bursts"]), (1, 1), "one target, weapons on once")
             self.assertTrue(summary["last_run"]["ended"])
 
 

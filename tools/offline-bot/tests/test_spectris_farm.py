@@ -52,7 +52,7 @@ class Scene:
                 self.selected = None
             elif key == "F" and self.selected:
                 # Fire All Missiles: every rocket slot locks on the selected target.
-                for slot in SIDE_OF_SLOT:
+                for slot in getattr(self, "rocket_keys", SIDE_OF_SLOT):
                     self.slots[slot] = self.selected
             elif key in SIDE_OF_SLOT:
                 if key in self.slots:
@@ -100,7 +100,8 @@ class Scene:
         with self.lock:
             self.tick()
             side = self.selected["side"] if self.selected else None
-            return {slot: {"active": str(slot) in self.slots, "in_arc": SIDE_OF_SLOT.get(str(slot)) == side}
+            lit = getattr(self, "lit", set())  # slots another weapon keeps outlined (the lasers)
+            return {slot: {"active": str(slot) in self.slots or slot in lit, "in_arc": SIDE_OF_SLOT.get(str(slot)) == side}
                     for slot in range(1, 9)}
 
 
@@ -223,7 +224,7 @@ class SpectrisFarmTests(unittest.TestCase):
     def test_a_damaged_hull_starts_nothing_new_until_it_regenerates(self):
         with scratch_directory() as directory:
             scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 2400}}, hull=3500)
-            result = self.farm(directory, scene, platforms=False, timeout=1.)
+            result = self.farm(directory, scene, platforms=False, timeout=1., repair_at=5005)  # no repair here
             self.assertEqual(scene.dispatcher.keys, [])
             self.assertIn("hull_recovering", [d["kind"] for d in result["loop"]["decisions"]])
 
@@ -251,7 +252,7 @@ class SpectrisFarmTests(unittest.TestCase):
             self.assertIn("F", scene.dispatcher.keys)
             self.assertNotIn("G", scene.dispatcher.keys)
 
-    def test_a_hull_2000_below_full_clicks_the_repair_once(self):
+    def test_a_hull_1000_below_full_clicks_the_repair_once(self):
         # Live: the instant hull repair is the ability with a use count, under the weapon slots.
         with scratch_directory() as directory:
             scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 1900, "hidden": True}}, hull=2900)
@@ -273,10 +274,38 @@ class SpectrisFarmTests(unittest.TestCase):
 
     def test_a_scratched_hull_is_not_repaired(self):
         with scratch_directory() as directory:
-            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 1900, "hidden": True}}, hull=3100)
+            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 1900, "hidden": True}}, hull=4200)
             scene.repair_point = (2650 - 333, 1883 - 111)
             self.farm(directory, scene, platforms=False, timeout=1.)
             self.assertFalse(hasattr(scene, "repairs"))
+
+    def test_lasers_firing_in_slots_1_and_8_do_not_hold_the_rockets(self):
+        # Live in Gemino: lasers in 1 and 8, rockets in 2-7. The lasers' outline read as busy
+        # rockets and no rocket was fired for 39 s while an NPC shot the ship up close.
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 400}})
+            scene.lit = {1, 8}
+            self.farm(directory, scene, platforms=False, timeout=3., rocket_slots=(2, 3, 4, 5, 6, 7),
+                      laser_slots=(1, 8), stop_when=lambda scene: "F" in scene.dispatcher.keys)
+            self.assertIn("F", scene.dispatcher.keys)
+
+    def test_lasers_the_game_already_stopped_are_not_toggled_back_on(self):
+        # G is a toggle and the game clears it when the target dies: an off-press then turns them on.
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 1900, "dps": 450.,
+                                          "fires_back": 200.}})
+            def lasers_follow_g():
+                g = scene.dispatcher.keys.count("G") if scene.dispatcher else 0
+                alive = scene.targets[(1500, 1100)]["hp"] > 0
+                scene.lit = {1, 8} if g % 2 and alive else set()  # on with G, off when the target dies
+                return False
+            scene.rocket_keys = "2367"  # F fires the rockets, not the lasers in 1 and 8
+            journal = directory / "run" / "spectris_farm" / "timeline.jsonl"
+            self.farm(directory, scene, platforms=False, timeout=10., rocket_speed=1e6, rocket_slots=(2, 3, 4, 5, 6, 7),
+                      laser_slots=(1, 8), stop_when=lambda scene: lasers_follow_g() or journal.exists()
+                      and "lasers_stopped" in journal.read_text(encoding="utf-8"))
+            self.assertIn("lasers_stopped", journal.read_text(encoding="utf-8"))
+            self.assertEqual(scene.dispatcher.keys.count("G"), 1, "on once; the game turned them off")
 
     def test_no_lasers_while_nothing_fires_back(self):
         with scratch_directory() as directory:
