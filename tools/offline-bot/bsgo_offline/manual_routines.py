@@ -187,13 +187,16 @@ class GuardedManualRoutines:
             read = weapons()  # which slots G (an optimal range on the tooltip) and F fire
             guns_slots = laser_slots(read)
             slots = {"gun_slots": guns_slots, "rocket_slots": tuple(s for s in range(1, 9) if s not in guns_slots)}                 if read else {}
-            on_progress(output)
+            # Its own folder: the loadout read already wrote output/loadout (live, the run then
+            # faulted on "diagnostic_directory_must_be_empty").
+            fight = output / "npc_fight"
+            on_progress(fight)
             guns = {"on": False}
             def fight_dispatcher(backend, journal):
                 # Stop/pause still let the presses that turn weapons back off through.
                 return self.dispatcher_factory(DeliveryGatedBackend(backend,
                     lambda: may_deliver() or guns["on"], on_delivery), journal)
-            return run_npc_fight(output, dispatcher_factory=fight_dispatcher, configuration=self.configuration,
+            return run_npc_fight(fight, dispatcher_factory=fight_dispatcher, configuration=self.configuration,
                 profile=self.profile, frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope,
                 guns_state=guns, observe=self.snapshot_provider, repair_enabled=repair_enabled,
                 frame=frame, **slots, stats_directory=getattr(self, "stats_directory", None))
