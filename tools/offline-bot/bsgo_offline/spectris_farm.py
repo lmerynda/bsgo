@@ -35,6 +35,10 @@ dies. While the hull is dropping the farm keeps fighting; it rests below `hull_r
 only when nothing is hitting it (live in Gemino, it rested while a 580-HP Elite Viper at
 430 m shot it to half hull).
 
+Repair: with the hull `repair_at` or more below full, the instant hull repair (the
+ability with a use count, third in the row under the weapon slots) is clicked; once
+per `repair_wait` seconds, and noted when the hull did not rise.
+
 Never pressed: F while any rocket slot fires, and any slot key at the end. A slot key with no live
 target would start firing at whatever is selected, so firing slots are left to
 stop on their own as their targets die. A hull below half ends the run.
@@ -52,6 +56,8 @@ PLATFORM_HP = 1250
 
 class PlayerNear(RuntimeError):
     """A blue (player) label within range: the farm ends."""
+# Native HUD px from the client's bottom-right corner to the instant hull repair's icon.
+REPAIR_OFFSET = (333, 111)
 # Until the start-up read of the rockets' tooltip (loadout.py): their 2026-10-29 range, 200 - 2688.89 m.
 ROCKET_RANGE = 2680.
 
@@ -64,7 +70,8 @@ class SpectrisFarm(Program):
     def __init__(self, *, platform_hp=PLATFORM_HP, drone_max_hp=1000, platforms=True, drones=True, clicks_per_look=8,
                  look_interval=5., relook=8., poll=2., stall_seconds=120., settle=.4, follow=40, same_platform=80,
                  rocket_range=ROCKET_RANGE, hull_rest=.8, misclick=200, player_range=3000, player_jump=300,
-                 pass_seconds=30., pass_metres=20, prey="yellow", hit=20, hit_window=8., rocket_speed=85.):
+                 pass_seconds=30., pass_metres=20, prey="yellow", hit=20, hit_window=8., rocket_speed=85.,
+                 repair_at=2000, repair_wait=60.):
         super().__init__()
         if not (platforms or drones) or prey not in ("yellow", "blue"):
             raise ValueError("targets")
@@ -75,6 +82,7 @@ class SpectrisFarm(Program):
         # m/s (the rockets' tooltip): the volley needs distance / speed to land. Live, a hull hit
         # 6 s after a volley at 2246 m (26 s of flight) came from another NPC, and G went on early.
         self.rocket_speed = rocket_speed
+        self.repair_at, self.repair_wait, self.repaired = repair_at, repair_wait, None  # (time, hull)
         self.platform_hp, self.drone_max_hp = platform_hp, drone_max_hp
         self.platforms, self.drones = platforms, drones
         self.clicks_per_look, self.look_interval, self.poll = clicks_per_look, look_interval, poll
@@ -140,7 +148,29 @@ class SpectrisFarm(Program):
             self.hulls.append((now, hull))
         while self.hulls and now - self.hulls[0][0] > self.hit_window:
             self.hulls.popleft()
+        self.repair(ship, hull, now)
         return True
+
+    def repair(self, ship, hull, now):
+        maximum = ship.field(ship.latest(), "hull_max")
+        if self.repaired and now - self.repaired[0] >= 3 and self.repaired[1] is not None:
+            # The repair is instant: a hull that did not rise means the click did nothing.
+            if type(hull) in (int, float) and hull <= self.repaired[1]:
+                self.decide("repair_no_effect", hull=hull)
+            self.repaired = (self.repaired[0], None)
+        if type(hull) not in (int, float) or type(maximum) not in (int, float) or maximum - hull < self.repair_at:
+            return
+        if self.repaired and now - self.repaired[0] < self.repair_wait:
+            return
+        scale = ship.scale(ship.latest())
+        width, height = ship.capture().size
+        if not scale:
+            return
+        # Anchored to the bottom-right corner: 4K full screen, HUD 1.2975, it sat at (3408, 2016).
+        ship.click(round(width - REPAIR_OFFSET[0] * scale), round(height - REPAIR_OFFSET[1] * scale), "spectris_repair")
+        self.repaired = (now, hull)
+        self.counts["repairs"] = self.counts.get("repairs", 0) + 1
+        self.decide("repair_used", hull=hull, maximum=maximum)
 
     def under_fire(self):
         """The hull dropped by more than `hit` within the window: an NPC is shooting us."""
@@ -408,7 +438,7 @@ class SpectrisFarm(Program):
 def run_spectris_farm(output, **kwargs):
     options = {key: kwargs.pop(key) for key in ("platform_hp", "drone_max_hp", "platforms", "drones", "clicks_per_look",
                                                  "look_interval", "relook", "poll", "stall_seconds", "settle", "follow",
-                                                 "same_platform", "rocket_range", "hull_rest", "misclick", "hit", "hit_window", "rocket_speed",
+                                                 "same_platform", "rocket_range", "hull_rest", "misclick", "hit", "hit_window", "rocket_speed", "repair_at", "repair_wait",
                                                  "player_range", "player_jump", "pass_seconds", "pass_metres", "prey")
                if key in kwargs}
     return run_program(SpectrisFarm(**options), output, **kwargs)

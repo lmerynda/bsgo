@@ -33,6 +33,10 @@ class Scene:
         self.sequence, self.lock = itertools.count(1), Lock()
 
     def on_click(self, point):
+        if tuple(point) == getattr(self, "repair_point", None):
+            self.repairs = getattr(self, "repairs", 0) + 1
+            self.hull = getattr(self, "repair_to", self.hull)
+            return
         target = self.targets.get(tuple(point))
         if target and target["hp"] > 0:
             self.selected = target
@@ -246,6 +250,33 @@ class SpectrisFarmTests(unittest.TestCase):
             self.farm(directory, scene, platforms=False, timeout=2., rocket_speed=85.)
             self.assertIn("F", scene.dispatcher.keys)
             self.assertNotIn("G", scene.dispatcher.keys)
+
+    def test_a_hull_2000_below_full_clicks_the_repair_once(self):
+        # Live: the instant hull repair is the ability with a use count, under the weapon slots.
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 1900, "hidden": True}}, hull=2900)
+            scene.repair_point, scene.repair_to = (2650 - 333, 1883 - 111), 5005
+            self.farm(directory, scene, platforms=False, timeout=5.)
+            self.assertEqual(scene.repairs, 1)
+            journal = (directory / "run" / "spectris_farm" / "timeline.jsonl").read_text(encoding="utf-8")
+            self.assertIn("repair_used", journal)
+            self.assertNotIn("repair_no_effect", journal)
+
+    def test_a_repair_that_does_nothing_is_noted_and_not_repeated_at_once(self):
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 1900, "hidden": True}}, hull=2900)
+            scene.repair_point = (2650 - 333, 1883 - 111)
+            journal = directory / "run" / "spectris_farm" / "timeline.jsonl"
+            self.farm(directory, scene, platforms=False, timeout=5.)
+            self.assertEqual(scene.repairs, 1, "one try per minute")
+            self.assertIn("repair_no_effect", journal.read_text(encoding="utf-8"))
+
+    def test_a_scratched_hull_is_not_repaired(self):
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 1900, "hidden": True}}, hull=3100)
+            scene.repair_point = (2650 - 333, 1883 - 111)
+            self.farm(directory, scene, platforms=False, timeout=1.)
+            self.assertFalse(hasattr(scene, "repairs"))
 
     def test_no_lasers_while_nothing_fires_back(self):
         with scratch_directory() as directory:

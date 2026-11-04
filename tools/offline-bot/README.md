@@ -580,7 +580,10 @@ flight before the first lands. G goes on when the hull drops more than 20 within
 8 s and the volley has had time to land (range / 85 m/s), and off when that target
 dies or the run ends. While the hull is dropping the farm keeps fighting; it rests
 below 80% only when nothing is hitting it (live, it rested while a 580-HP Elite
-Viper at 430 m shot it to half hull).
+Viper at 430 m shot it to half hull). With the hull 2000 or more below full it
+clicks the instant hull repair (the ability with a use count, third in the row under
+the weapon slots; (3408, 2016) at 4K, anchored to the bottom-right corner), at most
+once a minute, and notes `repair_no_effect` when the hull did not rise.
 In NPC farm F9 toggles **Auto-fight** (`npc_fight`), an experimental live loop.
 The game no longer selects the next enemy on X, so targets come from the squad:
 a squadmate with a target shows a red crosshair button right of their squad card,
