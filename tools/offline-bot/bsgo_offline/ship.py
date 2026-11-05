@@ -85,13 +85,20 @@ class Ship:
         current, maximum = telemetry.get("energy_current"), telemetry.get("energy_max")
         return current / maximum if type(current) in (int, float) and type(maximum) in (int, float) and maximum else None
 
-    def capture(self):
-        self.wait_focus()
-        try:
-            return self.frame()
-        except Exception:
-            self.wait_focus()  # focus left during the capture: once more when it is back
-            return self.frame()
+    def capture(self, retry_for=30.):
+        """A fresh image. A failed capture is tried again every 0.5 s for `retry_for` s:
+        focus may have left, or a topmost window covers the game without taking focus
+        (live: "Copilot Quick View" ended a Gemino farm)."""
+        until = time.monotonic() + retry_for
+        while True:
+            self.wait_focus()
+            try:
+                return self.frame()
+            except Exception:
+                if time.monotonic() >= until or self.canceled():
+                    raise
+                self.on_wait("waiting_for_clear_game_window")
+                time.sleep(.5)
 
     # Input.
     def _allowed(self, record):
