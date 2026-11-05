@@ -597,6 +597,22 @@ class MiningTests(unittest.TestCase):
             self.assertEqual(result["reason"], "hostile_near: yellow enemy at 2849 m")
             self.assertIn("retreated", [row["kind"] for row in result["loop"]["decisions"]])
 
+    def test_the_selected_rocks_gold_label_is_not_a_yellow_enemy(self):
+        # Live in Hatir: the game draws the selected rock's bracket and distance in gold; the
+        # run mining it ended as "yellow enemy at 3066 m" with "ASTEROID 3065" on the card.
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 6000,
+                                        "resource": "Tylium"}})
+            seen = []
+            def marker(image, scale):
+                rock = field.selected
+                seen.append(rock is not None)
+                return [{"x": 500, "y": 520, "distance": round(rock["distance"]) + 1, "colour": "yellow"}] if rock else []
+            with patch("bsgo_offline.mining.enemy_markers", side_effect=marker):
+                result, _ = self.run_mining(directory, field, roam_moves=1, threat_every=.1)
+            self.assertGreaterEqual(seen.count(True), 2, "the watch looked while the rock was selected")
+            self.assertNotIn("hostile_near", result["reason"])
+
     def test_a_yellow_enemy_beyond_platform_range_does_not_stop_the_run(self):
         with scratch_directory() as directory:
             field = Field({})

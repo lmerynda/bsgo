@@ -217,7 +217,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 image = None
             if image is not None:
                 # Enemies by colour (factions.py): blue players and yellow NPCs; red are allies.
-                markers = in_range(enemy_markers(image, scale or image.size[1] / 1665))
+                markers = in_range(not_selected(enemy_markers(image, scale or image.size[1] / 1665), snapshot))
                 # The same enemy (its colour, within 500 m of where it was) on two looks in a row:
                 # one misread label stopped a run (a yellow "3915" read as 391 m).
                 # A yellow one within `platform_range` counts as it is: platforms sit still and
@@ -237,6 +237,15 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     nearest = min(markers, key=lambda m: m["distance"])
                     raise Threat(f"hostile_near: {nearest['colour']} enemy at {nearest['distance']} m", nearest)
 
+    def not_selected(markers, snapshot):
+        """Without the selected rock's own label: the game draws a selected object's bracket and
+        distance in gold, which reads as a yellow enemy. Live in Hatir, the rock being mined
+        ("ASTEROID 3065") ended a run as "yellow enemy at 3066 m"."""
+        distance = field(snapshot, "distance")
+        if field(snapshot, "asteroid_selected") is not True or type(distance) not in (int, float):
+            return markers
+        return [m for m in markers if abs(m["distance"] - distance) > max(50, .03 * distance)]
+
     def in_range(markers):
         """The enemy labels the watch acts on: blue ones within `player_range`, yellow ones
         within `platform_range`."""
@@ -251,7 +260,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         scale = field(latest(), "hud_scale")
         scale = scale.get("scale") if hasattr(scale, "get") else None
         return any(gap(image.size, point, distance, m) < platform_range
-                   for m in enemy_markers(image, scale or image.size[1] / 1665) if m["colour"] == "yellow")
+                   for m in not_selected(enemy_markers(image, scale or image.size[1] / 1665), latest())
+                   if m["colour"] == "yellow")
 
     def turn_away(marker):
         """Right-clicks near the edge away from the enemy (turn_edge), `turn_seconds` apart,
