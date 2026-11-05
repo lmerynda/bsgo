@@ -307,9 +307,12 @@ let startup=null, actions=null, game=null, dock=null, statusOk=false, inFlight=f
 let seenHotkey=null, checks={visible:null,target:null}, noticeUntil=0, lastActive=null;
 let mode='mining', npcStats=null;
 const MODES=['mining','npc','spectris','gemino'], MODE_OF={npc_fight:'npc',spectris_farm:'spectris'};
-// A running farm shows in the mode it was started from: blue prey is Gemino farm.
+// A running farm shows in the mode it was started from: blue prey is Gemino farm. Until this
+// run reports its prey, a farm mode stays as it is: live, a Gemino run arming (no loop yet, the
+// last run's result still Spectris) flipped the panel to Spectris, and the next F9 started one.
 function modeOf(active){ if(active!=='spectris_farm') return MODE_OF[active]||'mining';
-  const r=routines()[active]||{}; return (r.loop||r.result?.probe_evidence?.loop)?.limits?.prey==='blue'?'gemino':'spectris'; }
+  const prey=routines()[active]?.loop?.limits?.prey;
+  return prey==='blue'?'gemino':prey?'spectris':FARM_MODES.includes(mode)?mode:'spectris'; }
 try { const saved=localStorage.getItem('wingman-mode'); if(MODES.includes(saved)) mode=saved; } catch {}
 
 

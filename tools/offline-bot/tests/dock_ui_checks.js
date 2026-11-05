@@ -113,6 +113,11 @@ const scenarios={
     await press('scan_view');
     assert.deepEqual(posts.at(-1),{url:'/api/manual-actions',body:{action:'start',routine:'spectris_farm',
       request:{targets:['Drones'],prey:'blue',max_hp:1000000}}});
+    // Live: a Gemino run arming (no loop yet, the last run's result Spectris) flipped the panel to
+    // Spectris farm, and the next F9 started a Spectris run.
+    S.actions=farm({active:true,state:'arming',loop:null,
+      result:{state:'canceled',probe_evidence:{loop:{limits:{prey:'yellow'}}}}});await poll();
+    assert.equal(el('m-gemino').attrs['aria-pressed'],'true');assert.equal(el('k-spectris_farm').children[0].textContent,'Gemino farm');
     // A panel reloaded during a blue run comes up in Gemino farm, not Spectris farm.
     await click('m-mining');
     S.actions=farm({active:true,state:'active',loop:{step:'look',limits:{prey:'blue'},decisions:[]}});await poll();
