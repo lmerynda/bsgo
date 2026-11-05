@@ -415,6 +415,9 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
     mining = MiningSelection(Path(runs_root) / "mining-resources.json")
     from .auto_repair import SETTING_FILE, RepairSetting
     repair = RepairSetting(Path(runs_root) / SETTING_FILE)
+    # On at every app start, whatever an earlier session left (the user: "let it always be on
+    # when we start the app"); live, a switch left off let the hull fall below half in Hatir.
+    repair.set(True)
 
     def mode_snapshot():
         state = controller.snapshot()

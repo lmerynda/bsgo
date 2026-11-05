@@ -6,7 +6,8 @@ Gemino, about 1900 hull in 40 s), so it goes early. At most once per `wait` seco
 a hull that has not risen 3 s later is noted as `repair_no_effect`.
 
 The setting (`RepairSetting`, kept in `auto-repair.json` beside the runs) is read on
-every check, so the panel or CLI switch takes effect in a running farm.
+every check, so the panel or CLI switch takes effect in a running farm. The dashboard
+turns it on at every start.
 """
 import json
 from pathlib import Path

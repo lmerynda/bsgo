@@ -586,7 +586,7 @@ the weapon slots; (3408, 2016) at 4K, anchored to the bottom-right corner), at m
 once a minute, and notes `repair_no_effect` when the hull did not rise. One
 switch turns it on or off: the panel's Auto-repair box or `wingman repair on|off`,
 stored in `auto-repair.json` beside the runs and read on every check, so it takes
-effect in a running farm.
+effect in a running farm. Every dashboard start turns it on.
 In NPC farm F9 toggles **Auto-fight** (`npc_fight`), an experimental live loop.
 The game no longer selects the next enemy on X, so targets come from the squad:
 a squadmate with a target shows a red crosshair button right of their squad card,

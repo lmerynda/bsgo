@@ -71,6 +71,22 @@ class MiningSelectionTests(unittest.TestCase):
             finally:
                 again.close()
 
+    def test_auto_repair_is_switched_on_at_every_start(self):
+        # The user: "let it always be on when we start the app".
+        with scratch_directory() as root:
+            served = Served(root)
+            try:
+                self.assertEqual(served.post("/api/auto-repair", {"enabled": False}), (200, {"accepted": True, "enabled": False}))
+                self.assertIs(served.get("/api/manual-actions")["auto_repair"], False)
+                self.assertEqual(served.post("/api/auto-repair", {"enabled": "off"})[0], 400)
+            finally:
+                served.close()
+            again = Served(root)
+            try:
+                self.assertEqual(again.get("/api/auto-repair"), {"enabled": True}, "on again after a restart")
+            finally:
+                again.close()
+
     def test_a_start_without_resources_takes_the_stored_ones_and_one_with_them_stores_them(self):
         with scratch_directory() as root:
             actions = StartableActions()
