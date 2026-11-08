@@ -168,27 +168,6 @@ class ManualSessionTests(unittest.TestCase):
             self.assertEqual(len(dispatchers),2)
             self.assertTrue(all(report["shutdown"].values()))
 
-    def test_session_shutdown_does_not_hide_unresolved_navigation_owner(self):
-        with scratch_directory() as directory:
-            stop=directory/"stop"
-            def runner(name,**args):
-                args["on_delivery"](None,"injected")
-                stop.touch()
-                return drained(False)
-            def ready(controller,server):
-                deadline=time.monotonic()+1
-                while not controller.actions_snapshot()["assessment_context"] and time.monotonic()<deadline: time.sleep(.01)
-                controller.start_action("approach_current_target",request(controller))
-            report=run_manual_assist_session(directory/"run",source_factory=lambda:PixelSource(Ship()),
-                recognizer_factory=lambda:SelectionEvidenceRecognizer(recognize),runner=runner,
-                configuration={"fixture":True},pause_file=directory/"pause",cancel_file=stop,
-                on_ready=ready,synthetic=True,shutdown_timeout=1.,actions_paused=False)
-            self.assertFalse(report["shutdown"]["manual_actions"])
-            self.assertEqual(report["result"]["state"],"blocked")
-            self.assertIn("human intervention required",report["error"])
-            self.assertTrue(report["control"]["app_control_enabled"])
-            self.assertEqual(report["control"]["routine_ownership"]["state"],"faulted")
-
     def test_native_factories_preserve_foreground_input_guard_and_50ms_timing(self):
         geometry=WindowGeometry(17,42,"Battlestar Galactica Online",(2560,1440),(20,30))
         capture=Mock(geometry=geometry)

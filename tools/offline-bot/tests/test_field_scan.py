@@ -158,7 +158,7 @@ class FieldScanTests(unittest.TestCase):
 
 
 class FieldScanControllerTests(unittest.TestCase):
-    def test_starts_from_the_still_scene_token_and_keeps_ownership_without_a_seen_stop(self):
+    def test_starts_from_the_still_scene_token_and_ends_with_or_without_a_seen_stop(self):
         from types import SimpleNamespace
         from bsgo_offline.manual_assist import ManualAssistController
         from test_manual_assist import request, drained
@@ -178,13 +178,8 @@ class FieldScanControllerTests(unittest.TestCase):
                 body["assessment_token"] = controller.actions_snapshot()["visible_assessment_context"]["token"]
                 self.assertTrue(controller.start_action("scan_field", body)["accepted"])
                 wait_for(lambda: calls)
-                if stopped:
-                    wait_for(lambda: controller.actions_snapshot()["ownership"]["owner"] is None)
-                    self.assertTrue(controller.close())
-                else:
-                    # A ship possibly still moving: new actions stay blocked until recovery.
-                    wait_for(lambda: controller.actions_snapshot()["ownership"]["state"] == "faulted")
-                    self.assertEqual(controller.actions_snapshot()["ownership"]["owner"], "scan_field")
+                wait_for(lambda: controller.actions_snapshot()["ownership"]["owner"] is None)
+                self.assertTrue(controller.close())
                 self.assertEqual(calls, ["scan_field"])
 
 

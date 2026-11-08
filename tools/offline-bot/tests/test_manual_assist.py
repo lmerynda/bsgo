@@ -91,7 +91,7 @@ class ManualLeaseTests(unittest.TestCase):
             self.assertIsNone(reading)
             self.assertEqual(reason,"invalid_or_stale_view_revision")
 
-    def test_navigation_drain_without_stop_retains_faulted_lease(self):
+    def test_a_drained_run_without_a_seen_stop_is_over(self):
         with scratch_directory() as directory:
             def runner(name, **args):
                 args["on_delivery"](None, "injected")
@@ -99,11 +99,11 @@ class ManualLeaseTests(unittest.TestCase):
             controller = ManualAssistController(directory, snapshot_provider=snapshot, runner=runner)
             self.assertTrue(controller.start_action("approach_current_target", request(controller))["accepted"])
             state = wait_finished(controller)
-            self.assertEqual(state["ownership"]["state"], "faulted")
-            self.assertTrue(state["app_control_enabled"])
-            self.assertFalse(state["decisions_enabled"])
-            self.assertFalse(controller.start_action("scan_selected", request(controller))["accepted"])
-            self.assertFalse(controller.close())
+            self.assertIsNone(state["ownership"]["owner"])
+            self.assertIsNone(controller.action_control_snapshot()["pause_reason"])
+            self.assertIn("navigation_stop_not_observed", state["routines"]["approach_current_target"]["error"])
+            self.assertTrue(controller.start_action("scan_selected", request(controller))["accepted"])
+            self.assertTrue(controller.close())
 
     def test_atomic_single_owner_and_cancel_waits_for_observed_stop(self):
         with scratch_directory() as directory:
@@ -234,7 +234,7 @@ class ManualLeaseTests(unittest.TestCase):
             self.assertTrue(second.start_action("approach_current_target",request(second))["accepted"])
             self.assertIsNone(wait_finished(second)["ownership"]["owner"])
 
-    def test_token_expiry_and_partial_delivery_do_not_release_uncertain_navigation(self):
+    def test_token_expiry_refuses_and_a_partly_delivered_run_is_over(self):
         with scratch_directory() as directory:
             now=[time.monotonic()]
             controller=ManualAssistController(directory,snapshot_provider=lambda:snapshot(at=now[0]),
@@ -247,7 +247,7 @@ class ManualLeaseTests(unittest.TestCase):
                 return drained(False)
             controller.runner=partial
             controller.start_action("approach_current_target",request(controller))
-            self.assertEqual(wait_finished(controller)["ownership"]["state"],"faulted")
+            self.assertEqual(wait_finished(controller)["ownership"]["state"],"idle")
 
 
 class TokenlessTests(unittest.TestCase):

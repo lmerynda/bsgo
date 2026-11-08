@@ -696,10 +696,12 @@ class ManualAssistController:
             # An exception after an input acknowledgment cannot certify drain.
             if error and job["input_acknowledged"]:
                 clean = False
+            # Input all shut down means the run is over, seen stop or not. Live: holding on to it kept
+            # the Auto-mine switch on and every other routine and mode locked out, with nothing left
+            # to stop. Each start checks for itself that the ship is still.
             if (job["name"] in ("approach_current_target", "scan_field", "auto_mine") and job["input_acknowledged"]
                     and result.get("final_stop_observed") is not True):
-                clean = False
-                error = error or "navigation_stop_not_observed; ownership retained"
+                error = error or "navigation_stop_not_observed"
             with self._lock:
                 driver_error = job.get("driver_error")
                 if job.get("status_path"):
