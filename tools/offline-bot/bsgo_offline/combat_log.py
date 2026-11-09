@@ -1,28 +1,49 @@
-"""Read the latest resource yield ("+ 7873 X Tylium") from the chat's Combat Log tab.
+"""The game's own record of what a run earned: the chat's Combat Log tab.
 
-After an asteroid is destroyed the log prints a white line "+ <amount> X <resource>
-(Faction bonus: +<n>)"; the amount already includes the bonus (live: the daily
-counter rose by exactly it). Damage lines above it are blue. The player's quest
-counters stop at their limit and vanish when done, so this is the yield record.
+After a kill the log prints a white line "+ <amount> X <item> (Faction bonus: +<n>)"; the
+amount already includes the bonus (live: the daily counter rose by exactly it). Damage lines
+are blue. Quest counters stop at their limit and vanish when done, so this is the record.
 
-Glyphs are cut by empty columns, words by gaps over 0.3 line heights, and digits
-are matched against templates cut from real 4K damage lines
-(data/combat-log/damage-digits.png). A glyph that matches no digit closely is not
-guessed: the line is skipped.
+The lines show only on the Combat Log tab: live, the chat sat on Wing and on System from
+Oct 31 and 79 rocks went unread with no word said. `RewardLog` clicks the tab when a run
+starts, reads every capture it is handed, and writes each new line to `rewards.jsonl`.
+A click only ever lands on a tab row it has read, since a click on empty space steers the ship.
+
+Glyphs are cut by empty columns, words by gaps over 0.3 line heights, and digits are matched
+against templates cut from real 4K damage lines (data/combat-log/damage-digits.png). A glyph
+that matches no digit closely is not guessed: the line is skipped. An item name is matched
+as a whole against data/combat-log/reward-words/<name>.png; a line with a name not known yet
+still counts its amount under None, and its picture is kept in `reward-lines/` to learn from.
 """
+from collections import Counter
 from functools import lru_cache
+import json
 from pathlib import Path
+import time
 
 import numpy as np
 from PIL import Image
 
-# The chat text column as fractions of the frame (live 4K: 105-800 x 1480-1990),
-# right of the chat buttons, left of the two round icons at the chat's right edge
-# (inside the box they merged the last lines into one) and above the news ticker.
-LOG_BOX = (105 / 3840, 1480 / 2160, 800 / 3840, 1990 / 2160)
+from .hud_scale import detect_scale
+
+# The chat sits in the HUD's lower left. Its places below are measured on a 4K client, in pixels
+# from that corner, and follow the HUD factor measured from each game (hud_scale.detect_scale):
+# 0.866 at 2560 x 1440, 1.136 on a 2650 x 1883 window, 1.2975 here. `MEASURED_AT` is that 4K factor.
+MEASURED_AT = 1.2975
+# The chat text column: right of the chat buttons, left of the two round icons at the chat's right
+# edge (inside the box they merged the last lines into one) and above the news ticker.
+LOG_BOX = (105, 680, 800, 170)  # left, top above the bottom edge, right, bottom above it
 # The damage values of the template image's lines, top to bottom.
 TEMPLATE_VALUES = (231, 244, 315, 193, 182, 506, 256, 276, 218, 222, 213, 135, 137)
+# The chat's tabs: the tab shown is filled salmon, the others near black.
+TABS = {"system": (100, 265), "squadron": (265, 468), "wing": (468, 685), "combat_log": (685, 890)}
+TAB_ROW = (130, 89)  # top and bottom above the frame's bottom edge
+TAB_FILLED, TAB_EMPTY = .8, .2
 GLYPH = (12, 18)
+WORD = (64, 16)
+WORD_MATCH = .16  # mean absolute difference to the nearest known item name
+KEEP_LINES = 20   # pictures of lines with an unknown item, per run
+REMEASURE = 60.   # seconds between measures of the HUD factor
 MATCH = .18  # mean absolute difference to the nearest digit template
 
 
@@ -104,25 +125,100 @@ def _plus(shape):
     h, w = shape.shape
     corners = (shape[:h//4, :w//4].mean() + shape[:h//4, -w//4:].mean()
                + shape[-h//4:, :w//4].mean() + shape[-h//4:, -w//4:].mean()) / 4
-    # Strokes are 2 px at 4K: take each row's / column's strongest pixel near the middle.
-    across = shape[h//2-2:h//2+2].max(axis=0).mean()
-    down = shape[:, w//2-2:w//2+2].max(axis=1).mean()
-    return across > .6 and down > .6 and corners < .2
+    # Thin strokes, faint once resized and a little off centre: how much of the width and height
+    # the middle third inks at all (live: a HUD of 1.136 read too faint for a mean of its values).
+    inked = shape > .4
+    across = inked[h//3:h-h//3].any(axis=0).mean()
+    down = inked[:, w//3:w-w//3].any(axis=1).mean()
+    return across > .8 and down > .8 and corners < .2
 
 
-def read_last_yield(image):
-    """{"amount", "line"} for the lowest yield line in the visible log, or None.
+@lru_cache(maxsize=1)
+def _known_words():
+    words = {}
+    for path in sorted((Path(__file__).parent / "data" / "combat-log" / "reward-words").glob("*.png")):
+        with Image.open(path) as image:
+            words[path.stem] = np.asarray(image.convert("L"), dtype=np.float32) / 255
+    return words
 
-    `line` is the line's top in the crop: with the amount it tells a new line
-    from the one read after the previous kill.
-    """
+
+def word_shape(mask):
+    """A word's ink cut to its edges and resized to `WORD`, as the templates are kept."""
+    rows, columns = np.where(mask)
+    if not len(rows):
+        return None
+    mask = mask[rows.min():rows.max()+1, columns.min():columns.max()+1]
+    return np.asarray(Image.fromarray(mask.astype(np.uint8) * 255).resize(WORD, Image.BILINEAR),
+                      dtype=np.float32) / 255
+
+
+def _amount(ink, top, bottom, words, templates):
+    """(amount, index of the item's word) of "+ 118 X Cubits", or None. A narrow 1 can read as a
+    word of its own (live: 118 read as 1), so digits run on up to the lone "X"; a line with any
+    glyph between them that is not a digit, or with no "X", is skipped rather than guessed."""
+    digits = []
+    for index, word in enumerate(words[1:], 1):
+        read = [_digit(_shape(ink[top:bottom, a:b]), templates) for a, b in word]
+        if None not in read:
+            digits += read
+        elif len(word) == 1 and digits and index + 1 < len(words):
+            return int("".join(digits)), index + 1
+        else:
+            return None
+    return None
+
+
+def _item(ink, top, bottom, word):
+    shape = word_shape(ink[top:bottom, word[0][0]:word[-1][1]])
+    known = {name: float(np.abs(word - shape).mean()) for name, word in _known_words().items()} if shape is not None else {}
+    best = min(known, key=known.get) if known else None
+    return best if best and known[best] <= WORD_MATCH else None
+
+
+def _factor(image, scale):
+    """Pixels here per measured pixel: from the HUD factor, else (not measured yet) the frame's
+    height, which the game's own HUD follows."""
+    return scale / MEASURED_AT if scale else image.size[1] / 2160
+
+
+def active_tab(image, scale=None):
+    """Which chat tab shows, by its salmon fill: "combat_log", "wing", ...; None when the row
+    does not read as one filled tab among empty ones (chat hidden, another layout)."""
+    k, height = _factor(image, scale), image.size[1]
+    pixels = np.asarray(image.crop((0, height - round(TAB_ROW[0] * k), round(900 * k), height - round(TAB_ROW[1] * k))).convert("RGB"),
+                        dtype=np.int16)
+    filled = (pixels[..., 0] > 170) & (pixels[..., 1] > 50) & (pixels[..., 1] < 140)
+    shares = {name: float(filled[:, round((left + 8) * k):round((right - 8) * k)].mean())
+              for name, (left, right) in TABS.items()}
+    full = [name for name, share in shares.items() if share >= TAB_FILLED]
+    return full[0] if len(full) == 1 and all(share < TAB_EMPTY for name, share in shares.items() if name != full[0]) else None
+
+
+def combat_log_tab_point(image, scale=None):
+    k, (left, right) = _factor(image, scale), TABS["combat_log"]
+    return round((left + right) / 2 * k), image.size[1] - round(sum(TAB_ROW) / 2 * k)
+
+
+def _log_origin(image, scale):
+    """The log box's corners in `image`."""
+    k, height = _factor(image, scale), image.size[1]
     left, top, right, bottom = LOG_BOX
-    w, h = image.size
-    crop = image.crop((round(left * w), round(top * h), round(right * w), round(bottom * h)))
+    return round(left * k), height - round(top * k), round(right * k), height - round(bottom * k)
+
+
+def read_rewards(image, scale=None):
+    """The reward lines in the visible log, top to bottom: {"amount", "item", "top", "bottom"}.
+    `top` is the line's place in the log at its measured size: lines only ever scroll up. The log
+    is brought to that size first, as the digit templates are (read at their own size, an 8 and
+    the "+" failed from a HUD of 0.87). Half that size is too small to tell every digit: such a
+    line is skipped, not guessed."""
+    crop, k = image.crop(_log_origin(image, scale)), _factor(image, scale)
+    if abs(k - 1) > .01:
+        crop = crop.resize((round(crop.width / k), round(crop.height / k)), Image.BICUBIC)
     ink, white = _ink(crop)
     templates = _templates()
-    found = None
-    for line_top, line_bottom in _lines(ink, max(8, round(12 * h / 2160))):
+    found = []
+    for line_top, line_bottom in _lines(ink, 12):
         if white[line_top:line_bottom].sum() < .6 * ink[line_top:line_bottom].sum():
             continue  # damage and system lines are blue
         words = _words(ink, line_top, line_bottom)
@@ -130,7 +226,142 @@ def read_last_yield(image):
             continue
         if not _plus(_shape(ink[line_top:line_bottom, words[0][0][0]:words[0][0][1]])):
             continue
-        digits = [_digit(_shape(ink[line_top:line_bottom, a:b]), templates) for a, b in words[1]]
-        if digits and None not in digits:
-            found = {"amount": int("".join(digits)), "line": line_top}
+        read = _amount(ink, line_top, line_bottom, words, templates)
+        if read:
+            found.append({"amount": read[0], "item": _item(ink, line_top, line_bottom, words[read[1]]),
+                          "top": line_top, "bottom": line_bottom})
     return found
+
+
+class RewardLog:
+    """One run's rewards. Hand it every capture (`tapped` wraps the run's frame source); a line
+    is new when it was not in the image before at the same place or higher up. What the log
+    showed before the run, or before the tab came back, is not counted."""
+    def __init__(self, directory, every=.5):
+        self.directory, self.every = Path(directory), every
+        self.previous, self.looked = None, 0.
+        self.totals, self.unclaimed = Counter(), []
+        self.lines = 0
+        self.status = {"tab_at_start": None, "switched": False, "tab_left": 0, "hud_scale": None}
+        self.kept = 0
+        self.measured = 0.
+
+    def _write(self, row):
+        try:
+            self.directory.mkdir(parents=True, exist_ok=True)
+            with open(self.directory / "rewards.jsonl", "a", encoding="utf-8") as out:
+                out.write(json.dumps(row) + "\n")
+        except OSError:
+            pass  # a reading only: never ends a run
+
+    def _scale(self, image):
+        """The HUD factor measured off the game, again every `REMEASURE` s: the player may change it.
+        Unmeasured (a menu, no own card in view) the last one holds."""
+        if self.status["hud_scale"] is None or time.monotonic() - self.measured >= REMEASURE:
+            scale, _ = detect_scale(image)
+            self.measured = time.monotonic()
+            self.status["hud_scale"] = scale or self.status["hud_scale"]
+        return self.status["hud_scale"]
+
+    def tapped(self, frame):
+        if frame is None:
+            return None
+        def tap():
+            image = frame()
+            if image is not None and time.monotonic() - self.looked >= self.every:
+                self.see(image)
+            return image
+        return tap
+
+    def see(self, image):
+        """Reads `image`; the new lines. Never raises: a reading must not end a run."""
+        self.looked = time.monotonic()
+        try:
+            scale = self._scale(image)
+            tab = active_tab(image, scale)
+            if tab not in (None, "combat_log"):
+                if self.previous is not None:
+                    self.status["tab_left"] += 1
+                    self._write({"at": round(time.time(), 1), "note": "tab_left", "tab": tab})
+                self.previous = None
+                return []
+            lines = read_rewards(image, scale)
+        except Exception as exc:
+            self._write({"at": round(time.time(), 1), "note": "unreadable", "error": type(exc).__name__})
+            return []
+        if self.previous is None:
+            self.previous = lines
+            return []
+        new = lines[self._overlap(self.previous, lines):]
+        self.previous = lines
+        for line in new:
+            self._record(line, image, scale)
+        return new
+
+    @staticmethod
+    def _overlap(before, now):
+        """How many lines at the top of `now` are the last ones of `before`, scrolled up or still."""
+        for count in range(min(len(before), len(now)), 0, -1):
+            if all(old["amount"] == line["amount"] and old["item"] == line["item"] and line["top"] <= old["top"]
+                   for old, line in zip(before[-count:], now[:count])):
+                return count
+        return 0
+
+    def _record(self, line, image, scale):
+        self.totals[line["item"]] += line["amount"]
+        self.lines += 1
+        self.unclaimed.append(line)
+        self._write({"at": round(time.time(), 1), "amount": line["amount"], "item": line["item"]})
+        if line["item"] is None and self.kept < KEEP_LINES:
+            self.kept += 1
+            try:
+                left, y, right, _ = _log_origin(image, scale)
+                k = _factor(image, scale)
+                folder = self.directory / "reward-lines"
+                folder.mkdir(parents=True, exist_ok=True)
+                image.crop((left, y + round(line["top"] * k) - 2, right, y + round(line["bottom"] * k) + 2)).save(
+                    folder / f"{self.kept:02d}-{line['amount']}.png")
+            except OSError:
+                pass
+
+    def claim(self, item):
+        """The oldest line of `item` (or of an unknown item) no rock has taken yet, or None."""
+        for line in self.unclaimed:
+            if line["item"] in (item, None):
+                self.unclaimed.remove(line)
+                return line
+        return None
+
+    def switch(self, capture, click, settle=.5):
+        """At a run's start: the Combat Log tab, clicked only on a tab row that reads. Nothing here
+        ends a run: a reading must not, and a dispatcher or capture that really failed says so at
+        the run's next step (a refused click may be a stop just come in)."""
+        try:
+            image = capture()
+            scale = self._scale(image) if image is not None else None
+            tab = active_tab(image, scale) if image is not None else None
+            self.status["tab_at_start"] = tab
+            if tab not in (None, "combat_log"):
+                click(*combat_log_tab_point(image, scale))
+                self.status["switched"] = True
+                time.sleep(settle)
+                image = capture()
+                self.status["tab_after_switch"] = active_tab(image, scale) if image is not None else None
+        except Exception as exc:
+            image = None
+            self.status["switch_failed"] = f"{type(exc).__name__}: {exc}"[:80]
+        self._write({"at": round(time.time(), 1), "note": "start", **self.status})
+        self.previous = None
+        if image is not None:
+            self.see(image)
+
+    def summary(self, frame=None):
+        """The run's rewards, after a last look: a kill just before the stop has its line by now."""
+        if frame is not None:
+            try:
+                image = frame()
+                if image is not None:
+                    self.see(image)
+            except Exception as exc:
+                self._write({"at": round(time.time(), 1), "note": "no_last_look", "error": type(exc).__name__})
+        return {"totals": {str(item): amount for item, amount in self.totals.items()}, "lines": self.lines, **self.status}

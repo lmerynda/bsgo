@@ -35,6 +35,7 @@ import time
 
 from .artifacts import plain
 from .auto_repair import AutoRepair
+from .combat_log import RewardLog
 from .diagnostics import DiagnosticRun, _write_json
 from .input import RecordingInputBackend
 
@@ -68,6 +69,8 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
     if observe is None:
         raise ValueError("squad_selector_needs_observation")
     cancel_path = Path(cancel_file).resolve()
+    rewards = RewardLog(Path(output).parent)  # beside the run's own folder, which starts empty
+    frame = rewards.tapped(frame)
     rng = rng or random.Random()
     groups = {"G": tuple(gun_slots), "F": tuple(rocket_slots)}
     diagnostic = DiagnosticRun(output, mode=scope + "_npc_fight_loop",
@@ -84,7 +87,7 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
               "guns_left_on": False, "rockets_left_on": False, "cancel_requested": False,
               "fired": 0, "skipped": {}, "last_target": None, "kills": 0, "outcomes": {},
               "engaged": None, "last_outcome": None, "repairs": 0, "weapons": None,
-              "unverified": ["target_kind", "target_hostility", "hits", "kills", "rewards"]}
+              "unverified": ["target_kind", "target_hostility", "hits", "kills"]}
 
     from .npc_stats import RunRecorder
     recorder = RunRecorder(stats_directory, diagnostic.journal.run_id) if stats_directory else None
@@ -378,6 +381,8 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
         dispatcher = dispatcher_factory(backend, diagnostic.journal)
         diagnostic.attach_dispatcher(dispatcher)
         dispatcher.start()
+        if frame is not None:
+            rewards.switch(frame, lambda x, y: click((x, y), "combat_log_tab"))
         resume_after = None
         while not canceled():
             publish("select")
@@ -466,7 +471,7 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
             error = error or f"input_cancel_failure: {type(exc).__name__}: {exc}"
         shutdown["input_idle"] = not backend.pending_requests and not backend.held_keys
         shutdown["recognition"] = shutdown["source"] = True  # this loop owns neither
-    result["cancel_requested"] = canceled()
+    result["cancel_requested"], result["rewards"] = canceled(), rewards.summary(frame)
     if recorder:
         recorder.record(counters(), force=True, ended=True)
         result["stats_error"] = recorder.error

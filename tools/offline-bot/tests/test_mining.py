@@ -11,7 +11,9 @@ from PIL import Image
 from bsgo_offline.mining import run_mining
 from bsgo_offline.state import FieldValue, Snapshot
 from test_npc_fight import KeyDispatcher
-from support import scratch_directory
+from bsgo_offline.combat_log import combat_log_tab_point
+from bsgo_offline.stats import ingest, rewards
+from support import ChatScreen, scratch_directory
 
 
 class Field:
@@ -260,10 +262,11 @@ class MiningTests(unittest.TestCase):
                    side_effect=lambda image, wanted: rows(field, wanted) if tinted else []):
             result = run_mining(directory / "run", resources=resources, dispatcher_factory=dispatcher,
                 observe=field.observe, frame=frame or (lambda: Image.new("RGB", (2560, 1440))), pass_runner=scan,
-                configuration={}, profile="test", frame_size=(2560, 1440), cancel_file=directory / "cancel",
+                configuration={}, profile="test", cancel_file=directory / "cancel",
                 scope="synthetic", fire_from=120, fire_on=100, stop_at=70, max_target_distance=250,
                 stall_seconds=1, turn_seconds=.05, deceleration=10, roam_distance=170,
-                **{"yield_delay": 0, "turn_settle": .4, "retreat_seconds": 2, "retreat_calm": .5, **kwargs})
+                **{"frame_size": (2560, 1440), "yield_delay": 0, "turn_settle": .4, "retreat_seconds": 2,
+                   "retreat_calm": .5, **kwargs})
         return result, passes
 
     def test_the_nearest_wanted_rock_the_scan_found_is_picked_first(self):
@@ -325,29 +328,30 @@ class MiningTests(unittest.TestCase):
             self.assertEqual(result["reason"], "no_targets_in_reach")
             self.assertIsNone(result["targets"][0]["yield"], "no combat log line in a blank frame")
 
-    def test_the_yield_is_read_off_the_combat_log_after_a_kill(self):
-        from pathlib import Path
-        sample = Path(__file__).parents[1] / "bsgo_offline" / "data" / "combat-log" / "yield-tylium-7873.png"
-        # The line scrolls up the log as damage lines come in (live: one 3105 line read for two rocks).
-        logs = []
-        for top in (1480, 1444):
-            log = Image.new("RGB", (3840, 2160))
-            log.paste(Image.open(sample), (105, top))
-            logs.append(log)
-        calls = [0]
-        def frame():
-            calls[0] += 1
-            return logs[calls[0] % 2].copy()
+    def test_a_run_switches_the_chat_to_combat_log_and_records_what_each_rock_paid(self):
+        # Live: the chat sat on Wing and 79 rocks went unread.
         with scratch_directory() as directory:
-            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 900,
-                                        "resource": "Tylium"},
-                           (900, 500): {"identity": "asteroid:hp:4000", "distance": 110, "hp": 900,
-                                        "resource": "Tylium"}})
-            result, _ = self.run_mining(directory, field, frame=frame, roam_moves=0)
-            self.assertEqual([entry["yield"] for entry in result["targets"]], [7873, None],
-                             "the same line after the second kill is not counted twice, scrolled or not")
-            self.assertEqual(result["yield"], {"Tylium": 7873})
-            self.assertEqual(list((directory / "run").rglob("yield-*.png")), [], "no screenshots kept")
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 900, "resource": "Water"}})
+            chat = ChatScreen("wing", paid=lambda: ("line-water-2834.png",) if field.rocks[(500, 500)]["hp"] <= 0 else ())
+            field.on_click = chat.on_click(field.on_click)
+            result, _ = self.run_mining(directory, field, frame=chat.frame, frame_size=(3840, 2160),
+                                        resources=("Water",), roam_moves=0)
+            self.assertEqual(chat.tab_clicks, 1)
+            self.assertEqual(result["targets"][0]["yield"], 2834)
+            self.assertEqual(result["yield"], {"Water": 2834})
+            self.assertEqual(result["rewards"]["tab_at_start"], "wing")
+            self.assertEqual(result["rewards"]["tab_after_switch"], "combat_log")
+            self.assertEqual(result["rewards"]["totals"], {"Water": 2834})
+            ingest(directory, directory / "stats.sqlite")
+            self.assertEqual([(row["item"], row["amount"]) for row in rewards(directory / "stats.sqlite")], [("Water", 2834)])
+
+    def test_with_no_chat_row_to_read_nothing_is_clicked_for_it(self):
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 900, "resource": "Tylium"}})
+            result, _ = self.run_mining(directory, field, roam_moves=0)
+            self.assertNotIn(combat_log_tab_point(Image.new("RGB", (2560, 1440))), [point for point, _ in field.dispatcher.buttons])
+            self.assertIsNone(result["rewards"]["tab_at_start"])
+            self.assertFalse(result["rewards"]["switched"])
             self.assertFalse(result["weapons_left_on"])
             self.assertTrue(all(result["shutdown"].values()))
 

@@ -36,7 +36,7 @@ from .artifacts import plain
 from .diagnostics import DiagnosticRun, _write_json
 from .input import RecordingInputBackend
 from .manual_assist import hull_ok
-from .combat_log import read_last_yield
+from .combat_log import RewardLog
 from .sector import read_sector
 from .selected_scan_vision import read_selected_marker
 from .factions import enemy_markers
@@ -107,6 +107,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     if not 0 < stop_at < fire_on <= fire_from < max_target_distance:
         raise ValueError("ranges")
     output, cancel_path = Path(output), Path(cancel_file).resolve()
+    rewards = RewardLog(output)
+    frame = rewards.tapped(frame)
     diagnostic = DiagnosticRun(output / "mining", mode=scope + "_mining",
         configuration={**configuration, "resources": list(resources), "fire_from": fire_from, "fire_on": fire_on,
                        "stop_at": stop_at, "max_target_distance": max_target_distance,
@@ -117,7 +119,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     weapons_state = weapons_state if weapons_state is not None else {}
     moving_state = moving_state if moving_state is not None else {}
     weapons_state["on"] = moving_state["on"] = False
-    mined, skipped, yields, last_yield = Counter(), Counter(), Counter(), [None]
+    mined, skipped, yields = Counter(), Counter(), Counter()
     result = {"state": "blocked", "reason": "not_started", "resources_enabled": list(resources),
               "mined": {}, "yield": {}, "targets": [], "skipped": {}, "scans": 0, "moves": 0, "loop": None,
               "final_stop_observed": True, "weapons_left_on": False,
@@ -920,25 +922,19 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         return True
 
     def read_yield(resource, image=None):
-        """Read "+ 7873 X Tylium" off the combat log after a kill (the chat must be on
-        its Combat Log tab); the player's quest counters stop at their limit and
-        vanish when done. Nothing is kept but the number. `image`: a capture taken
+        """This rock's line off the combat log ("+ 7873 X Tylium"). `image`: a capture taken
         `yield_delay` or more after the kill (the volley's own), else one is waited for."""
-        try:
-            if image is None:
-                publish("collecting", resource=resource)
-                time.sleep(yield_delay)
-                image = capture()
-            reading = read_last_yield(image) if image is not None else None
-        except Exception:
-            return None  # a reading only: never ends the run
-        if reading is None or last_yield[0] and reading["amount"] == last_yield[0]["amount"]:
-            # No line, or still the previous kill's line: by its amount, as damage lines scroll
-            # it up the log (live: two rocks 11 s apart both logged the one 3105 line).
+        if image is None:
+            publish("collecting", resource=resource)
+            time.sleep(yield_delay)
+            image = capture()
+        if image is not None:
+            rewards.see(image)
+        line = rewards.claim(resource)
+        if line is None:
             return None
-        last_yield[0] = reading
-        yields[resource] += reading["amount"]
-        return reading["amount"]
+        yields[resource] += line["amount"]
+        return line["amount"]
 
     try:
         diagnostic.attach(worker=None, store=None, coordinator=None, backend=backend)
@@ -953,6 +949,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         dispatcher = dispatcher_factory(backend, diagnostic.journal)
         diagnostic.attach_dispatcher(dispatcher)
         dispatcher.start()
+        rewards.switch(capture, lambda x, y: click(x, y, "combat_log_tab"))
         rescanned, empty_moves, restarts = False, 0, 0
         while not canceled() and (targets is None or len(result["targets"]) < targets):
             # No wait for energy: the user mines on low energy, which comes back in the breaks.
@@ -1109,7 +1106,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             error = error or f"input_cancel_failure: {type(exc).__name__}: {exc}"
         shutdown["input_idle"] = not backend.pending_requests and not backend.held_keys
         shutdown["recognition"] = shutdown["source"] = True  # passes own and close their own
-    result["yield"] = dict(yields)
+    result["rewards"], result["yield"] = rewards.summary(frame), dict(yields)
     result.update(mined=dict(mined), skipped=dict(skipped), weapons_left_on=g_on["on"] or bool(lit),
                   final_stop_observed=not moving_state["on"], cancel_requested=canceled(),
                   stopped_by=stopped_by(cancel_path))

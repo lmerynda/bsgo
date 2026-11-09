@@ -6,6 +6,7 @@
   python -m bsgo_offline.stats sectors                           # totals and pace per sector
   python -m bsgo_offline.stats periods [--hours 4]               # sums per window of local time
   python -m bsgo_offline.stats farm [--days 7] [--last 10]        # Spectris farm: drones per minute
+  python -m bsgo_offline.stats rewards [--days 7]                # what the combat log paid, per day, mode and item
 
 A run is a mode's report.json (Auto-mine's mining/, Spectris farm's, and so on) under the
 logs folder. Loaded per run:
@@ -14,6 +15,7 @@ logs folder. Loaded per run:
 - steps: seconds spent per step (mining/timeline.jsonl);
 - events: every decision, with its time;
 - passes: each scan pass: seconds, clicks, Z presses, clicks on no asteroid, frame lag;
+- rewards: each "+ <amount> X <item>" line a run saw in the combat log (rewards.jsonl beside its folder);
 - drones and platforms: what a Spectris farm run killed (its report's counts).
 The run folders stay the record: a changed one is loaded again, and the database can be
 deleted and rebuilt from them at any time; it is, whenever its layout changes (SCHEMA_VERSION).
@@ -31,7 +33,7 @@ from .run_timing import scan_pass, steps
 
 LOGS = Path(__file__).resolve().parents[3] / "logs"
 DB = LOGS / "wingman.sqlite"
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY, mode TEXT, sector TEXT, folder TEXT, started_utc TEXT,
     ended_utc TEXT, state TEXT, reason TEXT, loaded_mtime REAL, drones INTEGER, platforms INTEGER);
@@ -41,6 +43,7 @@ CREATE TABLE IF NOT EXISTS steps (run_id TEXT, step TEXT, seconds REAL, entered 
 CREATE TABLE IF NOT EXISTS events (run_id TEXT, at REAL, kind TEXT, detail TEXT);
 CREATE TABLE IF NOT EXISTS passes (run_id TEXT, pass TEXT, seconds REAL, clicks INTEGER, z INTEGER,
     no_asteroid INTEGER, reason TEXT, frame_lag_median REAL);
+CREATE TABLE IF NOT EXISTS rewards (run_id TEXT, at REAL, amount INTEGER, item TEXT);
 CREATE VIEW IF NOT EXISTS run_stats AS
     SELECT runs.run_id, runs.mode, coalesce(runs.sector, 'unknown') AS sector, runs.started_utc, runs.ended_utc,
            (julianday(runs.ended_utc) - julianday(runs.started_utc)) * 1440 AS minutes,
@@ -57,7 +60,7 @@ CREATE VIEW IF NOT EXISTS farm_stats AS
            reason
     FROM runs WHERE mode LIKE '%spectris_farm' AND started_utc IS NOT NULL AND ended_utc > started_utc;
 """
-DETAIL_TABLES = ("rocks", "steps", "events", "passes")
+DETAIL_TABLES = ("rocks", "steps", "events", "passes", "rewards")
 
 
 def connect(db=DB):
@@ -119,6 +122,12 @@ def load(connection, report):
             [(run_id, row["at"], row["decision"],
               json.dumps({k: v for k, v in row.items() if k not in ("at", "decision")}))
              for row in rows if "decision" in row])
+    # What the run saw in the combat log sits beside its own folder.
+    paid = report.parent.parent / "rewards.jsonl"
+    if paid.exists():
+        lines = [json.loads(line) for line in paid.read_text(encoding="utf-8").splitlines() if line.strip()]
+        connection.executemany("INSERT INTO rewards VALUES (?, ?, ?, ?)",
+            [(run_id, row["at"], row["amount"], row.get("item")) for row in lines if "amount" in row])
     # A mining run's scan passes sit beside its mining/ folder.
     connection.executemany("INSERT INTO passes VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         [(run_id, p["pass"], p["seconds"], p["clicks"], p["z"], p["no_asteroid"], p["reason"],
@@ -235,6 +244,26 @@ def farm(db=DB, days=7, last=10):
     return {"target_drones_per_minute": 1, "days": by_day, "runs": latest}
 
 
+def rewards(db=DB, days=7):
+    """What the combat log paid per local day, mode and item, newest first, and per hour over all
+    of that mode's runs that day. `item` None: a name not learnt yet (its run keeps reward-lines/)."""
+    connection = connect(db)
+    minutes = {(day, mode): total for day, mode, total in connection.execute("""
+        SELECT date(started_utc, 'localtime'), mode, sum(julianday(ended_utc) - julianday(started_utc)) * 1440
+        FROM runs WHERE started_utc IS NOT NULL AND ended_utc > started_utc GROUP BY 1, 2""")}
+    out = [{"day": day, "mode": mode, "item": item, "lines": lines, "amount": amount,
+            "minutes": round(minutes.get((day, mode), 0), 1),
+            "per_hour": round(amount * 60 / minutes[(day, mode)]) if minutes.get((day, mode)) else None}
+           for day, mode, item, lines, amount in connection.execute("""
+               SELECT date(runs.started_utc, 'localtime') AS day, runs.mode, rewards.item, count(*), sum(rewards.amount)
+               FROM rewards JOIN runs USING (run_id)
+               WHERE day IN (SELECT DISTINCT date(started_utc, 'localtime') FROM runs JOIN rewards USING (run_id)
+                             ORDER BY 1 DESC LIMIT ?)
+               GROUP BY 1, 2, 3 ORDER BY 1 DESC, 2, 5 DESC""", (days,))]
+    connection.close()
+    return out
+
+
 def sectors(db=DB):
     """Per sector: mining runs, hours, rocks and the pace over all of them."""
     connection = connect(db)
@@ -259,12 +288,14 @@ def main(argv=None):
     farm_args = sub.add_parser("farm")
     farm_args.add_argument("--days", type=int, default=7)
     farm_args.add_argument("--last", type=int, default=10)
+    sub.add_parser("rewards").add_argument("--days", type=int, default=7)
     args = p.parse_args(argv)
     out = ({"loaded": ingest(args.logs, args.db)} if args.command == "ingest" else
            daily(args.db, args.days) if args.command == "daily" else
            runs(args.db, args.last) if args.command == "runs" else
            periods(args.db, args.hours) if args.command == "periods" else
-           farm(args.db, args.days, args.last) if args.command == "farm" else sectors(args.db))
+           farm(args.db, args.days, args.last) if args.command == "farm" else
+           rewards(args.db, args.days) if args.command == "rewards" else sectors(args.db))
     json.dump(out, sys.stdout, indent=1)
     print()
     return 0

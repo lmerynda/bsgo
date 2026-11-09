@@ -16,7 +16,7 @@ from bsgo_offline.npc_fight import run_npc_fight
 from bsgo_offline.manual_assist import ManualAssistController
 from bsgo_offline.state import FieldValue, Snapshot
 from support import snapshot
-from support import scratch_directory
+from support import ChatScreen, scratch_directory
 
 
 class KeyDispatcher:
@@ -151,9 +151,23 @@ class NpcFightTests(unittest.TestCase):
                    "rocket_slots": scene.ROCKETS, **options}
         with patch("bsgo_offline.weapon_slots.slot_states", side_effect=scene.slot_states):
             result = run_npc_fight(directory / "run", dispatcher_factory=factory, configuration={},
-                profile="largehud-20261003", frame_size=(2560, 1440), cancel_file=stop,
-                scope="synthetic", observe=observe, **options)
+                profile="largehud-20261003", cancel_file=stop,
+                scope="synthetic", observe=observe, **{"frame_size": (2560, 1440), **options})
         return result, made[0].keys
+
+    def test_a_fight_switches_the_chat_to_combat_log_and_records_what_a_kill_paid(self):
+        scene = SquadScene({1: npc(2000)})
+        chat = ChatScreen("wing", paid=lambda: ("line-titanium-8826.png",) if scene.targets[1]["current_hp"] == 0 else ())
+        scene.click = chat.on_click(scene.click)
+        with scratch_directory() as directory:
+            def kill(s):
+                if s.on["F"]:
+                    s.targets[1]["current_hp"] = 0
+                path = directory / "rewards.jsonl"
+                return path.exists() and '"amount"' in path.read_text(encoding="utf-8")
+            result, _ = self.run_squad(directory, scene, stop_when=kill, frame=chat.frame, frame_size=(3840, 2160))
+            self.assertEqual(chat.tab_clicks, 1)
+            self.assertEqual(result["rewards"]["totals"], {"Titanium": 8826})
 
     def test_squad_fires_at_the_first_target_in_range_and_skips_the_rest(self):
         scene = SquadScene({1: npc(2000, distance=3100), 3: npc(2000, distance=900), 6: npc(2000, distance=600)})

@@ -126,3 +126,33 @@ def frame():
     image = fixture(0)
     return NativeFrame(1, 1, PROFILE, time.monotonic(), *image.size, image.tobytes(),
         WindowGeometry(1, 2, 'numeric-only fixture', image.size, (0, 0)))
+
+
+class ChatScreen:
+    """A 4K game frame's chat, from real captures: the tab row as it looks, and reward lines at
+    the log's place once `paid()` names them. A click on the Combat Log tab switches to it."""
+    DATA = Path(__file__).parents[1] / "bsgo_offline" / "data" / "combat-log"
+
+    def __init__(self, tab="wing", paid=lambda: ()):
+        self.tab, self.paid, self.tab_clicks = tab, paid, 0
+
+    def frame(self):
+        canvas = Image.new("RGB", (3840, 2160))
+        if self.tab:
+            with Image.open(self.DATA / f"tabs-{self.tab}.png") as row:
+                canvas.paste(row.convert("RGB"), (0, 2020))
+        if self.tab != "wing":
+            for index, name in enumerate(self.paid()):
+                with Image.open(self.DATA / name) as line:
+                    canvas.paste(line.convert("RGB"), (105, 1700 + 36 * index))
+        return canvas
+
+    def on_click(self, inner):
+        """Wraps a scene's click: the tab's own point goes to the chat, the rest to the scene."""
+        from bsgo_offline.combat_log import combat_log_tab_point
+        def click(point):
+            if tuple(point) == combat_log_tab_point(self.frame()):
+                self.tab, self.tab_clicks = "combat-log", self.tab_clicks + 1
+                return
+            inner(point)
+        return click

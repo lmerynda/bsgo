@@ -11,9 +11,15 @@ from PIL import Image
 from bsgo_offline.spectris_farm import SpectrisFarm, run_spectris_farm
 from bsgo_offline.state import FieldValue, Snapshot
 from test_npc_fight import KeyDispatcher
-from support import scratch_directory
+from support import ChatScreen, scratch_directory
 
 SIDE_OF_SLOT = {**dict.fromkeys("123", "left"), **dict.fromkeys("678", "right")}
+
+
+def result_seen(directory):
+    """Whether the run has written a reward line yet."""
+    path = directory / "run" / "rewards.jsonl"
+    return path.exists() and '"amount"' in path.read_text(encoding="utf-8")
 
 
 class Scene:
@@ -114,9 +120,12 @@ class SpectrisFarmTests(unittest.TestCase):
         def check():
             if stop_when and stop_when(scene) or time.monotonic() > deadline:
                 cancel.write_text("stop")
+        chat = kwargs.pop("chat", None)
+        if chat:
+            scene.on_click = chat.on_click(scene.on_click)
         def frame():
             check()
-            return Image.new("RGB", (2650, 1883))
+            return chat.frame() if chat else Image.new("RGB", (2650, 1883))
         def observe():
             check()  # a state that captures nothing still ends on time
             return scene.observe()
@@ -125,8 +134,18 @@ class SpectrisFarmTests(unittest.TestCase):
                 patch("bsgo_offline.spectris_farm.slot_states", side_effect=scene.slot_states), \
                 patch("bsgo_offline.spectris_farm.player_markers", side_effect=lambda image, scale: scene.players):
             return run_spectris_farm(directory / "run", dispatcher_factory=dispatcher, observe=observe,
-                frame=frame, configuration={}, profile="test", frame_size=(2650, 1883), cancel_file=cancel,
+                frame=frame, configuration={}, profile="test", frame_size=(3840, 2160) if chat else (2650, 1883), cancel_file=cancel,
                 scope="synthetic", **{"look_interval": .1, "relook": .2, "poll": .1, "settle": .05, "stall_seconds": 1., **kwargs})
+
+    def test_a_farm_switches_the_chat_to_combat_log_and_records_what_a_kill_paid(self):
+        with scratch_directory() as directory:
+            scene = Scene({(900, 1300): {"max_hp": 800, "side": "left"}})
+            chat = ChatScreen("wing", paid=lambda: ("line-titanium-8826.png",) if scene.targets[(900, 1300)]["hp"] <= 0 else ())
+            result = self.farm(directory, scene, chat=chat, platforms=False,
+                               stop_when=lambda s: s.targets[(900, 1300)]["hp"] <= 0 and result_seen(directory))
+            self.assertEqual(chat.tab_clicks, 1)
+            self.assertEqual(scene.steers, 0)
+            self.assertEqual(result["rewards"]["totals"], {"Titanium": 8826})
 
     def test_each_platform_gets_its_own_sides_rockets_until_both_are_down(self):
         with scratch_directory() as directory:

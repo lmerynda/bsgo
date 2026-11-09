@@ -17,6 +17,7 @@ from pathlib import Path
 import time
 
 from .artifacts import plain
+from .combat_log import RewardLog
 from .diagnostics import DiagnosticRun, _write_json
 from .input import RecordingInputBackend
 from .ship import Ship
@@ -76,6 +77,8 @@ def run_program(program, output, *, dispatcher_factory, observe, frame, configur
     if scope not in ("native", "synthetic"):
         raise ValueError("scope")
     output, cancel_path = Path(output), Path(cancel_file).resolve()
+    rewards = RewardLog(output)
+    frame = rewards.tapped(frame)
     diagnostic = DiagnosticRun(output / program.name, mode=f"{scope}_{program.name}",
         configuration={**configuration, "program": program.name, "cancel_file": str(cancel_path)},
         frame_capacity=1, max_frames=max_frames)
@@ -96,6 +99,7 @@ def run_program(program, output, *, dispatcher_factory, observe, frame, configur
         ship.dispatcher = dispatcher_factory(backend, diagnostic.journal)
         diagnostic.attach_dispatcher(ship.dispatcher)
         ship.dispatcher.start()
+        rewards.switch(ship.capture, lambda x, y: ship.click(x, y, "combat_log_tab"))
         state = program.initial
         while state is not None and not ship.canceled():
             program.publish(state)
@@ -131,7 +135,8 @@ def run_program(program, output, *, dispatcher_factory, observe, frame, configur
             error = error or f"input_cancel_failure: {type(exc).__name__}: {exc}"
         shutdown["input_idle"] = not backend.pending_requests and not backend.held_keys
         shutdown["recognition"] = shutdown["source"] = True  # the observation feed belongs to the session
-    result.update(program.finish(ship), cancel_requested=ship.canceled(), stopped_by=stopped_by(cancel_path))
+    result.update(program.finish(ship), rewards=rewards.summary(frame), cancel_requested=ship.canceled(),
+                  stopped_by=stopped_by(cancel_path))
     program.decide("ended", reason=result["reason"])
     program.publish("ended", reason=result["reason"])
     report = diagnostic.close(shutdown=shutdown, result=result, error=error)

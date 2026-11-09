@@ -1,39 +1,126 @@
-"""Combat log yield reader: "+ 7873 X Tylium" after a kill, nothing else."""
+"""The combat log on real captures: which tab shows, the reward lines, what counts as new."""
+import json
 from pathlib import Path
 import unittest
+import unittest.mock
 
 from PIL import Image
 
-from bsgo_offline.combat_log import read_last_yield
+from bsgo_offline.combat_log import RewardLog, active_tab, combat_log_tab_point, read_rewards
+from support import ChatScreen, scratch_directory
 
 DATA = Path(__file__).parents[1] / "bsgo_offline" / "data" / "combat-log"
 
 
-def frame(sample, size=(3840, 2160)):
+def frame(sample, size=(3840, 2160), top=1480):
     canvas = Image.new("RGB", size)
     with Image.open(DATA / sample) as image:
-        canvas.paste(image, (105, 1480))
+        canvas.paste(image.convert("RGB"), (105, top))
     return canvas
 
 
 class CombatLogTests(unittest.TestCase):
-    def test_reads_the_yield_line_under_the_damage_lines(self):
-        # Live 4K: blue damage lines, the white yield line, then the quest counter line.
-        self.assertEqual(read_last_yield(frame("yield-tylium-7873.png"))["amount"], 7873)
+    def test_reads_amount_and_item_of_each_real_line(self):
+        for sample, item, amount in (("yield-tylium-7873.png", "Tylium", 7873), ("yield-titanium-13142.png", "Titanium", 13142),
+                                     ("line-water-2834.png", "Water", 2834), ("line-titanium-8826.png", "Titanium", 8826),
+                                     ("line-cubits-144.png", "Cubits", 144), ("line-cubits-118.png", "Cubits", 118)):
+            lines = read_rewards(frame(sample))
+            self.assertEqual([(line["item"], line["amount"]) for line in lines], [(item, amount)], sample)
 
-    def test_the_round_icons_at_the_chat_edge_do_not_hide_the_last_lines(self):
-        # Live: the two icons right of the text merged the yield line into a block.
-        self.assertEqual(read_last_yield(frame("yield-titanium-13142.png"))["amount"], 13142)
-
-    def test_damage_lines_and_an_empty_log_are_no_yield(self):
-        self.assertIsNone(read_last_yield(frame("damage-digits.png")))
-        self.assertIsNone(read_last_yield(Image.new("RGB", (3840, 2160))))
+    def test_damage_lines_and_an_empty_log_are_no_reward(self):
+        self.assertEqual(read_rewards(frame("damage-digits.png")), [])
+        self.assertEqual(read_rewards(Image.new("RGB", (3840, 2160))), [])
 
     def test_an_unknown_glyph_in_the_amount_is_not_guessed(self):
         image = frame("yield-tylium-7873.png")
         # Blot the second digit of the amount (live layout: line top 355, digits from x 140).
         image.paste((255, 255, 255), (105 + 60, 1480 + 362, 105 + 74, 1480 + 382))
-        self.assertIsNone(read_last_yield(image))
+        self.assertEqual(read_rewards(image), [])
+
+    def test_the_tab_showing_is_read_off_the_real_row(self):
+        self.assertEqual(active_tab(ChatScreen("wing").frame()), "wing")
+        self.assertEqual(active_tab(ChatScreen("combat-log").frame()), "combat_log")
+        self.assertIsNone(active_tab(Image.new("RGB", (3840, 2160))), "no chat: nothing to click")
+
+
+class OtherSizesTests(unittest.TestCase):
+    """The HUD factor decides where the chat is, whatever the window."""
+
+    def test_a_hud_at_another_factor_is_read_at_that_factor(self):
+        # The real 4K chat, as the game draws it at 2/3 and on a window of another shape.
+        chat = ChatScreen("wing", paid=lambda: ()).frame()
+        line = frame("line-water-2834.png", top=1700)
+        for size, scale in (((3200, 1800), 1.081), ((2650, 1883), 1.1357), ((2560, 1440), .865), ((1920, 1080), .6487)):
+            k = scale / 1.2975
+            canvas = Image.new("RGB", size)
+            for source, box in ((chat, (0, 2020, 900, 2080)), (line, (105, 1690, 800, 1740))):
+                piece = source.crop(box)
+                piece = piece.resize((round(piece.width * k), round(piece.height * k)), Image.LANCZOS)
+                canvas.paste(piece, (round(box[0] * k), size[1] - round((2160 - box[1]) * k)))
+            self.assertEqual(active_tab(canvas, scale), "wing", size)
+            self.assertEqual([(r["item"], r["amount"]) for r in read_rewards(canvas, scale)], [("Water", 2834)], size)
+            x, y = combat_log_tab_point(canvas, scale)
+            self.assertAlmostEqual(y, size[1] - round(109.5 * k), delta=2)
+            self.assertAlmostEqual(x, round(787.5 * k), delta=2)
+
+
+    def test_the_tab_row_of_a_real_2560_frame_reads_at_its_measured_factor(self):
+        # Cut from a real 2560 x 1440 capture: tab row only, the chat text above it left out.
+        canvas = Image.new("RGB", (2560, 1440))
+        with Image.open(DATA / "tabs-system-2560.png") as row:
+            canvas.paste(row.convert("RGB"), (0, 1440 - row.height))
+        self.assertEqual(active_tab(canvas, .8657), "system")
+        self.assertEqual(combat_log_tab_point(canvas, .8657), (525, 1367))
+
+
+class RewardLogTests(unittest.TestCase):
+    def rows(self, directory):
+        return [json.loads(line) for line in (directory / "rewards.jsonl").read_text(encoding="utf-8").splitlines()]
+
+    def test_a_line_counts_once_as_it_scrolls_up(self):
+        with scratch_directory() as directory:
+            log = RewardLog(directory)
+            log.see(Image.new("RGB", (3840, 2160)))
+            for top in (1600, 1564, 1528):
+                log.see(frame("line-water-2834.png", top=top))
+            self.assertEqual(log.totals, {"Water": 2834})
+
+    def test_the_same_amount_again_lower_down_is_a_new_rock(self):
+        # Live: two Water rocks can pay alike; matching by amount alone lost the second.
+        with scratch_directory() as directory:
+            log = RewardLog(directory)
+            log.see(Image.new("RGB", (3840, 2160)))
+            log.see(frame("line-water-2834.png", top=1528))
+            log.see(frame("line-water-2834.png", top=1600))
+            self.assertEqual(log.totals, {"Water": 2 * 2834})
+
+    def test_what_the_log_showed_before_the_run_is_not_counted(self):
+        with scratch_directory() as directory:
+            log = RewardLog(directory)
+            log.see(frame("line-water-2834.png"))
+            log.see(frame("line-water-2834.png"))
+            self.assertEqual(log.lines, 0)
+
+    def test_nothing_is_read_while_another_tab_shows_and_that_is_on_record(self):
+        with scratch_directory() as directory:
+            log = RewardLog(directory)
+            chat = ChatScreen("combat-log", paid=lambda: ("line-water-2834.png",))
+            log.see(chat.frame())
+            chat.tab = "wing"
+            log.see(chat.frame())
+            self.assertEqual(log.summary()["tab_left"], 1)
+            chat.tab = "combat-log"
+            log.see(chat.frame())
+            self.assertEqual(log.lines, 0, "the line shown again when the tab came back is an old one")
+
+    def test_a_name_not_known_yet_still_counts_and_its_picture_is_kept(self):
+        with scratch_directory() as directory, unittest.mock.patch("bsgo_offline.combat_log._known_words", return_value={}):
+            log = RewardLog(directory)
+            log.see(Image.new("RGB", (3840, 2160)))
+            log.see(frame("line-water-2834.png"))
+            self.assertEqual(log.totals, {None: 2834})
+            self.assertEqual([row["amount"] for row in self.rows(directory) if "amount" in row], [2834])
+            self.assertEqual(len(list((directory / "reward-lines").glob("*.png"))), 1)
 
 
 if __name__ == "__main__":
