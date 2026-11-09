@@ -11,7 +11,7 @@ from PIL import Image
 from bsgo_offline.spectris_farm import SpectrisFarm, run_spectris_farm
 from bsgo_offline.state import FieldValue, Snapshot
 from test_npc_fight import KeyDispatcher
-from test_trace import scratch_directory
+from support import scratch_directory
 
 SIDE_OF_SLOT = {**dict.fromkeys("123", "left"), **dict.fromkeys("678", "right")}
 

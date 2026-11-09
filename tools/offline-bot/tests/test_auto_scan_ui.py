@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import unittest
 
-from test_trace import scratch_directory
+from support import scratch_directory
 
 
 class AutoScanUiTests(unittest.TestCase):

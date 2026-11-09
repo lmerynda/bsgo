@@ -15,8 +15,8 @@ from bsgo_offline.manual_assist import ManualAssistController
 from bsgo_offline.native_capture import WindowGeometry
 from bsgo_offline.state import FieldValue
 from bsgo_offline.startup_layout import StartupLayout
-from test_manual_assist import snapshot,request,drained
-from test_trace import scratch_directory
+from support import snapshot,request,drained
+from support import scratch_directory
 
 
 GAME=WindowGeometry(17,42,GAME_TITLE,(2560,1440),(20,30))

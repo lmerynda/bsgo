@@ -8,8 +8,8 @@ import unittest
 from bsgo_offline.manual_assist import ManualAssistController
 from bsgo_offline.state import FieldValue
 from bsgo_offline.tracking import SelectionTrack
-from test_manual_assist import snapshot,request,drained
-from test_trace import scratch_directory
+from support import snapshot,request,drained
+from support import scratch_directory
 
 
 def track(current):

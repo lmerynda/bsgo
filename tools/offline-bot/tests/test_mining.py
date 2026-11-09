@@ -11,7 +11,7 @@ from PIL import Image
 from bsgo_offline.mining import run_mining
 from bsgo_offline.state import FieldValue, Snapshot
 from test_npc_fight import KeyDispatcher
-from test_trace import scratch_directory
+from support import scratch_directory
 
 
 class Field:
@@ -910,7 +910,7 @@ class MiningRoamTests(unittest.TestCase):
 class MiningControllerTests(unittest.TestCase):
     def test_start_needs_the_still_scene_token_and_at_least_one_resource(self):
         from bsgo_offline.manual_assist import ManualAssistController
-        from test_manual_assist import request, drained, snapshot
+        from support import request, drained, snapshot
         from test_manual_scan_toggle import wait_for
         with scratch_directory() as directory:
             row, calls = snapshot(), []

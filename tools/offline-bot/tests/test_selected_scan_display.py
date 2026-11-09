@@ -10,7 +10,7 @@ import unittest
 from bsgo_offline.state import FieldValue
 from test_cockpit_contract import cockpit
 from test_observation_api import providers, project
-from test_trace import scratch_directory
+from support import scratch_directory
 
 
 class SelectedScanDisplayTests(unittest.TestCase):

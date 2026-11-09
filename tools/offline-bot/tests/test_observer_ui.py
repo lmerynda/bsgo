@@ -12,7 +12,7 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 from bsgo_offline.observer_ui import HTML, ObserverIndex, make_server
-from test_trace import scratch_directory
+from support import scratch_directory
 
 
 def package(root, name, *, finished=False, worker=True, phase="capturing"):

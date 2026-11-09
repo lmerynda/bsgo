@@ -12,9 +12,9 @@ from bsgo_offline.recognition import RecognitionResult
 from bsgo_offline.state import FieldValue
 from bsgo_offline.visible_scan_probe import run_visible_scan_pass
 from bsgo_offline.visible_scan_vision import visible_rock_candidates, view_fingerprint, same_view
-from test_manual_assist import snapshot, request, drained
-from test_scan_probe import FakeDispatcher, PixelSample, PROFILE
-from test_trace import scratch_directory
+from support import snapshot, request, drained
+from support import FakeDispatcher, PixelSample, PROFILE
+from support import scratch_directory
 
 
 class SceneSource:

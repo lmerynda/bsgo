@@ -15,7 +15,7 @@ from bsgo_offline.recognition import RecognitionResult
 from bsgo_offline.selected_scan_vision import classify_selected_marker
 from bsgo_offline.state import FieldValue
 from test_cockpit_contract import cockpit
-from test_manual_assist import snapshot
+from support import snapshot
 from test_observation_api import providers, project
 
 

@@ -6,9 +6,9 @@ import unittest
 from bsgo_offline.flying_scan import run_flying_scan
 from bsgo_offline.manual_assist import target_reading
 from bsgo_offline.state import FieldValue
-from test_manual_assist import snapshot
+from support import snapshot
 from test_npc_fight import KeyDispatcher
-from test_trace import scratch_directory
+from support import scratch_directory
 
 
 def flying(*, scanned_after=None, **values):

@@ -4,9 +4,9 @@ import time
 import unittest
 
 from bsgo_offline.field_scan import run_field_scan
-from test_manual_assist import snapshot
+from support import snapshot
 from test_npc_fight import KeyDispatcher
-from test_trace import scratch_directory
+from support import scratch_directory
 
 
 class Ship:
@@ -161,7 +161,7 @@ class FieldScanControllerTests(unittest.TestCase):
     def test_starts_from_the_still_scene_token_and_ends_with_or_without_a_seen_stop(self):
         from types import SimpleNamespace
         from bsgo_offline.manual_assist import ManualAssistController
-        from test_manual_assist import request, drained
+        from support import request, drained
         from test_manual_scan_toggle import wait_for
         for stopped in (True, False):
             with self.subTest(stopped=stopped), scratch_directory() as directory:

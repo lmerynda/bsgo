@@ -9,7 +9,7 @@ from PIL import Image
 from bsgo_offline.game_observation import game_state_view
 from bsgo_offline.startup_layout import StartupHudRecognizer, PROFILE
 from bsgo_offline.state import Snapshot
-from test_game_observation import frame
+from support import frame
 
 
 class SelectedTargetTests(unittest.TestCase):

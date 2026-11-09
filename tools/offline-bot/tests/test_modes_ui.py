@@ -5,7 +5,7 @@ import re
 import shutil
 import subprocess
 import unittest
-from test_trace import scratch_directory
+from support import scratch_directory
 
 HTML = Path(__file__).resolve().parents[1] / 'bsgo_offline' / 'observer.html'
 

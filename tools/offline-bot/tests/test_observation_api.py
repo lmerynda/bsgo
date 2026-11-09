@@ -11,7 +11,7 @@ from bsgo_offline.observer_ui import make_server
 from bsgo_offline.state import FieldValue
 from test_cockpit_contract import cockpit
 from test_observer_ui import package
-from test_trace import scratch_directory
+from support import scratch_directory
 
 
 def providers():

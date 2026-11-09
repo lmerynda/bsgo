@@ -11,9 +11,9 @@ from urllib.request import Request, urlopen
 from bsgo_offline.manual_assist import ManualAssistController
 from bsgo_offline.observer_ui import make_server
 from bsgo_offline.state import FieldValue
-from test_manual_assist import drained, snapshot
+from support import drained, snapshot
 from test_observer_ui import package
-from test_trace import scratch_directory
+from support import scratch_directory
 
 
 class CockpitFixture:

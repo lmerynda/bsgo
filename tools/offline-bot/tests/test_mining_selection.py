@@ -8,7 +8,7 @@ from urllib.error import HTTPError
 
 from bsgo_offline.observer_ui import UnattachedManualActions, make_server
 from bsgo_offline.wingman import Wingman
-from test_trace import scratch_directory
+from support import scratch_directory
 
 
 class StartableActions(UnattachedManualActions):

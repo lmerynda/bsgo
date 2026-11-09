@@ -15,8 +15,8 @@ from bsgo_offline.native_input import DeliveryRecord
 from bsgo_offline.npc_fight import run_npc_fight
 from bsgo_offline.manual_assist import ManualAssistController
 from bsgo_offline.state import FieldValue, Snapshot
-from test_manual_assist import snapshot
-from test_trace import scratch_directory
+from support import snapshot
+from support import scratch_directory
 
 
 class KeyDispatcher:

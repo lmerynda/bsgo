@@ -10,7 +10,7 @@ from bsgo_offline.dock_window import DockFollower, PANEL_TITLE, GAME_TITLE, dock
 from bsgo_offline.hotkeys import GlobalHotkeys, HotkeyEvents
 from bsgo_offline.observer_ui import DOCK_HTML, make_server
 from bsgo_offline.side_panel import SidePanel
-from test_trace import scratch_directory
+from support import scratch_directory
 
 
 LEFT = (0, 0, 2560, 1392)

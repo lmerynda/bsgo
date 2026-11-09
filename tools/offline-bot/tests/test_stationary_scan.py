@@ -15,8 +15,8 @@ from bsgo_offline.recognition import RecognitionResult
 from bsgo_offline.native_capture import NativeFrame, WindowGeometry
 from bsgo_offline.manual_assist_session import SelectionEvidenceRecognizer
 from bsgo_offline.state import FieldValue
-from test_manual_assist import snapshot, drained
-from test_trace import scratch_directory
+from support import snapshot, drained
+from support import scratch_directory
 from test_ship_telemetry import fixture
 from test_large_hud import fixture_image
 
