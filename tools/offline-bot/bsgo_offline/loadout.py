@@ -65,10 +65,11 @@ def read_loadout(output, **kwargs):
 
 
 def rocket_range(weapons, default):
-    """The shortest maximum range over the missile slots (no optimal range on their
-    tooltips) that read, else `default`."""
-    reach = [w["range"] for w in weapons.values() if w.get("range") and not w.get("optimal")]
-    return min(reach) if reach else default
+    """The longest maximum range over the missile slots that read, else `default`: past a shorter
+    launcher's range the others still fire. Live in Gemino, rockets of 2689 and 2750 m."""
+    lasers = laser_slots(weapons)
+    reach = [w["range"] for slot, w in weapons.items() if w.get("range") and int(slot) not in lasers]
+    return max(reach) if reach else default
 
 
 def gun_optimal(weapons):
@@ -78,8 +79,12 @@ def gun_optimal(weapons):
 
 
 def laser_slots(weapons):
-    """The slots of the guns and mining lasers (they show an optimal range), in order."""
-    return tuple(sorted(int(slot) for slot, w in weapons.items() if w.get("optimal")))
+    """The slots of the guns and mining lasers, in order: they show an optimal range, or the
+    range of a slot that did. Live, slot 8's optimal line went unread beside slot 1's identical
+    2000 m laser, and it passed for a rocket: nothing past 1990 m was fired at."""
+    ranges = {w["range"] for w in weapons.values() if w.get("optimal") and w.get("range")}
+    return tuple(sorted(int(slot) for slot, w in weapons.items()
+                        if w.get("optimal") or w.get("range") in ranges))
 
 
 def mining_ranges(weapons, *, fire_from=1200., fire_on=1000., stop_at=700.):

@@ -15,7 +15,7 @@ from bsgo_offline.loadout import gun_optimal, laser_slots, mining_ranges, read_l
 from bsgo_offline.weapon_tooltip import ranges, read_tooltip
 from test_npc_fight import KeyDispatcher
 from test_spectris_farm import Scene
-from test_trace import scratch_directory
+from support import scratch_directory
 
 ROOT = Path(__file__).resolve().parent / "fixtures" / "hud_scale"
 
@@ -60,6 +60,15 @@ class LoadoutTests(unittest.TestCase):
             self.assertEqual(scene.dispatcher.keys, [], "hovers only: no click, no key")
             self.assertEqual(rocket_range(weapons, 2680), 2688.89)
             self.assertEqual(gun_optimal(weapons), 1271.11)
+
+    def test_a_laser_whose_optimal_line_went_unread_does_not_shorten_the_rockets(self):
+        # The loadout read live in Gemino: "Nothing to fire at" with targets at 2750 m.
+        weapons = {1: {"range": 2000., "optimal": 1320.}, 2: {"range": 2688.89, "optimal": None},
+                   3: {"range": 2750., "optimal": None}, 4: {"range": 2750., "optimal": None},
+                   5: {"range": 2688.89, "optimal": None}, 6: {"range": 2750., "optimal": None},
+                   7: {"range": 2688.89, "optimal": None}, 8: {"range": 2000., "optimal": None}}
+        self.assertEqual(laser_slots(weapons), (1, 8))
+        self.assertEqual(rocket_range(weapons, None), 2750.)
 
     def test_a_tooltip_read_without_its_range_is_tried_again(self):
         # Live: most slots read once with no Range line, and the rocket range fell back to its default.
