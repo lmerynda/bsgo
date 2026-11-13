@@ -380,9 +380,10 @@ class SpectrisFarm(Program):
                     self.decide("platform_fired", side=side, hp=card.get("current_hp"),
                                 distance=card.get("distance"))
             elif kind == "drone" and self.salvos and not self.platforms:
-                # Any rocket lit gold for it will fire: F locks them all, whichever side it is on.
-                reach = any(self.slots.get(slot, {}).get("in_arc") for slot in self.rocket_slots)
-                why = ("drones_off" if not self.drones else "no_rocket_in_arc" if not reach
+                # No arc check: F locks every rocket on it and whichever is in arc fires. Live in
+                # Gemino (2026-11-13) the red damage tint read every slot as out of arc, and an
+                # Expert Raptor shot the ship from 7147 to 4000 while nothing was fired back.
+                why = ("drones_off" if not self.drones
                        else "out_of_rocket_range" if not (card.get("distance") or 1e9) <= self.rocket_range
                        else "rockets_in_flight" if self.in_flight(card, time.monotonic(), self.busy) else None)
                 if why:

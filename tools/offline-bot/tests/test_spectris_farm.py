@@ -124,7 +124,9 @@ class Scene:
             self.tick()
             side = self.selected["side"] if self.selected else None
             lit = getattr(self, "lit", set())  # slots another weapon keeps outlined (the lasers)
-            return {slot: {"active": str(slot) in self.slots or slot in lit, "in_arc": SIDE_OF_SLOT.get(str(slot)) == side}
+            tinted = getattr(self, "tinted", False)  # the red damage tint: no slot reads gold
+            return {slot: {"active": str(slot) in self.slots or slot in lit,
+                           "in_arc": not tinted and SIDE_OF_SLOT.get(str(slot)) == side}
                     for slot in range(1, 9)}
 
 
@@ -422,6 +424,16 @@ class SpectrisFarmTests(unittest.TestCase):
             fired = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()
                      if '"salvos_fired"' in line]
             self.assertEqual(fired[0]["salvos"], 5)
+
+    def test_salvos_fire_when_the_red_damage_tint_hides_every_arc(self):
+        # Live in Gemino: under the red tint every slot read out of arc, nothing was fired, and an
+        # Expert Raptor shot the ship from 7147 to 0. F locks all rockets; those in arc fire.
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 719, "side": "left", "distance": 2100, "colour": "blue"}})
+            scene.tinted = True
+            self.salvo_farm(directory, scene, salvo_damage=55., reload=9., timeout=3.,
+                            stop_when=lambda scene: "F" in scene.dispatcher.keys)
+            self.assertIn("F", scene.dispatcher.keys)
 
     def test_f_that_turned_the_rockets_off_is_pressed_again_for_the_next_target(self):
         with scratch_directory() as directory:
