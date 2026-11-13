@@ -28,12 +28,15 @@ class Scene:
     A click on a target's marker selects it; anywhere else steers (counted).
     A slot key locks that slot on the selected target if it is on the slot's
     side; each locked slot does `dps` damage per second; dead targets free their
-    slots. A second press of a slot key toggles it off.
+    slots. A second press of a slot key toggles it off. F locks every rocket slot on the
+    selection; with `flight` set, rockets already in flight at the old target keep landing
+    on it for that long. With `f_toggles`, F while rockets fire turns them all off instead.
     """
     def __init__(self, targets, *, dps=600., hull=5005):
         self.targets = {point: dict(t, point=point, hp=t["max_hp"]) for point, t in targets.items()}
         self.dispatcher, self.selected, self.hull, self.steers = None, None, hull, 0
         self.slots = {}          # slot key -> target
+        self.landing = []        # (slot key, target, until): rockets still flying at a target left behind
         self.seen_keys, self.clock = 0, time.monotonic()
         self.players = []  # blue labels in view
         self.sequence, self.lock = itertools.count(1), Lock()
@@ -58,7 +61,15 @@ class Scene:
                 self.selected = None
             elif key == "F" and self.selected:
                 # Fire All Missiles: every rocket slot locks on the selected target.
-                for slot in getattr(self, "rocket_keys", SIDE_OF_SLOT):
+                rockets = getattr(self, "rocket_keys", SIDE_OF_SLOT)
+                if getattr(self, "f_toggles", False) and any(slot in self.slots for slot in rockets):
+                    for slot in rockets:
+                        self.slots.pop(slot, None)
+                    continue
+                for slot in rockets:
+                    old = self.slots.get(slot)
+                    if old is not None and old is not self.selected and getattr(self, "flight", 0):
+                        self.landing.append((slot, old, now + self.flight))
                     self.slots[slot] = self.selected
             elif key in SIDE_OF_SLOT:
                 if key in self.slots:
@@ -75,6 +86,12 @@ class Scene:
             if target["hp"] <= 0:
                 target["hp"] = 0
                 del self.slots[key]
+        for landing in list(self.landing):
+            key, target, until = landing
+            if now >= until or target["hp"] <= 0:
+                self.landing.remove(landing)
+            elif target["side"] == SIDE_OF_SLOT[key]:
+                target["hp"] = max(0, target["hp"] - target.get("dps", 600.) * dt / 3)
         for target in self.targets.values():
             if target.get("hit") and target["hp"] > 0 and target.get("fires_back"):
                 self.hull -= target["fires_back"] * dt  # hit, it shoots back until it dies
@@ -368,6 +385,55 @@ class SpectrisFarmTests(unittest.TestCase):
             self.assertEqual(scene.targets[(1500, 1100)]["hp"], 0)
             self.assertEqual(scene.targets[(900, 700)]["hp"], 800, "yellow markers are not the prey")
             self.assertNotIn("hostile_near", result.get("reason") or "")
+
+    def salvo_farm(self, directory, scene, **kwargs):
+        return self.farm(directory, scene, platforms=False, prey="blue", drone_max_hp=2000, salvos=True,
+                         rocket_speed=1e6, **kwargs)
+
+    def test_salvos_leave_a_drone_to_its_rockets_in_flight_and_start_on_the_next(self):
+        # User, 2026-11-13: fire the salvos a target needs, then F at the next one while the
+        # first still burns, so kills overlap.
+        with scratch_directory() as directory:
+            first, second = (1500, 1100), (1300, 1000)
+            scene = Scene({first: {"max_hp": 600, "side": "left", "distance": 1900, "colour": "blue", "dps": 300.},
+                           second: {"max_hp": 600, "side": "left", "distance": 1950, "colour": "blue", "dps": 300.}})
+            scene.flight = 3.
+            seen = {}
+            def watch(scene):
+                if scene.dispatcher and scene.dispatcher.keys.count("F") == 2 and "first_hp" not in seen:
+                    seen["first_hp"] = scene.targets[first]["hp"]
+                return all(target["hp"] <= 0 for target in scene.targets.values())
+            # One salvo of 4 x 200 covers 600 x 1.3: committed after one reload.
+            self.salvo_farm(directory, scene, salvo_damage=200., reload=.3, timeout=10., stop_when=watch)
+            self.assertEqual([t["hp"] for t in scene.targets.values()], [0, 0])
+            self.assertEqual(scene.dispatcher.keys.count("F"), 2)
+            self.assertGreater(seen["first_hp"], 0, "the next target was fired at before the first died")
+            journal = (directory / "run" / "spectris_farm" / "timeline.jsonl").read_text(encoding="utf-8")
+            self.assertIn('"decision": "committed"', journal)
+
+    def test_salvos_are_counted_from_the_targets_hp_at_four_rockets_of_minimum_damage(self):
+        # An Elite Viper of 766 HP, rockets of 55 - 150: 766 x 1.3 / (4 x 55) -> 5 salvos.
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 766, "side": "right", "distance": 1900, "colour": "blue",
+                                          "dps": 10.}})
+            journal = directory / "run" / "spectris_farm" / "timeline.jsonl"
+            self.salvo_farm(directory, scene, salvo_damage=55., reload=9., timeout=4.,
+                            stop_when=lambda scene: journal.exists() and "salvos_fired" in journal.read_text(encoding="utf-8"))
+            fired = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()
+                     if '"salvos_fired"' in line]
+            self.assertEqual(fired[0]["salvos"], 5)
+
+    def test_f_that_turned_the_rockets_off_is_pressed_again_for_the_next_target(self):
+        with scratch_directory() as directory:
+            first, second = (1500, 1100), (1300, 1000)
+            scene = Scene({first: {"max_hp": 600, "side": "left", "distance": 1900, "colour": "blue", "dps": 60.},
+                           second: {"max_hp": 600, "side": "left", "distance": 1950, "colour": "blue", "dps": 60.}})
+            scene.f_toggles = True
+            journal = directory / "run" / "spectris_farm" / "timeline.jsonl"
+            self.salvo_farm(directory, scene, salvo_damage=200., reload=.3, timeout=6.,
+                            stop_when=lambda scene: scene.targets[second]["hp"] < 600)
+            self.assertIn("f_toggled_off", journal.read_text(encoding="utf-8"))
+            self.assertLess(scene.targets[second]["hp"], 600, "the rockets went on at the next target")
 
     def test_a_drone_over_the_limit_is_clicked_once_then_passed_over_while_remembered(self):
         # Live: eleven clicks on 1650-HP drones in a row cost two minutes between kills.

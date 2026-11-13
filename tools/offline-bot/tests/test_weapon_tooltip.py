@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from bsgo_offline.loadout import gun_optimal, laser_slots, mining_ranges, read_loadout, rocket_range
+from bsgo_offline.loadout import gun_optimal, laser_slots, mining_ranges, read_loadout, rocket_range, rocket_salvo
 from bsgo_offline.weapon_tooltip import ranges, read_tooltip
 from test_npc_fight import KeyDispatcher
 from test_spectris_farm import Scene
@@ -55,11 +55,24 @@ class LoadoutTests(unittest.TestCase):
                 weapons = read_loadout(directory / "run", dispatcher_factory=dispatcher, observe=scene.observe,
                     frame=lambda: Image.new("RGB", (3840, 2160)), configuration={}, profile="test",
                     frame_size=(3840, 2160), cancel_file=directory / "cancel", scope="synthetic")
-            self.assertEqual(weapons[1], {"range": 2688.89, "optimal": None})
-            self.assertEqual(weapons[4], {"range": 2000., "optimal": 1271.11})
+            self.assertEqual(weapons[1], {"range": 2688.89, "optimal": None, "damage": None, "reload": None})
+            self.assertEqual(weapons[4], {"range": 2000., "optimal": 1271.11, "damage": None, "reload": None})
             self.assertEqual(scene.dispatcher.keys, [], "hovers only: no click, no key")
             self.assertEqual(rocket_range(weapons, 2680), 2688.89)
             self.assertEqual(gun_optimal(weapons), 1271.11)
+
+    def test_the_rockets_minimum_damage_and_reload_come_from_their_tooltips(self):
+        # Live in Gemino (rocket tooltip): Damage 55 - 150, Reload 9 s; lasers in 1 and 8 don't count.
+        weapons = {1: {"range": 2000., "optimal": 1320., "damage": 30., "reload": 1.},
+                   2: {"range": 2688.89, "optimal": None, "damage": 55., "reload": 9.},
+                   3: {"range": 2750., "optimal": None, "damage": 60., "reload": 8.},
+                   8: {"range": 2000., "optimal": 1320., "damage": 30., "reload": 1.}}
+        self.assertEqual(rocket_salvo(weapons, 1., 1.), (55., 9.))
+        self.assertEqual(rocket_salvo({}, 55., 9.), (55., 9.), "nothing read: the defaults")
+
+    def test_a_tooltip_read_also_gives_damage_and_reload(self):
+        stats = read_tooltip(image("oct29-4k-tooltip-heavy-missile.png"))
+        self.assertEqual((stats["Damage"], stats["Reload"]), ([55., 150.], [9.]))
 
     def test_a_laser_whose_optimal_line_went_unread_does_not_shorten_the_rockets(self):
         # The loadout read live in Gemino: "Nothing to fire at" with targets at 2750 m.
@@ -83,7 +96,7 @@ class LoadoutTests(unittest.TestCase):
                 weapons = read_loadout(directory / "run", dispatcher_factory=dispatcher,
                     observe=scene.observe, frame=lambda: Image.new("RGB", (3840, 2160)), configuration={},
                     profile="test", frame_size=(3840, 2160), cancel_file=directory / "cancel", scope="synthetic")
-            self.assertEqual(weapons[1], {"range": 2688.89, "optimal": None})
+            self.assertEqual(weapons[1], {"range": 2688.89, "optimal": None, "damage": None, "reload": None})
 
     def test_laser_slots_are_the_ones_with_an_optimal_range(self):
         weapons = {1: {"range": 2688.89, "optimal": None}, 2: {"range": 1595., "optimal": 816.67},

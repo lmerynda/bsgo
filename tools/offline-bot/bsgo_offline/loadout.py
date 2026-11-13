@@ -3,9 +3,9 @@
 A program on the ship layer: rest the mouse on each weapon slot until its
 tooltip shows, read it (weapon_tooltip), then move the mouse off the HUD. The
 result, per slot, is the weapon's maximum range and optimal range (None where
-the tooltip has none, such as rockets' optimal range, or the slot is empty).
-Modes take their ranges from it: Spectris farm its rocket range, mining its
-firing distances. Nothing is clicked or pressed.
+the tooltip has none, such as rockets' optimal range, or the slot is empty), its
+minimum damage and its reload. Modes take their ranges from it: Spectris farm its
+rocket range and salvo maths, mining its firing distances. Nothing is clicked or pressed.
 """
 import time
 
@@ -47,8 +47,9 @@ class ReadLoadout(Program):
                 if ranges(stats)[0] is not None:
                     break  # a tooltip read without its Range line is tried again (live: most slots once)
             reach, optimal = ranges(stats)
-            self.weapons[slot] = {"range": reach, "optimal": optimal}
-            self.decide("weapon_read", slot=slot, range=reach, optimal=optimal)
+            damage, reload = ((stats or {}).get("Damage") or [None])[0], ((stats or {}).get("Reload") or [None])[0]
+            self.weapons[slot] = {"range": reach, "optimal": optimal, "damage": damage, "reload": reload}
+            self.decide("weapon_read", slot=slot, range=reach, optimal=optimal, damage=damage, reload=reload)
         # Off the HUD, over the top of the view, so no tooltip stays up.
         ship.hover(away[0], away[1], reason="loadout_done")
         self.result.update(state="recorded", reason="read")
@@ -70,6 +71,17 @@ def rocket_range(weapons, default):
     lasers = laser_slots(weapons)
     reach = [w["range"] for slot, w in weapons.items() if w.get("range") and int(slot) not in lasers]
     return max(reach) if reach else default
+
+
+def rocket_salvo(weapons, default_damage, default_reload):
+    """(minimum damage of one rocket, reload in seconds) over the missile slots that read: the
+    lowest damage and the longest reload, so a salvo count made from them is never short. Live in
+    Gemino (2026-10-29 tooltip): Damage 55 - 150, Reload 9 s."""
+    lasers = laser_slots(weapons)
+    rockets = [w for slot, w in weapons.items() if int(slot) not in lasers and w.get("range")]
+    damage = [w["damage"] for w in rockets if w.get("damage")]
+    reload = [w["reload"] for w in rockets if w.get("reload")]
+    return (min(damage) if damage else default_damage), (max(reload) if reload else default_reload)
 
 
 def gun_optimal(weapons):

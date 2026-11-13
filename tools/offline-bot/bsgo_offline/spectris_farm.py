@@ -24,6 +24,17 @@ States:
   ~10 s to fly 2.7 km and drones dodge) is noted once; the side stays busy.
 - waiting: nothing to shoot: look again after `look_interval`.
 
+Salvos (drones, F): a target gets only the salvos its HP needs, then the rockets move on.
+salvos = ceil(HP x (1 + buffer) / (4 rockets x the rockets' minimum damage)): four is what
+can bear on one target from a parked ship with 180-degree arcs (user, 2026-11-13); more
+salvos than needed is fine. F at the target, then F at the next one once that many reloads
+have passed, while the first still burns from the rockets in flight. Kills overlap, NPCs
+respawn sooner. A committed target clicked again while its rockets are still landing is
+passed over; one that lived through them is fired at again for what it has left. F is a
+toggle: live in Gemino (2026-11-13), F with rockets firing turned them all off, and a
+second F locked them on the new selection while the old target's rockets still landed.
+So F goes again whenever the first left no rocket firing.
+
 Prey "blue" hunts Colonial NPCs by their blue labels instead (live in Gemino: Elite
 Vipers among the asteroids). Blue players then look the same as the prey, so no blue
 label ends the run; only the hull guard does.
@@ -37,7 +48,7 @@ only when nothing is hitting it (live in Gemino, it rested while a 580-HP Elite 
 
 Repair: the shared auto-repair (auto_repair.py), when its setting is on.
 
-Never pressed: F while any rocket slot fires, and any slot key at the end. A slot key with no live
+Never pressed: F while any rocket slot fires (without salvos), and any slot key at the end. A slot key with no live
 target would start firing at whatever is selected, so firing slots are left to
 stop on their own as their targets die. A hull below half ends the run.
 """
@@ -69,7 +80,8 @@ class SpectrisFarm(Program):
                  rocket_range=ROCKET_RANGE, hull_rest=.8, misclick=200, player_range=3000, player_jump=300,
                  pass_seconds=30., pass_metres=20, prey="yellow", hit=20, hit_window=8., rocket_speed=85.,
                  repair_at=1000, repair_wait=60., repair_enabled=lambda: True,
-                 rocket_slots=(1, 2, 3, 6, 7, 8), laser_slots=()):
+                 rocket_slots=(1, 2, 3, 6, 7, 8), laser_slots=(), salvos=False, salvo_rockets=4,
+                 salvo_damage=55., salvo_buffer=.3, reload=9., switch_margin=.5):
         super().__init__()
         if not (platforms or drones) or prey not in ("yellow", "blue"):
             raise ValueError("targets")
@@ -114,7 +126,15 @@ class SpectrisFarm(Program):
         self.player_jump, self.players_seen = player_jump, []  # metres a player may close between looks
         self.engaged = {}        # side -> "platform" | "drone" while its slots fire at it
         self.drone = None        # the drone being watched: {"side", "best", "drop_at", ...}
-        self.counts = {"platforms": 0, "drones": 0, "clicks": 0, "stalled": 0}
+        # Salvo firing at drones (see the module notes): rockets per salvo, one rocket's minimum
+        # damage and the reload (the rockets' tooltip: Damage 55 - 150, Reload 9 s).
+        self.salvos, self.salvo_rockets, self.salvo_damage = salvos, salvo_rockets, salvo_damage
+        self.salvo_buffer, self.reload, self.switch_margin = salvo_buffer, reload, switch_margin
+        # Targets left to their rockets in flight: {"max_hp", "distance", "until", "locked"}. The
+        # latest stays `locked` (the rockets keep firing at it) until F moves them to the next.
+        self.commits = []
+        self.busy = False  # rockets firing at the last look: their going quiet is the locked target's death
+        self.counts = {"platforms": 0, "drones": 0, "clicks": 0, "stalled": 0, "committed": 0}
         self.result.update(counts=self.counts)
 
     def loop(self):
@@ -125,7 +145,9 @@ class SpectrisFarm(Program):
                 "inspected": list(self.inspected),
                 "limits": {"platform_hp": self.platform_hp, "drone_max_hp": self.drone_max_hp,
                            "platforms": self.platforms, "drones": self.drones, "rocket_range": self.rocket_range,
-                           "prey": self.prey}}
+                           "prey": self.prey, "salvos": self.salvos and {
+                               "rockets": self.salvo_rockets, "damage": self.salvo_damage,
+                               "buffer": self.salvo_buffer, "reload": self.reload}}}
 
     # Readings.
     def view(self, ship):
@@ -224,6 +246,20 @@ class SpectrisFarm(Program):
             return "platform" if card.get("current_hp") else "dead"
         return "drone" if maximum < self.drone_max_hp else "strong"
 
+    def salvos_for(self, hp):
+        """Salvos that kill `hp` at the rockets' minimum damage, with the buffer for misses."""
+        return max(1, math.ceil(hp * (1 + self.salvo_buffer) / (self.salvo_rockets * self.salvo_damage)))
+
+    def in_flight(self, card, now, busy):
+        """A committed target whose rockets are still landing, or that the rockets still fire at
+        (the same kind of NPC, hurt, near where it was): F at it again would only waste salvos,
+        or turn the rockets off."""
+        self.commits = [c for c in self.commits if c["until"] > now or c["locked"] and busy]
+        hp, maximum, distance = card.get("current_hp"), card.get("max_hp"), card.get("distance")
+        return type(hp) is int and type(maximum) is int and hp < maximum and any(
+            c["max_hp"] == maximum and (distance is None or abs(c["distance"] - distance) <= 800)
+            for c in self.commits)
+
     def fire(self, ship, side, what):
         for slot in self.sides[side]:
             ship.press(str(slot), reason=f"spectris_{what}_{side}")
@@ -254,11 +290,22 @@ class SpectrisFarm(Program):
             return "waiting"
         image, scale, sides = self.view(ship)
         self.settle_engaged(sides)
+        busy = any(self.slots.get(slot, {}).get("active") for slot in self.rocket_slots)
+        if self.salvos and self.drone is None and self.busy and not busy:
+            # The rockets left on the last committed target went quiet: it died.
+            self.counts["drones"] += 1
+            self.decide("drone_down", side="committed")
+            for commit in self.commits:
+                commit["locked"] = False
+        self.busy = busy
         if self.players_seen:
             # One look with a player label: start nothing until the next look confirms or clears it.
             time.sleep(self.poll)
             return "look"
         free = [side for side in SIDES if not sides[side]["active"]]
+        if self.salvos and self.drone is None and not self.platforms:
+            # Rockets still firing at a committed target are free for the next one: F moves them.
+            free = list(SIDES)
         if not free:
             return "firing"
         # Out of rocket range by its label: not clicked. Three digits are a label partly hidden
@@ -332,6 +379,16 @@ class SpectrisFarm(Program):
                     free.remove(side)
                     self.decide("platform_fired", side=side, hp=card.get("current_hp"),
                                 distance=card.get("distance"))
+            elif kind == "drone" and self.salvos and not self.platforms:
+                # Any rocket lit gold for it will fire: F locks them all, whichever side it is on.
+                reach = any(self.slots.get(slot, {}).get("in_arc") for slot in self.rocket_slots)
+                why = ("drones_off" if not self.drones else "no_rocket_in_arc" if not reach
+                       else "out_of_rocket_range" if not (card.get("distance") or 1e9) <= self.rocket_range
+                       else "rockets_in_flight" if self.in_flight(card, time.monotonic(), self.busy) else None)
+                if why:
+                    self.inspected[-1]["skipped"] = why
+                    continue
+                return self.fire_salvos(ship, card)
             elif kind == "drone":
                 # Why a small drone is passed over, in its row (live: one at 2549 m, right arc, was
                 # neither fired at nor explained).
@@ -375,6 +432,47 @@ class SpectrisFarm(Program):
                     distance=card.get("distance"))
         return "drone"
 
+    def fire_salvos(self, ship, card):
+        """F at the selected drone, and its salvo count. With rockets already firing at a
+        committed target, F should move them here; if they all went out instead, F again."""
+        busy = any(self.slots.get(slot, {}).get("active") for slot in self.rocket_slots)
+        for commit in self.commits:
+            commit["locked"] = False  # F moves the rockets here
+        ship.press("F", reason="spectris_salvos")
+        if busy:
+            time.sleep(self.settle)
+            image = ship.capture()
+            scale = ship.scale(ship.latest()) or image.size[1] / 1658
+            self.slots = slot_states(image, scale)
+            if not any(self.slots.get(slot, {}).get("active") for slot in self.rocket_slots):
+                ship.press("F", reason="spectris_salvos_again")
+                self.decide("f_toggled_off")
+        hp = card.get("current_hp") if type(card.get("current_hp")) is int else card["max_hp"]
+        salvos, now = self.salvos_for(hp), time.monotonic()
+        self.engaged.update(dict.fromkeys(SIDES, "drone"))
+        # A retarget waits out what is left of the last reload: n reloads give n salvos either way.
+        self.drone = {"side": "all", "max_hp": card["max_hp"], "best": hp, "drop_at": now, "fired_at": now,
+                      "distance": card.get("distance"), "salvos": salvos,
+                      "switch_at": now + salvos * self.reload + self.switch_margin}
+        self.decide("salvos_fired", hp=hp, max_hp=card["max_hp"], distance=card.get("distance"),
+                    salvos=salvos, retarget=busy)
+        return "drone"
+
+    def commit(self, ship):
+        """The watched drone has its salvos: leave it to the rockets in flight and look for the next."""
+        drone, now = self.drone, time.monotonic()
+        flight = (drone["distance"] or self.rocket_range) / self.rocket_speed
+        self.commits.append({"max_hp": drone["max_hp"], "distance": drone["distance"] or self.rocket_range,
+                             "until": now + flight + 2 * self.reload, "locked": True})
+        self.busy = True
+        self.counts["committed"] += 1
+        self.decide("committed", salvos=drone["salvos"], hp=drone["best"], max_hp=drone["max_hp"],
+                    seconds=round(now - drone["fired_at"], 1))
+        self.engaged.clear()
+        self.drone = None
+        self.lasers_off(ship)
+        return "look"
+
     def state_firing(self, ship):
         time.sleep(self.poll)
         if not self.hull_check(ship):
@@ -417,6 +515,8 @@ class SpectrisFarm(Program):
         if type(hp) is int and (drone["best"] is None or hp < drone["best"]):
             drone.update(best=hp, drop_at=now)
         self.publish()
+        if drone.get("switch_at") and now >= drone["switch_at"]:
+            return self.commit(ship)
         if now - drone["drop_at"] > self.stall_seconds:
             # Never toggled off: a slot key whose target died meanwhile would start firing at
             # whatever is selected (live, an off-press left 1 and 3 on, 2 off). The side stays
@@ -440,7 +540,8 @@ class SpectrisFarm(Program):
 
 
 def run_spectris_farm(output, **kwargs):
-    options = {key: kwargs.pop(key) for key in ("platform_hp", "drone_max_hp", "platforms", "drones", "clicks_per_look",
+    options = {key: kwargs.pop(key) for key in ("salvos", "salvo_rockets", "salvo_damage", "salvo_buffer",
+                                                 "reload", "switch_margin", "platform_hp", "drone_max_hp", "platforms", "drones", "clicks_per_look",
                                                  "look_interval", "relook", "poll", "stall_seconds", "settle", "follow",
                                                  "same_platform", "rocket_range", "hull_rest", "misclick", "hit", "hit_window", "rocket_speed", "repair_at", "repair_wait", "repair_enabled", "rocket_slots", "laser_slots",
                                                  "player_range", "player_jump", "pass_seconds", "pass_metres", "prey")
