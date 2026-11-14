@@ -48,6 +48,10 @@ only when nothing is hitting it (live in Gemino, it rested while a 580-HP Elite 
 
 Repair: the shared auto-repair (auto_repair.py), when its setting is on.
 
+Ammo: every look reads the shared rocket pool off the slot plates (ammo_plates.py); below
+`restock_below` the shared ammo restock (ammo_restock.py) buys a batch, when its setting is
+on. A pool that reads 0 ends the run: F at targets with no rockets only invites fire.
+
 Never pressed: F while any rocket slot fires (without salvos), and any slot key at the end. A slot key with no live
 target would start firing at whatever is selected, so firing slots are left to
 stop on their own as their targets die. A hull below half ends the run.
@@ -56,6 +60,8 @@ from collections import deque
 import math
 import time
 
+from .ammo_plates import rocket_ammo
+from .ammo_restock import AmmoRestock
 from .auto_repair import AutoRepair
 from .program import Program, run_program
 from .spectris_vision import hostile_markers, player_markers
@@ -81,7 +87,8 @@ class SpectrisFarm(Program):
                  pass_seconds=30., pass_metres=20, prey="yellow", hit=20, hit_window=8., rocket_speed=85.,
                  repair_at=1000, repair_wait=60., repair_enabled=lambda: True,
                  rocket_slots=(1, 2, 3, 6, 7, 8), laser_slots=(), salvos=False, salvo_rockets=4,
-                 salvo_damage=55., salvo_buffer=.3, reload=9., switch_margin=.5):
+                 salvo_damage=55., salvo_buffer=.3, reload=9., switch_margin=.5,
+                 restock_enabled=lambda: True, restock_below=300, restock_batch=2000):
         super().__init__()
         if not (platforms or drones) or prey not in ("yellow", "blue"):
             raise ValueError("targets")
@@ -93,6 +100,8 @@ class SpectrisFarm(Program):
         # 6 s after a volley at 2246 m (26 s of flight) came from another NPC, and G went on early.
         self.rocket_speed = rocket_speed
         self.auto_repair = AutoRepair(enabled=repair_enabled, at=repair_at, wait=repair_wait)
+        self.restock = AmmoRestock(enabled=restock_enabled, below=restock_below, batch=restock_batch)
+        self.ammo = None  # the shared rocket pool at the last look
         # Which slots hold rockets and which the lasers G fires, from the loadout read at the start
         # (lasers show an optimal range). Live in Gemino the lasers sat in 1 and 8 and rockets in
         # 2-7: the farm took the lasers' outline for busy rockets and fired no rocket for 39 s.
@@ -141,6 +150,7 @@ class SpectrisFarm(Program):
         # The watched drone's HP sits in every update: a step update carries no extras (live, the
         # panel's Drone box read "HP —" while the card showed 620 / 825).
         return {"counts": dict(self.counts), "engaged": dict(self.engaged), "hp": (self.drone or {}).get("best"),
+                "ammo": self.ammo,
                 "known": {side: known["distance"] for side, known in self.known.items()},
                 "inspected": list(self.inspected),
                 "limits": {"platform_hp": self.platform_hp, "drone_max_hp": self.drone_max_hp,
@@ -290,6 +300,16 @@ class SpectrisFarm(Program):
             return "waiting"
         image, scale, sides = self.view(ship)
         self.settle_engaged(sides)
+        self.ammo = rocket_ammo(image, scale, self.rocket_slots)
+        slot = next((s for s in (3, 6, 2, 7) if s in self.rocket_slots), None)
+        if slot and self.restock.check(ammo=self.ammo, scale=scale, slot=slot, capture=ship.capture,
+                                       click=lambda x, y, button: ship.click(x, y, "spectris_restock", button=button),
+                                       decide=self.decide, now=time.monotonic()):
+            self.counts["restocks"] = self.restock.count
+            return "look"  # a fresh look once the panel is closed
+        if self.ammo == 0:
+            self.result.update(state="recorded", reason="out_of_ammo")
+            return None
         busy = any(self.slots.get(slot, {}).get("active") for slot in self.rocket_slots)
         if self.salvos and self.drone is None and self.busy and not busy:
             # The rockets left on the last committed target went quiet: it died.
@@ -541,7 +561,7 @@ class SpectrisFarm(Program):
 
 
 def run_spectris_farm(output, **kwargs):
-    options = {key: kwargs.pop(key) for key in ("salvos", "salvo_rockets", "salvo_damage", "salvo_buffer",
+    options = {key: kwargs.pop(key) for key in ("restock_enabled", "restock_below", "restock_batch", "salvos", "salvo_rockets", "salvo_damage", "salvo_buffer",
                                                  "reload", "switch_margin", "platform_hp", "drone_max_hp", "platforms", "drones", "clicks_per_look",
                                                  "look_interval", "relook", "poll", "stall_seconds", "settle", "follow",
                                                  "same_platform", "rocket_range", "hull_rest", "misclick", "hit", "hit_window", "rocket_speed", "repair_at", "repair_wait", "repair_enabled", "rocket_slots", "laser_slots",

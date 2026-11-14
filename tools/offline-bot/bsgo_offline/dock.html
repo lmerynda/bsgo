@@ -230,6 +230,7 @@
 
   <div class="foot"><span id="hotkeys">Hotkeys starting…</span>
     <label title="Every farm clicks the hull repair 1,000 below full, at most once a minute"><input type="checkbox" id="auto-repair" checked>Auto-repair</label>
+    <label title="Every farm buys 2,000 rockets (100 clicks on x20, 200,000 Tylium) when fewer than 300 are left"><input type="checkbox" id="ammo-restock" checked>Ammo restock</label>
     <button id="full">Full dashboard ›</button></div>
 
 <script>
@@ -263,6 +264,12 @@ async function saveRepair(){ repairWriting=true;
   try { const d=await post('/api/auto-repair',{enabled:$('auto-repair').checked}); $('auto-repair').checked=d.enabled; }
   catch { notice('The auto-repair switch did not save. Try again.'); }
   repairWriting=false; }
+// One rocket-ammo restock switch for every farm, the same way.
+let restockWriting=false;
+async function saveRestock(){ restockWriting=true;
+  try { const d=await post('/api/ammo-restock',{enabled:$('ammo-restock').checked}); $('ammo-restock').checked=d.enabled; }
+  catch { notice('The ammo restock switch did not save. Try again.'); }
+  restockWriting=false; }
 function saveFarmChoice(){ try { localStorage.setItem('wingman-farm',JSON.stringify(farmChoice())); } catch {} }
 const READY_LINE={mining:'Press F11 to auto-scan or F9 to scan this view.',npc:'Press F9 to start Auto-fight.',spectris:'Press F9 to start Spectris farm.',gemino:'Press F9 to start Gemino farm.'};
 // Gemino farm is Spectris farm hunting blue (Colonial) NPCs of any HP.
@@ -787,6 +794,7 @@ async function refresh(){
     startup=s; actions=a.routines?a:null; dock=d&&d.hotkeys?d:null; statusOk=true;
     showMineChoice(a.mining_resources);
     if(!repairWriting && typeof a.auto_repair==='boolean') $('auto-repair').checked=a.auto_repair;
+    if(!restockWriting && typeof a.ammo_restock==='boolean') $('ammo-restock').checked=a.ammo_restock;
     // A routine that ends on its own reports how it ended; never fall silently back to Ready.
     const active=activeRoutine();
     if(active) lastActive=active;
@@ -823,6 +831,7 @@ for(const r of MINE) $('r-'+r).addEventListener('change',()=>{ saveMineChoice();
 loadFarmChoice();
 for(const t of FARM) $('t-'+t).addEventListener('change',()=>{ saveFarmChoice(); render(); });
 $('auto-repair').addEventListener('change',saveRepair);
+$('ammo-restock').addEventListener('change',saveRestock);
 $('c-safe').addEventListener('change',e=>{ if(e.target.checked) bindCheck(); else clearChecks(); render(); });
 for(const id of ['c-corridor','c-heading','c-point']) $(id).addEventListener('change',render);
 $('full').addEventListener('click',()=>window.open('/','wingman-dashboard'));

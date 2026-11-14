@@ -8187,6 +8187,240 @@
     3840,
     2160
    ]
+  },
+  "tools/offline-bot/tests/fixtures/ammo/nov13-ammo-3026-idle.png": {
+   "frame": true,
+   "size": [
+    2560,
+    1440
+   ],
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      490,
+      250
+     ],
+     "box": [
+      2040,
+      590,
+      2530,
+      840
+     ],
+     "sheet": "sheet-12.png"
+    },
+    {
+     "at": [
+      490,
+      0,
+      360,
+      310
+     ],
+     "box": [
+      2070,
+      960,
+      2430,
+      1270
+     ],
+     "sheet": "sheet-12.png"
+    }
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/ammo/nov13-ammo-1552-firing.png": {
+   "frame": true,
+   "size": [
+    2560,
+    1440
+   ],
+   "parts": [
+    {
+     "at": [
+      0,
+      310,
+      490,
+      250
+     ],
+     "box": [
+      2040,
+      590,
+      2530,
+      840
+     ],
+     "sheet": "sheet-12.png"
+    },
+    {
+     "at": [
+      490,
+      310,
+      360,
+      310
+     ],
+     "box": [
+      2070,
+      960,
+      2430,
+      1270
+     ],
+     "sheet": "sheet-12.png"
+    }
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-751-no-panel.png": {
+   "frame": true,
+   "size": [
+    2560,
+    1440
+   ],
+   "parts": [
+    {
+     "at": [
+      0,
+      620,
+      490,
+      250
+     ],
+     "box": [
+      2040,
+      590,
+      2530,
+      840
+     ],
+     "sheet": "sheet-12.png"
+    },
+    {
+     "at": [
+      490,
+      620,
+      360,
+      310
+     ],
+     "box": [
+      2070,
+      960,
+      2430,
+      1270
+     ],
+     "sheet": "sheet-12.png"
+    }
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-panel-open.png": {
+   "frame": true,
+   "size": [
+    2560,
+    1440
+   ],
+   "parts": [
+    {
+     "at": [
+      0,
+      930,
+      490,
+      250
+     ],
+     "box": [
+      2040,
+      590,
+      2530,
+      840
+     ],
+     "sheet": "sheet-12.png"
+    },
+    {
+     "at": [
+      490,
+      930,
+      360,
+      310
+     ],
+     "box": [
+      2070,
+      960,
+      2430,
+      1270
+     ],
+     "sheet": "sheet-12.png"
+    }
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-panel-standard-646.png": {
+   "frame": true,
+   "size": [
+    2560,
+    1440
+   ],
+   "parts": [
+    {
+     "at": [
+      0,
+      1240,
+      490,
+      250
+     ],
+     "box": [
+      2040,
+      590,
+      2530,
+      840
+     ],
+     "sheet": "sheet-12.png"
+    },
+    {
+     "at": [
+      490,
+      1240,
+      360,
+      310
+     ],
+     "box": [
+      2070,
+      960,
+      2430,
+      1270
+     ],
+     "sheet": "sheet-12.png"
+    }
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-panel-bought-666.png": {
+   "frame": true,
+   "size": [
+    2560,
+    1440
+   ],
+   "parts": [
+    {
+     "at": [
+      0,
+      1550,
+      490,
+      250
+     ],
+     "box": [
+      2040,
+      590,
+      2530,
+      840
+     ],
+     "sheet": "sheet-12.png"
+    },
+    {
+     "at": [
+      490,
+      1550,
+      360,
+      310
+     ],
+     "box": [
+      2070,
+      960,
+      2430,
+      1270
+     ],
+     "sheet": "sheet-12.png"
+    }
+   ]
   }
  }
 }

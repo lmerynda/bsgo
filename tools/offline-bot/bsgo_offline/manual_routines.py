@@ -142,6 +142,8 @@ class GuardedManualRoutines:
         # The auto-repair switch sits beside the runs (as the mining resources): read on every check.
         from .auto_repair import SETTING_FILE, RepairSetting
         repair_enabled = RepairSetting(output.parent / SETTING_FILE).get
+        from .ammo_restock import SETTING_FILE as RESTOCK_FILE, RestockSetting
+        restock_enabled = RestockSetting(output.parent / RESTOCK_FILE).get
         legs = []
         def dispatcher(backend, journal):
             return self.dispatcher_factory(DeliveryGatedBackend(backend, may_deliver, on_delivery), journal)
@@ -218,6 +220,7 @@ class GuardedManualRoutines:
             limit = {"drone_max_hp": assessment["max_hp"]} if assessment.get("max_hp") else {}
             return run_spectris_farm(output, platforms="Platforms" in targets, drones="Drones" in targets,
                 prey=assessment.get("prey", "yellow"), **limit, **slots, **salvo, repair_enabled=repair_enabled,
+                restock_enabled=restock_enabled,
                 rocket_range=reach or ROCKET_RANGE,
                 dispatcher_factory=dispatcher, observe=self.snapshot_provider,
                 frame=frame, configuration=self.configuration, profile=self.profile, frame_size=self.frame_size,

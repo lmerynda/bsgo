@@ -435,6 +435,26 @@ class SpectrisFarmTests(unittest.TestCase):
                             stop_when=lambda scene: "F" in scene.dispatcher.keys)
             self.assertIn("F", scene.dispatcher.keys)
 
+    def test_an_empty_rocket_pool_ends_the_run_when_restock_is_off(self):
+        # F at targets with no rockets only invites fire: the run ends instead.
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 719, "side": "left", "distance": 2100, "colour": "blue"}})
+            with patch("bsgo_offline.spectris_farm.rocket_ammo", return_value=0):
+                result = self.salvo_farm(directory, scene, restock_enabled=lambda: False, timeout=3.)
+            self.assertEqual(result["reason"], "out_of_ammo")
+            self.assertNotIn("F", scene.dispatcher.keys)
+
+    def test_a_low_rocket_pool_starts_the_restock_with_a_right_click_on_a_rocket_slot(self):
+        with scratch_directory() as directory:
+            scene = Scene({})
+            with patch("bsgo_offline.spectris_farm.rocket_ammo", return_value=250):
+                self.salvo_farm(directory, scene, rocket_slots=(2, 3, 4, 5, 6, 7), laser_slots=(1, 8), timeout=3.,
+                                stop_when=lambda scene: scene.dispatcher and scene.dispatcher.buttons)
+            self.assertEqual(scene.dispatcher.buttons[0][1], "right")
+            journal = (directory / "run" / "spectris_farm" / "timeline.jsonl").read_text(encoding="utf-8")
+            self.assertIn("restock_no_panel", journal, "a blank test frame shows no panel: nothing more is clicked")
+            self.assertEqual([b for _, b in scene.dispatcher.buttons], ["right"])
+
     def test_f_that_turned_the_rockets_off_is_pressed_again_for_the_next_target(self):
         with scratch_directory() as directory:
             first, second = (1500, 1100), (1300, 1000)
