@@ -10,6 +10,7 @@ from PIL import Image
 
 from bsgo_offline.spectris_farm import SpectrisFarm, run_spectris_farm
 from bsgo_offline.state import FieldValue, Snapshot
+from bsgo_offline.trace import iter_trace_events
 from test_npc_fight import KeyDispatcher
 from support import ChatScreen, scratch_directory
 
@@ -113,9 +114,9 @@ class Scene:
             return Snapshot(sequence, 1, sequence, now, now, "test", (2650, 1883),
                             {key: FieldValue(value, now) for key, value in values.items()}, window_id="42:17")
 
-    def markers(self, image, scale, colour="yellow"):
+    def markers(self, image, scale, colour="yellow", *, diagnostics=None):
         with self.lock:
-            return [{"x": p[0], "y": p[1], "distance": t.get("distance", 2500), "label": None}
+            return [{"x": p[0], "y": p[1], "distance": t.get("label_distance", t.get("distance", 2500)), "label": None}
                     for p, t in self.targets.items()
                     if t["hp"] > 0 and not t.get("hidden") and t.get("colour", "yellow") == colour]
 
@@ -221,6 +222,31 @@ class SpectrisFarmTests(unittest.TestCase):
             self.assertEqual(scene.targets[(1800, 1100)]["hp"], 1250)
             self.assertLess(scene.targets[(1700, 1400)]["hp"], 1250)
             self.assertEqual(result["loop"]["known"], {"right": 2532})
+
+    def test_trace_explains_which_platforms_were_excluded_before_and_after_clicking(self):
+        with scratch_directory() as directory:
+            scene = Scene({(900, 1300): {"max_hp": 1250, "side": "left", "distance": 2295},
+                           (1400, 1100): {"max_hp": 1250, "side": "left", "distance": 2600},
+                           (1700, 1100): {"max_hp": 1250, "side": "right", "distance": 2812, "label_distance": 2700},
+                           (1800, 1100): {"max_hp": 1250, "side": "right", "distance": 3000}})
+            result = self.farm(directory, scene, timeout=2., drones=False, rocket_range=2750.)
+            trace = directory / "run" / "spectris_farm" / "trace"
+            first_look = [row["payload"] for row in iter_trace_events(trace, result["run_id"])
+                          if row["payload"].get("look_id") == 1]
+            scan, fired, wrong_side, out_of_range = first_look
+            self.assertEqual(scan["event"], "spectris_target_scan")
+            self.assertEqual(scan["rocket_range"], 2750.)
+            self.assertEqual(scan["candidate_count"], 3)
+            self.assertEqual([m["distance"] for m in scan["excluded"]["out_of_rocket_range"]["sample"]], [3000])
+            self.assertEqual(fired["outcome"], "fire_platform")
+            self.assertEqual(wrong_side["outcome"], "platform_range_differs_from_known_side")
+            self.assertEqual((wrong_side["chosen_side"], wrong_side["known_distance"]), ("left", 2295))
+            self.assertEqual(out_of_range["outcome"], "platform_out_of_rocket_range")
+            self.assertEqual(out_of_range["clicked_marker"]["distance"], 2700)
+            self.assertEqual(out_of_range["card"]["distance"], 2812)
+            self.assertEqual(out_of_range["arc_sides"], ["right"])
+            self.assertTrue(out_of_range["rocket_slots"]["6"]["in_arc"])
+            self.assertEqual([key for key in scene.dispatcher.keys if key != "click"], ["1", "2", "3"])
 
     def test_drones_only_leaves_live_platforms_alone(self):
         with scratch_directory() as directory:
@@ -535,7 +561,7 @@ class SpectrisFarmTests(unittest.TestCase):
         with scratch_directory() as directory:
             scene = Scene({(900, 1300): {"max_hp": 1250, "side": "left"}})
             calls = []
-            def markers(image, scale, colour="yellow"):
+            def markers(image, scale, colour="yellow", *, diagnostics=None):
                 calls.append(1)
                 # Seen in the first look; gone by the image taken just before the click.
                 return Scene.markers(scene, image, scale) if len(calls) == 1 else []

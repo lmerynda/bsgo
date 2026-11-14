@@ -49,8 +49,9 @@ def _bracket_icon(rgb, left, top, scale, ink):
     it is selected already."""
     out, inside, high, low = (int(v * scale) for v in BRACKET_ICON)
     if _red(rgb[max(0, top - int(75 * scale)):top, max(0, left - out):left + int(90 * scale)]).sum() > 100:
-        return 0, None
-    return _ink(rgb, ink, max(0, left - out), max(0, top - high), left + inside, max(0, top - low))
+        return 0, None, True
+    count, centre = _ink(rgb, ink, max(0, left - out), max(0, top - high), left + inside, max(0, top - low))
+    return count, centre, False
 
 
 def _gold_icon(red, green, blue):
@@ -215,13 +216,14 @@ def colour_markers(image, scale, colour, font=None):
     return found
 
 
-def hostile_markers(image, scale, font=None, colour="yellow"):
+def hostile_markers(image, scale, font=None, colour="yellow", *, diagnostics=None):
     """Distance labels of `colour` (yellow NPCs; blue where the farm hunts Colonial NPCs)
     outside the HUD panels, nearest the screen centre first.
 
     Each is {"x", "y"} (the marker icon above the label, where a click selects
     the object), the label box and its distance in metres. Only labels that
-    read as a number count, so yellow names are skipped.
+    read as a number count, so yellow names are skipped. When supplied,
+    `diagnostics` receives the counts of numeric reads and their rejections.
     """
     from .hud_scale import ScaledFont
     font = font or ScaledFont()
@@ -231,23 +233,33 @@ def hostile_markers(image, scale, font=None, colour="yellow"):
     for left, top, right, bottom in PANELS:
         mask[int(top * height):int(bottom * height), int(left * width):int(right * width)] = False
     found = []
+    counts = dict(labels_read=0, clipped_at_hud=0, icon_missing=0, selected_bracket=0, no_click_zone=0)
     # Bands of rows holding yellow (labels at about the same height share one), then digit runs.
     edges = np.flatnonzero(np.diff(np.r_[False, mask.any(1), False]))
     for top, bottom in zip(edges[::2], edges[1::2]):
         if bottom - top < LABEL_HEIGHT[0] * scale:
             continue
         for left, label_top, right, label_bottom, distance in _labels(mask[top:bottom], scale, font):
+            counts["labels_read"] += 1
             if _cut((left, top + label_top, right, top + label_bottom), PANELS, (width, height), 8 * scale):
+                counts["clipped_at_hud"] += 1
                 continue
             count, centre = _icon(rgb, int(round((left + right) / 2)), top + label_top, scale, colour)
             if count < ICON_PIXELS:
-                count, centre = _bracket_icon(rgb, left, top + label_top, scale, colour)
+                count, centre, selected = _bracket_icon(rgb, left, top + label_top, scale, colour)
+                if selected:
+                    counts["selected_bracket"] += 1
+                    continue
             if count < ICON_PIXELS:
+                counts["icon_missing"] += 1
                 continue  # no marker icon there: a click would land on empty space and turn the ship
             x, y = centre
             if any(l * width <= x < r * width and t * height <= y < b * height for l, t, r, b in NO_CLICK):
+                counts["no_click_zone"] += 1
                 continue
             found.append({"x": int(round(x)), "y": int(round(y)), "distance": distance,
                           "label": (left, int(top + label_top), right, int(top + label_bottom))})
     found.sort(key=lambda m: (m["x"] - width / 2) ** 2 + (m["y"] - height / 2) ** 2)
+    if diagnostics is not None:
+        diagnostics.update(counts)
     return found

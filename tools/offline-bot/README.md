@@ -567,6 +567,15 @@ skipped (`spectris_vision.py`). The farm ends on a blue
 (player) label within 3 km seen on two looks in a row; after one such look it starts
 nothing new until the next look, 2 s later (live, a one-look "player at 392 m" nobody
 saw stopped it).
+
+For a missed target, inspect `spectris_farm/trace/trace-*.jsonl` in the run folder.
+The `spectris_target_scan` event records numeric label reads, icon and HUD
+rejections, the current rocket cutoff, known platforms, and counts and samples
+of markers excluded before clicking. `spectris_target_probe` uses the same
+`look_id` and records the requested and clicked markers, the selected target
+card, individual rocket-slot readings, and the reason the farm fired or passed
+over the target. The `timeline.jsonl` file records the resulting firing actions
+and run summary decisions.
 Where the NPCs are Colonial (blue labels, live in Gemino: Elite Vipers of 719-860 HP),
 `wingman start spectris_farm --targets Drones --prey blue [--max-hp N]` hunts blue
 markers instead (faint blue icons, also in brackets). Blue players then look like

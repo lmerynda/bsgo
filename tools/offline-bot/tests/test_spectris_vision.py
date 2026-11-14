@@ -147,7 +147,12 @@ class MarkerTests(unittest.TestCase):
 
     def test_the_selected_drones_bracket_is_not_offered(self):
         # Its bracket carries the red hull bar and crosshair: it is selected already.
-        self.assertEqual(hostile_markers(image("nov03-4k-selected-drone-bracket.png"), 1.2975), [])
+        diagnostics = {}
+        frame = image("nov03-4k-selected-drone-bracket.png")
+        self.assertEqual(hostile_markers(frame, 1.2975, diagnostics=diagnostics), [])
+        self.assertGreater(diagnostics["selected_bracket"], 0)
+        self.assertEqual(diagnostics["labels_read"], diagnostics["selected_bracket"] + diagnostics["icon_missing"]
+                         + diagnostics["clipped_at_hud"] + diagnostics["no_click_zone"])
 
     def test_blue_npcs_are_markers_when_blue_is_the_prey(self):
         # Live 4K Gemino: an Elite Viper in its blue bracket at 1940 m and another at 2305 m,

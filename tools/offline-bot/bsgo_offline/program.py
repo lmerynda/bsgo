@@ -9,7 +9,8 @@ the panel's `loop.step`, with the program's latest decisions, so the decision
 graph follows the machine.
 
 Programs keep their own counters in `self.result` and their recent choices via
-`decide(kind, **detail)` (newest last, 12 kept).
+`decide(kind, **detail)` (newest last, 12 kept). `trace(event)` submits detailed
+evidence to the run's diagnostic journal without adding it to the panel.
 """
 from collections import deque
 import json
@@ -34,6 +35,7 @@ class Program:
         self._journal = None  # timeline.jsonl in the run folder: every decision, for the stats history
         self.step = None
         self._publish = lambda step, loop: None
+        self.trace = lambda event: None
 
     def decide(self, kind, **detail):
         self.decisions.append({"at": round(time.time(), 1), "kind": kind, **detail})
@@ -89,6 +91,7 @@ def run_program(program, output, *, dispatcher_factory, observe, frame, configur
                                     waiting_for=step, expected_next_step="stop with F8 or the panel")
     program._publish = publish
     program._journal = diagnostic.directory / "timeline.jsonl"
+    program.trace = diagnostic.submit
     ship = Ship(backend, observe=observe, frame=frame, cancel_file=cancel_path, focused=focused,
                 focus_wait=focus_wait, delivery_timeout=delivery_timeout,
                 on_wait=lambda reason: program.publish(reason), guard=guard)
