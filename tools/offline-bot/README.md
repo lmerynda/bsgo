@@ -737,6 +737,34 @@ After a code change, `restart-dashboard.ps1` restarts the dashboard and panel
 like the desktop shortcut and reports the phase. It refuses while a routine owns
 game input unless `-Force` is given; a forced kill can leave G or F toggled on.
 
+### Wingman on a phone with Tailscale
+
+Keep the game and Wingman running on the Windows PC. The phone must be connected
+to Tailscale using the login allowed by Wingman. To enable this on another PC:
+
+1. Find this PC's full Tailscale hostname and choose an unused HTTPS port for
+   Wingman. The example uses port 8447.
+2. Save `logs/mining/dashboard-launcher/tailnet.json` on the host with the exact
+   HTTPS origin (no trailing slash) and the allowed Tailscale login:
+
+   ```json
+   {
+     "origin": "https://your-pc.your-tailnet.ts.net:8447",
+     "login": "owner@example.com"
+   }
+   ```
+
+3. When Wingman is idle, run `tools/offline-bot/restart-dashboard.ps1`. In an
+   Administrator PowerShell window, run `tailscale serve --bg --https=8447 8765`,
+   substituting your chosen HTTPS port.
+4. On the phone, open the HTTPS address printed by Serve. Tap a routine to start
+   or stop it, or tap **Pause everything** to pause the session.
+
+The backend listens on localhost and checks the Tailscale Serve HTTPS origin
+and login. Desktop shortcuts stay on the PC. To turn off the route, run
+`tailscale serve --https=8447 off` using its configured port. To turn off the
+dashboard's opt-in, remove `tailnet.json` and restart Wingman.
+
 ### NPC farm: offline discovery and target return
 
 The right-hand farming selector offers **Asteroid mining** or **NPC farming**;

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -26,6 +27,20 @@ DOCK_HTML = Path(__file__).with_name("dock.html")
 MAX_JSON_BYTES = 8 * 1024 * 1024
 MANUAL_ROUTINES = ("scan_nearby_unscanned", "auto_scan_selected", "scan_selected",
                    "approach_current_target", "npc_fight", "scan_field", "auto_mine", "spectris_farm")
+
+
+@dataclass(frozen=True)
+class TailnetAccess:
+    origin: str
+    login: str
+
+    def __post_init__(self):
+        if not re.fullmatch(r"https://[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(?::[1-9][0-9]{0,4})?", self.origin):
+            raise ValueError("expected a Tailscale HTTPS origin")
+        if urlsplit(self.origin).port == 443:
+            raise ValueError("omit the default HTTPS port from the origin")
+        if not isinstance(self.login, str) or not self.login or self.login != self.login.strip():
+            raise ValueError("expected a Tailscale login")
 
 
 class _DashboardHTTPServer(ThreadingHTTPServer):
@@ -401,7 +416,7 @@ class MiningSelection:
 
 def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                 action_adapter=None, startup_adapter=None, observation_adapter=None,
-                dock_adapter=None):
+                dock_adapter=None, tailnet: TailnetAccess | None = None):
     index = ObserverIndex(runs_root)
     npc_demo = NpcFarmDemo()
     actions = action_adapter or UnattachedManualActions()
@@ -488,6 +503,8 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                 payload['source_errors'] = errors
         return (503 if errors else 200), payload
 
+    tailnet_host = urlsplit(tailnet.origin).netloc if tailnet else None
+
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code, body: bytes, mime: str):
             self.send_response(code)
@@ -506,22 +523,46 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
             self._send(code, json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8"),
                        "application/json; charset=utf-8")
 
-        def do_GET(self):
-            if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
-                self._json(403, {"error": "invalid_local_host"})
-                return
+        def _request_origin(self):
+            local_host = f"127.0.0.1:{self.server.server_port}"
+            hosts = self.headers.get_all("Host")
             if self.headers.get("Sec-Fetch-Site") == "cross-site":
                 self._json(403, {"error": "cross_site_request_rejected"})
+                return None
+            # Serve sets these headers whether it preserves the browser's Host
+            # or rewrites it to the loopback upstream.
+            forwarded_host = self.headers.get_all("X-Forwarded-Host")
+            forwarded_proto = self.headers.get_all("X-Forwarded-Proto")
+            login = self.headers.get_all("Tailscale-User-Login")
+            if all(value is None for value in (forwarded_host, forwarded_proto, login)):
+                if hosts == [local_host]:
+                    return f"http://{local_host}"
+                self._json(403, {"error": "invalid_local_host"})
+                return None
+            if (tailnet is not None and hosts in ([local_host], [tailnet_host])
+                    and forwarded_host == [tailnet_host] and forwarded_proto == ["https"]
+                    and login == [tailnet.login]):
+                return tailnet.origin
+            self._json(403, {"error": "tailnet_access_denied"})
+            return None
+
+        def do_GET(self):
+            origin = self._request_origin()
+            if origin is None:
                 return
+            remote = origin.startswith("https://")
             request = urlsplit(self.path)
             query = parse_qs(request.query)
-            if request.path == "/":
+            if request.path == ("/dashboard" if remote else "/"):
                 self._send(200, HTML.read_bytes(), "text/html; charset=utf-8")
                 return
-            if request.path == "/dock":
+            if request.path == "/dock" or (remote and request.path == "/"):
                 self._send(200, DOCK_HTML.read_bytes(), "text/html; charset=utf-8")
                 return
             if request.path == "/api/dock":
+                if remote:
+                    self._json(403, {"error": "desktop_hotkeys_only"})
+                    return
                 if query:
                     self._json(400, {"error": "dock_state_does_not_accept_query_parameters"})
                     return
@@ -686,17 +727,16 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
             self._json(404, {"error": "not_found"})
 
         def do_POST(self):
-            if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
-                self._json(403, {"error": "invalid_local_host"})
+            origin = self._request_origin()
+            if origin is None:
                 return
-            if self.headers.get("Sec-Fetch-Site") == "cross-site":
-                self._json(403, {"error": "cross_site_request_rejected"})
-                return
-            origin = self.headers.get("Origin")
-            if origin != f"http://127.0.0.1:{self.server.server_port}":
+            if self.headers.get_all("Origin") != [origin]:
                 self._json(403, {"error": "invalid_origin"})
                 return
             path = urlsplit(self.path).path
+            if path == "/api/dock" and origin.startswith("https://"):
+                self._json(403, {"error": "desktop_hotkeys_only"})
+                return
             if path not in ("/api/control-mode", "/api/manual-actions", "/api/startup", "/api/features", "/api/npc-farm",
                             "/api/mining-resources", "/api/auto-repair", "/api/ammo-restock",
                             "/api/dock"):

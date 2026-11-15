@@ -13,6 +13,7 @@
   h2 { margin: 0 0 8px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--t2); font-weight: 600; }
   button { font: inherit; color: inherit; cursor: pointer; }
   button:disabled { cursor: not-allowed; }
+  .remote kbd, .remote #hotkeys { display: none; }
   button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
   .sec { padding: 12px 14px; border-bottom: 1px solid var(--line); }
   .head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
@@ -236,6 +237,8 @@
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
+const remoteDock=globalThis.location?.protocol==='https:';
+if(remoteDock) document.body.classList.add('remote');
 const ROUTINE={scan_view:'scan_nearby_unscanned',approach:'approach_current_target',auto_scan:'auto_scan_selected',scan_field:'scan_field',auto_mine:'auto_mine',spectris_farm:'spectris_farm'};
 // Scan this view and Scan field are armed by a still view, the others by the selected target.
 const VISIBLE=['scan_nearby_unscanned','scan_field','auto_mine'];
@@ -271,7 +274,9 @@ async function saveRestock(){ restockWriting=true;
   catch { notice('The ammo restock switch did not save. Try again.'); }
   restockWriting=false; }
 function saveFarmChoice(){ try { localStorage.setItem('wingman-farm',JSON.stringify(farmChoice())); } catch {} }
-const READY_LINE={mining:'Press F11 to auto-scan or F9 to scan this view.',npc:'Press F9 to start Auto-fight.',spectris:'Press F9 to start Spectris farm.',gemino:'Press F9 to start Gemino farm.'};
+const READY_LINE=remoteDock
+  ? {mining:'Choose a mining action.',npc:'Tap Auto-fight to start.',spectris:'Tap Spectris farm to start.',gemino:'Tap Gemino farm to start.'}
+  : {mining:'Press F11 to auto-scan or F9 to scan this view.',npc:'Press F9 to start Auto-fight.',spectris:'Press F9 to start Spectris farm.',gemino:'Press F9 to start Gemino farm.'};
 // Gemino farm is Spectris farm hunting blue (Colonial) NPCs of any HP.
 const GEMINO_REQUEST={targets:['Drones'],prey:'blue',max_hp:1000000};
 const FARM_MODES=['spectris','gemino'];
@@ -409,7 +414,7 @@ async function enableNow(){
 /* ---------- commands ---------- */
 async function pause(source='button'){
   try { const d=await post('/api/startup',{action:'pause_manual_actions'}); notice(d.accepted?'Paused. Nothing will act until you enable actions.':human(d.reason||d.error)); }
-  catch { notice('Pause request did not get an answer. Press F8 again.'); }
+  catch { notice(remoteDock?'Pause request did not get an answer. Tap Pause everything again.':'Pause request did not get an answer. Press F8 again.'); }
   clearChecks(); refresh();
 }
 async function trigger(action,source){
@@ -419,7 +424,7 @@ async function trigger(action,source){
   if(ready.running){ inFlight=true;
     try { const d=await post('/api/manual-actions',{action:'stop',routine:name,
         source:source==='hotkey'?$('k-'+action).querySelector('kbd')?.textContent||'hotkey':'panel switch'}); notice(d.accepted?`Stopping ${LABEL[name].toLowerCase()}.`:human(d.reason||d.error)); }
-    catch { notice('Stop request did not get an answer. Use F8.'); }
+    catch { notice(remoteDock?'Stop request did not get an answer. Tap Pause everything.':'Stop request did not get an answer. Use F8.'); }
     finally { inFlight=false; refresh(); } return; }
   const prefix=source==='hotkey'?$('k-'+action).querySelector('kbd').textContent+': ':'';
   if(!ready.ok){ notice(prefix+ready.why); return; }
@@ -442,7 +447,7 @@ async function trigger(action,source){
     const d=await post('/api/manual-actions',{action:'start',routine:name,request});
     if(d.accepted) lastActive=name;
     notice(d.accepted?`${LABEL[name]}.`:human(d.reason||d.error));
-  } catch { notice('Start request did not get an answer. Use F8 if anything may be moving.'); }
+  } catch { notice(remoteDock?'Start request did not get an answer. Tap Pause everything if needed.':'Start request did not get an answer. Use F8 if anything may be moving.'); }
   finally { inFlight=false; clearChecks(); refresh(); }
 }
 async function claimHotkey(last,run){
@@ -667,7 +672,7 @@ async function npcTrigger(source){
     else { const d=await post('/api/manual-actions',{action:'start',routine:'npc_fight',request:{}});
       if(d.accepted) lastActive='npc_fight';
       notice(d.accepted?'Auto-fight on.':human(d.reason||d.error)); }
-  } catch { notice('No answer from the app. Use F8 if anything may be running.'); }
+  } catch { notice(remoteDock?'No answer from the app. Tap Pause everything if needed.':'No answer from the app. Use F8 if anything may be running.'); }
   finally { inFlight=false; refresh(); }
 }
 async function stateAction(kind){
@@ -678,7 +683,7 @@ async function stateAction(kind){
     if(kind==='fit'){ const d=await post('/api/startup',{action:'fit_game_window'}); notice(d.accepted?'Game window resized. Reconnecting…':human(d.reason)); }
     if(kind==='enable'){ const token=control().acknowledgment_token;
       const d=await post('/api/startup',{action:'enable_manual_actions',acknowledgment_token:token});
-      notice(d.accepted?'Actions enabled. F8 pauses at any time.':human(d.reason||d.error)); }
+      notice(d.accepted?(remoteDock?'Actions enabled.':'Actions enabled. F8 pauses at any time.'):human(d.reason||d.error)); }
   } catch { notice('No answer from the app. Try again.'); }
   finally { inFlight=false; refresh(); }
 }
@@ -708,7 +713,7 @@ function render(){
   } else if(startup?.features?.mining?.enabled===false){ tone='warn'; mark='i'; title='Mining is off'; line='Turn mining on in the full dashboard.'; }
   else if(mode==='npc' && active==='npc_fight'){
     const r=routines().npc_fight||{}; tone='live'; mark='▶'; title='Auto-fight on';
-    line=r.state==='arming'?human(r.waiting_for)||'Starting…':'F9 or F8 stops it.';
+    line=r.state==='arming'?human(r.waiting_for)||'Starting…':remoteDock?'Tap Auto-fight or Pause everything to stop.':'F9 or F8 stops it.';
   }
   else if(active){
     const r=routines()[active]||{}; tone='live'; mark='▶'; title=LABEL[active]||'Working';
@@ -718,7 +723,7 @@ function render(){
     tone='ok'; mark='✓'; title='Ready';
     line=READY_LINE[mode];
   } else if(ctl.enabled!==true){
-    tone='warn'; mark='II'; title='Actions paused'; line='Nothing acts until you enable actions. F8 pauses again.';
+    tone='warn'; mark='II'; title='Actions paused'; line=remoteDock?'Enable actions to resume.':'Nothing acts until you enable actions. F8 pauses again.';
     act={kind:'enable',text:'Enable actions',disabled:!ctl.acknowledgment_token};
   } else { tone='ok'; mark='✓'; title='Ready'; line=READY_LINE[mode]; }
   // A rescaled in-game HUD makes every reading look absent; name the real cause.
@@ -733,7 +738,7 @@ function render(){
 
   $('attach').innerHTML=''; const dot=document.createElement('span');
   dot.className='dot '+(connected()?'ok':statusOk?'warn':'bad'); $('attach').append(dot,
-    document.createTextNode(connected()?({over_game:'on the game',undocked:'moved by you'}[dock?.window?.mode]||'beside the game'):'no game'));
+    document.createTextNode(connected()?(remoteDock?'Game connected':{over_game:'on the game',undocked:'moved by you'}[dock?.window?.mode]||'beside the game'):'no game'));
 
   for(const action of Object.keys(ROUTINE)){
     const el=$('k-'+action), r=readiness(action), name=ROUTINE[action];
@@ -770,7 +775,7 @@ function render(){
     for(const row of visible.rows.slice(0,8)){ const d=document.createElement('div'), a=document.createElement('span'), b=document.createElement('span');
       a.textContent=row.resource||statuses[row.status]||human(row.status); b.className='r'; b.textContent=row.distance?`${fmt(row.distance)} m`:''; d.append(a,b); rows.append(d); }
   } else { $('findtitle').textContent='This view'; const d=document.createElement('div'), s=document.createElement('span'); s.className='r';
-    s.textContent=canAct?'Press F9 to scan the asteroids in view.':'Asteroids you scan will be listed here.'; d.append(s); rows.append(d); }
+    s.textContent=canAct?(remoteDock?'Tap Scan this view.':'Press F9 to scan the asteroids in view.'):'Asteroids you scan will be listed here.'; d.append(s); rows.append(d); }
 
   const ship=game?.ship||{}, val=n=>ship[n]?.usable&&Number.isFinite(ship[n].value)?ship[n].value:null;
   const hull=val('hull_current'), hullMax=val('hull_max'), energy=val('energy_current'), energyMax=val('energy_max'), speed=val('speed');
@@ -790,7 +795,7 @@ function render(){
 /* ---------- polling ---------- */
 async function refresh(){
   try {
-    const [s,a,d]=await Promise.all([getJson('/api/startup'),getJson('/api/manual-actions'),getJson('/api/dock').catch(()=>null)]);
+    const [s,a,d]=await Promise.all([getJson('/api/startup'),getJson('/api/manual-actions'),remoteDock?null:getJson('/api/dock').catch(()=>null)]);
     startup=s; actions=a.routines?a:null; dock=d&&d.hotkeys?d:null; statusOk=true;
     showMineChoice(a.mining_resources);
     if(!repairWriting && typeof a.auto_repair==='boolean') $('auto-repair').checked=a.auto_repair;
@@ -834,7 +839,7 @@ $('auto-repair').addEventListener('change',saveRepair);
 $('ammo-restock').addEventListener('change',saveRestock);
 $('c-safe').addEventListener('change',e=>{ if(e.target.checked) bindCheck(); else clearChecks(); render(); });
 for(const id of ['c-corridor','c-heading','c-point']) $(id).addEventListener('change',render);
-$('full').addEventListener('click',()=>window.open('/','wingman-dashboard'));
+$('full').addEventListener('click',()=>window.open(remoteDock?'/dashboard':'/','wingman-dashboard'));
 function setMode(next){
   if(next===mode) return;
   if(activeRoutine()){ notice('Stop the running action before switching.'); return; }

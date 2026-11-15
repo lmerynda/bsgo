@@ -16,7 +16,7 @@ from .live_frame import LiveImageError
 from .manual_assist_session import (native_binding,run_manual_assist_session,
     SelectionEvidenceRecognizer)
 from .manual_routines import GuardedManualRoutines
-from .observer_ui import UnattachedManualActions,make_server
+from .observer_ui import TailnetAccess,UnattachedManualActions,make_server
 from .side_panel import SidePanel
 from .dock_window import DockFollower,open_panel
 from .startup_layout import CALIBRATED_SIZE,PROFILE,StartupLayout
@@ -583,6 +583,13 @@ def main():
     local=workspace/"logs/mining/dashboard-launcher"
     local.mkdir(parents=True,exist_ok=True)
     metadata=local/"listener.json"
+    try:
+        tailnet = TailnetAccess(**json.loads((local/"tailnet.json").read_text(encoding="utf-8")))
+    except FileNotFoundError:
+        tailnet = None
+    except (OSError, ValueError, TypeError):
+        parser.error("tailnet.json must contain a Tailscale HTTPS origin and login")
+
     def show(url):
         if args.no_browser:
             return
@@ -616,7 +623,7 @@ def main():
     try:
         try:
             server=make_server(runs_root,args.port,action_adapter=launcher,startup_adapter=launcher,
-                dock_adapter=panel)
+                dock_adapter=panel,tailnet=tailnet)
         except OSError:
             # An unknown/legacy listener is left alone; the new dashboard gets
             # a free loopback port rather than replacing someone else's server.

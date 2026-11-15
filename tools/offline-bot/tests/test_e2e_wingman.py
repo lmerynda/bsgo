@@ -1,15 +1,19 @@
 """Wingman as its users drive it: the CLI client against the real dashboard server and the real
 routine controller, with only the game side (the routine's body and the screen reading) faked."""
+from http.client import HTTPConnection
+import json
 from threading import Event, Thread
 import time
 import unittest
 from unittest.mock import patch
 
 from bsgo_offline.manual_assist import ManualAssistController
-from bsgo_offline.observer_ui import make_server
+from bsgo_offline.observer_ui import TailnetAccess, make_server
 from bsgo_offline.state import FieldValue, Snapshot
 from bsgo_offline.wingman import Wingman
 from support import scratch_directory
+
+PHONE = TailnetAccess("https://workstation.example.ts.net:8447", "owner@example.com")
 
 DRAINED = {key: True for key in ("input_idle", "dispatcher", "recognition", "source")}
 
@@ -52,7 +56,8 @@ class WingmanTests(unittest.TestCase):
         self.game = Game()
         self.controller = ManualAssistController(directory / "session", snapshot_provider=scene, runner=self.game)
         self.addCleanup(self.controller.close)
-        self.server = make_server(directory / "runs", 0, action_adapter=self.controller)
+        self.server = make_server(directory / "runs", 0, action_adapter=self.controller,
+                                  tailnet=PHONE)
         Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -129,6 +134,58 @@ class WingmanTests(unittest.TestCase):
         self.start_farm()  # the CLI's start enables first, as its docs say
         self.game.end()
         self.wait_for_idle()
+
+    def test_the_phone_panel_starts_and_pauses_the_same_routine_as_the_desktop(self):
+        proxy_headers = {
+            "Host": "workstation.example.ts.net:8447",
+            "X-Forwarded-Host": "workstation.example.ts.net:8447",
+            "X-Forwarded-Proto": "https",
+            "Tailscale-User-Login": PHONE.login,
+        }
+
+        def request(method, path, payload=None, **headers):
+            if payload is not None:
+                headers["Content-Type"] = "application/json"
+                headers.setdefault("Origin", PHONE.origin)
+            connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+            try:
+                connection.request(method, path, None if payload is None else json.dumps(payload),
+                                   headers=headers)
+                response = connection.getresponse()
+                return response.status, response.read()
+            finally:
+                connection.close()
+
+        status, page = request("GET", "/", **proxy_headers)
+        self.assertEqual(status, 200)
+        self.assertIn(b'<title>Wingman</title>', page)
+        rewritten_host = {key: value for key, value in proxy_headers.items() if key != "Host"}
+        self.assertEqual(request("GET", "/", **rewritten_host)[0], 200)
+        self.assertEqual(request("GET", "/api/dock", **proxy_headers)[0], 403)
+
+        pause = {"action": "pause_manual_actions"}
+        start = {"action": "start", "routine": "spectris_farm",
+                 "request": {"targets": ["Platforms", "Drones"]}}
+        other_user = {**proxy_headers, "Tailscale-User-Login": "another@example.com"}
+        self.assertEqual(request("GET", "/", **other_user)[0], 403)
+        self.assertEqual(request("POST", "/api/manual-actions", start, **other_user)[0], 403)
+        no_identity = {k: v for k, v in proxy_headers.items() if k != "Tailscale-User-Login"}
+        self.assertEqual(request("GET", "/", **no_identity)[0], 403)
+        self.assertEqual(request("POST", "/api/startup", pause, **{
+            **proxy_headers, "Sec-Fetch-Site": "cross-site",
+        })[0], 403)
+
+        self.assertEqual(request("POST", "/api/manual-actions", start, **{
+            **proxy_headers, "Origin": "https://unrelated.example",
+        })[0], 403)
+        self.assertFalse(self.game.started.is_set())
+
+        self.assertEqual(request("POST", "/api/manual-actions", start, **proxy_headers)[0], 200)
+        self.assertTrue(self.game.started.wait(2))
+        self.assertEqual(self.owner()["owner"], "spectris_farm")
+        self.assertEqual(request("POST", "/api/startup", pause, **proxy_headers)[0], 200)
+        self.wait_for_idle()
+        self.assertFalse(self.wingman.status()["control"]["enabled"])
 
     def test_the_chosen_resources_are_kept(self):
         self.assertEqual(self.wingman.resources(["Water", "Titanium"])["resources"], ["Water", "Titanium"])
