@@ -5,6 +5,7 @@ from pathlib import Path
 from .approach_probe import run_approach_probe
 from .artifacts import plain
 from .diagnostics import DiagnosticRun
+from .input import RecordingInputBackend
 from .manual_assist import same_target, target_reading
 from .recognition import RecognitionResult, RecognitionWorker
 from .scan_probe import run_scan_probe
@@ -325,6 +326,20 @@ class GuardedManualRoutines:
             sample_interval=5., baseline_seconds=12., stop_seconds=35., brake_at=800.)
         legs.append(slow)
         return self._result(legs, slow["state"], slow["reason"])
+
+    def stop_movement(self):
+        width, height = self.frame_size
+        backend = RecordingInputBackend(session_id="manual-stop-movement", layout_id=self.profile,
+                                        width=width, height=height, record_capacity=8)
+        dispatcher = self.dispatcher_factory(backend, None)
+        backend.press_key("PageDown", reason="manual_stop_movement")
+        try:
+            delivered = [dispatcher.dispatch(record) for record in backend.drain()]
+        finally:
+            released = dispatcher.stop()
+        accepted = released and len(delivered) == 2 and all(row.outcome == "injected" for row in delivered)
+        return {"accepted": accepted,
+                "reason": "stop_movement_sent" if accepted else "stop_movement_key_not_delivered"}
 
     def _game_in_front(self):
         """Whether the game window (window_id "pid:hwnd") is the foreground window; when it is

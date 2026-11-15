@@ -3,11 +3,13 @@ routine controller, with only the game side (the routine's body and the screen r
 from http.client import HTTPConnection
 import json
 from threading import Event, Thread
+from types import SimpleNamespace
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from bsgo_offline.manual_assist import ManualAssistController
+from bsgo_offline.manual_routines import GuardedManualRoutines
 from bsgo_offline.observer_ui import TailnetAccess, make_server
 from bsgo_offline.state import FieldValue, Snapshot
 from bsgo_offline.wingman import Wingman
@@ -197,6 +199,44 @@ class WingmanTests(unittest.TestCase):
         self.assertEqual(request("POST", "/api/startup", pause, **proxy_headers)[0], 200)
         self.wait_for_idle()
         self.assertFalse(self.wingman.status()["control"]["enabled"])
+
+    def test_stop_movement_sends_one_page_down_even_while_actions_are_paused(self):
+        dispatcher = Mock()
+        dispatcher.dispatch.return_value = SimpleNamespace(outcome="injected")
+        dispatcher.stop.return_value = True
+        runner = GuardedManualRoutines(source_factory=None, recognizer_factory=None,
+            dispatcher_factory=lambda backend, journal: dispatcher, profile="largehud-20261003",
+            window_id="42:17", frame_size=(4, 3), scope="synthetic")
+        self.game.stop_movement = runner.stop_movement
+        self.wingman.post("/api/startup", {"action": "pause_manual_actions"})
+        reply = self.wingman.post("/api/startup", {"action": "stop_movement"})
+        self.assertTrue(reply["accepted"], reply)
+        self.assertEqual(reply["reason"], "stop_movement_sent")
+        self.assertEqual([(call.args[0].kind, call.args[0].key)
+                          for call in dispatcher.dispatch.call_args_list],
+                         [("key_down", "PageDown"), ("key_up", "PageDown")])
+        dispatcher.stop.assert_called_once()
+        self.assertFalse(self.wingman.status()["control"]["enabled"])
+
+    def test_stop_movement_lets_running_navigation_brake_on_cancel(self):
+        self.game.stop_movement = Mock()
+        reply = self.wingman.start("auto_mine", resources=["Water"])
+        self.assertTrue(reply["accepted"], reply)
+        self.assertTrue(self.game.started.wait(2))
+        reply = self.wingman.post("/api/startup", {"action": "stop_movement"})
+        self.assertTrue(reply["accepted"], reply)
+        self.assertEqual(reply["reason"], "stopping_navigation")
+        self.wait_for_idle()
+        self.assertEqual(self.game.cancels, ["explicit stop: stop movement"])
+        self.game.stop_movement.assert_not_called()
+
+    def test_stop_movement_never_sends_to_another_foreground_window(self):
+        self.game.stop_movement = Mock()
+        self.controller.activation_ready = lambda: "waiting_for_game_focus"
+        reply = self.wingman.post("/api/startup", {"action": "stop_movement"})
+        self.assertFalse(reply["accepted"])
+        self.assertEqual(reply["reason"], "waiting_for_game_focus")
+        self.game.stop_movement.assert_not_called()
 
     def test_the_chosen_resources_are_kept(self):
         self.assertEqual(self.wingman.resources(["Water", "Titanium"])["resources"], ["Water", "Titanium"])

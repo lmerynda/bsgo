@@ -319,6 +319,12 @@ class EasyLauncher:
             return {"accepted":False,"reason":"game_connection_not_attached","state":self.actions_snapshot()}
         return controller.stop_action(name,source=source)
 
+    def stop_movement(self):
+        controller = self._current_controller()
+        if not controller:
+            return {"accepted": False, "reason": "game_connection_not_attached"}
+        return controller.stop_movement()
+
     def resume_actions(self,*,acknowledgment_token=None):
         if not self.mining_enabled():
             return {"accepted":False,"reason":"mining_feature_disabled","state":self.startup_snapshot()}

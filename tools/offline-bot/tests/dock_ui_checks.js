@@ -78,6 +78,14 @@ const readyActions=(extra={})=>({actual_mode:'manual',mode_pending:false,paused:
 async function boot(startup,actions){S.startup=startup;S.actions=actions;vm.runInContext(script,ctx);await flush();}
 
 const scenarios={
+  async stop_movement_sends_one_brake_request_while_paused(){
+    await boot(connected({enabled:false,paused:true}),readyActions({paused:true}));
+    S.replies.stop_movement={accepted:true,reason:'stop_movement_sent'};
+    assert.equal(el('k-stop-movement').disabled,false);
+    await click('k-stop-movement');
+    assert.deepEqual(posts,[{url:'/api/startup',body:{action:'stop_movement'}}]);
+    assert.equal(status().notice,'Page Down sent. Check ship speed.');
+  },
   async spectris_farm_starts_without_a_token_and_its_graph_follows_the_loop(){
     // No still-scene token: the ship is parked by the player and the farm reads its own images.
     await boot(connected(),readyActions({visible_assessment_context:null,routines:{...readyActions().routines,spectris_farm:{...idleRoutine}}}));

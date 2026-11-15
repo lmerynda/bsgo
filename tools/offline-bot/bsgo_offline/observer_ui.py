@@ -817,7 +817,7 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                 elif path == "/api/startup":
                     if not isinstance(data, dict) or data.get("action") not in (
                             "retry_connection", "enable_manual_actions", "pause_manual_actions",
-                            "set_focus_handover", "fit_game_window"):
+                            "set_focus_handover", "fit_game_window", "stop_movement"):
                         self._json(400, {"error": "invalid_startup_action"})
                         return
                     action = data["action"]
@@ -832,6 +832,10 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                     with actions_lock:
                         if action == "retry_connection":
                             decision = startup.retry_connection()
+                        elif action == "stop_movement":
+                            stop = getattr(actions, "stop_movement", None)
+                            decision = stop() if callable(stop) else {
+                                "accepted": False, "reason": "stop_movement_unavailable"}
                         elif action == "fit_game_window":
                             fit = getattr(startup, "fit_game_window", None)
                             decision = fit() if callable(fit) else {

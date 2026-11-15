@@ -18,6 +18,9 @@ class DockUiTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
         self.assertIn(f"ok {name}", result.stdout)
 
+    def test_stop_movement_sends_one_brake_request_while_paused(self):
+        self.run_scenario("stop_movement_sends_one_brake_request_while_paused")
+
     # Status line and state action
     def test_auto_repair_switch_shows_and_sets_the_one_setting(self):
         self.run_scenario("auto_repair_switch_shows_and_sets_the_one_setting")

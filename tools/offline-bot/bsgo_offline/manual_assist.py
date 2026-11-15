@@ -38,6 +38,7 @@ def hull_ok(current, maximum):
 TOKENLESS = ("npc_fight", "spectris_farm")
 # Routines armed by a still-scene token rather than a selected target.
 VISIBLE_SCANS = ("scan_nearby_unscanned", "scan_field", "auto_mine")
+NAVIGATION_ROUTINES = ("approach_current_target", "scan_field", "auto_mine")
 MINING_RESOURCES = ("Tylium", "Water", "Titanium")
 FARM_TARGETS = ("Platforms", "Drones")
 TARGET_FIELDS = ("speed", "distance", "asteroid_selected", "target_identity",
@@ -699,7 +700,7 @@ class ManualAssistController:
             # Input all shut down means the run is over, seen stop or not. Live: holding on to it kept
             # the Auto-mine switch on and every other routine and mode locked out, with nothing left
             # to stop. Each start checks for itself that the ship is still.
-            if (job["name"] in ("approach_current_target", "scan_field", "auto_mine") and job["input_acknowledged"]
+            if (job["name"] in NAVIGATION_ROUTINES and job["input_acknowledged"]
                     and result.get("final_stop_observed") is not True):
                 error = error or "navigation_stop_not_observed"
             with self._lock:
@@ -778,6 +779,34 @@ class ManualAssistController:
                 self._job=job
                 job["thread"]=Thread(target=self._run,args=(job,),daemon=True,name="manual-selected-scan-action")
                 job["thread"].start()
+
+    def stop_movement(self):
+        brake = getattr(self.runner, "stop_movement", None)
+        if not callable(brake):
+            return {"accepted": False, "reason": "stop_movement_unavailable"}
+        with self._lock:
+            if self._closed:
+                return {"accepted": False, "reason": "controller_closed"}
+            job = self._job
+            if job and job["name"] in NAVIGATION_ROUTINES and job["state"] != "faulted":
+                navigation = job["name"]
+            elif job or self._toggle.enabled or self._toggle_thread and self._toggle_thread.is_alive():
+                return {"accepted": False, "reason": "stop_movement_input_busy"}
+            else:
+                # Braking is an explicit manual action, including while routines are paused.
+                reason = self.activation_ready()
+                if reason and self.focus_handover_capability is not None:
+                    self.focus_handover_capability("stop_movement")
+                    reason = self.activation_ready()
+                if reason:
+                    return {"accepted": False, "reason": reason}
+                self._tokens.clear()
+                return brake()
+
+        # The navigation routine owns throttle and already brakes on cancellation.
+        result = self.stop_action(navigation, source="stop movement")
+        return {"accepted": result["accepted"],
+                "reason": "stopping_navigation" if result["accepted"] else result["reason"]}
 
     def stop_action(self, name, *, focus_requested=True, source=None):
         if name not in ROUTINES:

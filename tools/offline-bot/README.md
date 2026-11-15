@@ -760,6 +760,11 @@ to Tailscale using the login allowed by Wingman. To enable this on another PC:
 4. On the phone, open the HTTPS address printed by Serve. Tap a routine to start
    or stop it, or tap **Pause everything** to pause the session.
 
+**Stop movement** presses Page Down in the attached game while Wingman is idle,
+including when routines are paused. It cancels an active navigation routine so
+the routine can brake and release control. If another routine owns input, pause
+it before requesting the brake. Check the Ship speed readout for 0 m/s.
+
 The backend listens on localhost and checks the Tailscale Serve HTTPS origin
 and login. Desktop shortcuts stay on the PC. To turn off the route, run
 `tailscale serve --https=8447 off` using its configured port. To turn off the
