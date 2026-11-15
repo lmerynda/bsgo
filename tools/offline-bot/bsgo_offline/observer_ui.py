@@ -526,9 +526,6 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
         def _request_origin(self):
             local_host = f"127.0.0.1:{self.server.server_port}"
             hosts = self.headers.get_all("Host")
-            if self.headers.get("Sec-Fetch-Site") == "cross-site":
-                self._json(403, {"error": "cross_site_request_rejected"})
-                return None
             # Serve sets these headers whether it preserves the browser's Host
             # or rewrites it to the loopback upstream.
             forwarded_host = self.headers.get_all("X-Forwarded-Host")
@@ -546,12 +543,24 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
             self._json(403, {"error": "tailnet_access_denied"})
             return None
 
+        def _allows_fetch(self, *, phone_page=False):
+            if self.headers.get("Sec-Fetch-Site") != "cross-site":
+                return True
+            # Opening a link to the phone panel is a top-level document navigation.
+            if (phone_page and self.headers.get("Sec-Fetch-Mode") == "navigate"
+                    and self.headers.get("Sec-Fetch-Dest") == "document"):
+                return True
+            self._json(403, {"error": "cross_site_request_rejected"})
+            return False
+
         def do_GET(self):
             origin = self._request_origin()
             if origin is None:
                 return
             remote = origin.startswith("https://")
             request = urlsplit(self.path)
+            if not self._allows_fetch(phone_page=remote and request.path in ("/", "/dock", "/dashboard")):
+                return
             query = parse_qs(request.query)
             if request.path == ("/dashboard" if remote else "/"):
                 self._send(200, HTML.read_bytes(), "text/html; charset=utf-8")
@@ -728,7 +737,7 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
 
         def do_POST(self):
             origin = self._request_origin()
-            if origin is None:
+            if origin is None or not self._allows_fetch():
                 return
             if self.headers.get_all("Origin") != [origin]:
                 self._json(403, {"error": "invalid_origin"})

@@ -135,7 +135,7 @@ class WingmanTests(unittest.TestCase):
         self.game.end()
         self.wait_for_idle()
 
-    def test_the_phone_panel_starts_and_pauses_the_same_routine_as_the_desktop(self):
+    def test_the_phone_panel_opens_from_a_link_and_controls_the_desktop_routine(self):
         proxy_headers = {
             "Host": "workstation.example.ts.net:8447",
             "X-Forwarded-Host": "workstation.example.ts.net:8447",
@@ -156,9 +156,22 @@ class WingmanTests(unittest.TestCase):
             finally:
                 connection.close()
 
-        status, page = request("GET", "/", **proxy_headers)
+        link_headers = {
+            **proxy_headers,
+            "Sec-Fetch-Site": "cross-site",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Dest": "document",
+        }
+        status, page = request("GET", "/", **link_headers)
         self.assertEqual(status, 200)
         self.assertIn(b'<title>Wingman</title>', page)
+        self.assertEqual(request("GET", "/api/manual-actions", **link_headers)[0], 403)
+        self.assertEqual(request("GET", "/", **{
+            **link_headers, "Sec-Fetch-Dest": "iframe",
+        })[0], 403)
+        self.assertEqual(request("GET", "/", **{
+            **link_headers, "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty",
+        })[0], 403)
         rewritten_host = {key: value for key, value in proxy_headers.items() if key != "Host"}
         self.assertEqual(request("GET", "/", **rewritten_host)[0], 200)
         self.assertEqual(request("GET", "/api/dock", **proxy_headers)[0], 403)
@@ -169,11 +182,9 @@ class WingmanTests(unittest.TestCase):
         other_user = {**proxy_headers, "Tailscale-User-Login": "another@example.com"}
         self.assertEqual(request("GET", "/", **other_user)[0], 403)
         self.assertEqual(request("POST", "/api/manual-actions", start, **other_user)[0], 403)
-        no_identity = {k: v for k, v in proxy_headers.items() if k != "Tailscale-User-Login"}
+        no_identity = {k: v for k, v in link_headers.items() if k != "Tailscale-User-Login"}
         self.assertEqual(request("GET", "/", **no_identity)[0], 403)
-        self.assertEqual(request("POST", "/api/startup", pause, **{
-            **proxy_headers, "Sec-Fetch-Site": "cross-site",
-        })[0], 403)
+        self.assertEqual(request("POST", "/api/startup", pause, **link_headers)[0], 403)
 
         self.assertEqual(request("POST", "/api/manual-actions", start, **{
             **proxy_headers, "Origin": "https://unrelated.example",
