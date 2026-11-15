@@ -12,6 +12,7 @@ from bsgo_offline.spectris_farm import SpectrisFarm, run_spectris_farm
 from bsgo_offline.state import FieldValue, Snapshot
 from bsgo_offline.trace import iter_trace_events
 from test_npc_fight import KeyDispatcher
+from test_spectris_vision import image
 from support import ChatScreen, scratch_directory
 
 SIDE_OF_SLOT = {**dict.fromkeys("123", "left"), **dict.fromkeys("678", "right")}
@@ -39,7 +40,7 @@ class Scene:
         self.slots = {}          # slot key -> target
         self.landing = []        # (slot key, target, until): rockets still flying at a target left behind
         self.seen_keys, self.clock = 0, time.monotonic()
-        self.players = []  # blue labels in view
+        self.hud_scale = 1.0
         self.sequence, self.lock = itertools.count(1), Lock()
 
     def on_click(self, point):
@@ -109,7 +110,7 @@ class Scene:
                      "distance": None if target.get("range_unread") else target.get("distance", 2500)}
                     if target else {"present": None})
             values = {"hull_current": self.hull, "hull_max": 5005, "selected_target": card,
-                      "hud_scale": {"scale": 1.0}}
+                      "hud_scale": {"scale": self.hud_scale}}
             sequence = next(self.sequence)
             return Snapshot(sequence, 1, sequence, now, now, "test", (2650, 1883),
                             {key: FieldValue(value, now) for key, value in values.items()}, window_id="42:17")
@@ -132,7 +133,7 @@ class Scene:
 
 
 class SpectrisFarmTests(unittest.TestCase):
-    def farm(self, directory, scene, *, stop_when=None, timeout=8., **kwargs):
+    def farm(self, directory, scene, *, stop_when=None, timeout=8., view=None, **kwargs):
         def dispatcher(backend, journal):
             scene.dispatcher = KeyDispatcher(backend, on_click=scene.on_click)
             return scene.dispatcher
@@ -145,16 +146,18 @@ class SpectrisFarmTests(unittest.TestCase):
             scene.on_click = chat.on_click(scene.on_click)
         def frame():
             check()
-            return chat.frame() if chat else Image.new("RGB", (2650, 1883))
+            if chat:
+                return chat.frame()
+            return view if view is not None else Image.new("RGB", (2650, 1883))
         def observe():
             check()  # a state that captures nothing still ends on time
             return scene.observe()
         deadline = time.monotonic() + timeout
         with patch("bsgo_offline.spectris_farm.hostile_markers", side_effect=scene.markers), \
-                patch("bsgo_offline.spectris_farm.slot_states", side_effect=scene.slot_states), \
-                patch("bsgo_offline.spectris_farm.player_markers", side_effect=lambda image, scale: scene.players):
+                patch("bsgo_offline.spectris_farm.slot_states", side_effect=scene.slot_states):
             return run_spectris_farm(directory / "run", dispatcher_factory=dispatcher, observe=observe,
-                frame=frame, configuration={}, profile="test", frame_size=(3840, 2160) if chat else (2650, 1883), cancel_file=cancel,
+                frame=frame, configuration={}, profile="test", frame_size=view.size if view is not None else (3840, 2160) if chat else (2650, 1883),
+                cancel_file=cancel,
                 scope="synthetic", **{"look_interval": .1, "relook": .2, "poll": .1, "settle": .05, "stall_seconds": 1., **kwargs})
 
     def test_a_farm_switches_the_chat_to_combat_log_and_records_what_a_kill_paid(self):
@@ -358,15 +361,22 @@ class SpectrisFarmTests(unittest.TestCase):
         with scratch_directory() as directory:
             scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 1900, "dps": 450.,
                                           "fires_back": 200.}})
-            def lasers_follow_g():
-                g = scene.dispatcher.keys.count("G") if scene.dispatcher else 0
+            read_slots = scene.slot_states
+
+            def read_with_lasers(image, scale):
+                slots = read_slots(image, scale)
+                # Sample the lasers after the same simulation tick that updates the rockets and HP.
                 alive = scene.targets[(1500, 1100)]["hp"] > 0
-                scene.lit = {1, 8} if g % 2 and alive else set()  # on with G, off when the target dies
-                return False
+                firing = alive and scene.dispatcher.keys.count("G") % 2 == 1
+                for slot in (1, 8):
+                    slots[slot]["active"] = firing
+                return slots
+
+            scene.slot_states = read_with_lasers
             scene.rocket_keys = "2367"  # F fires the rockets, not the lasers in 1 and 8
             journal = directory / "run" / "spectris_farm" / "timeline.jsonl"
             self.farm(directory, scene, platforms=False, timeout=10., rocket_speed=1e6, rocket_slots=(2, 3, 4, 5, 6, 7),
-                      laser_slots=(1, 8), stop_when=lambda scene: lasers_follow_g() or journal.exists()
+                      laser_slots=(1, 8), stop_when=lambda scene: journal.exists()
                       and "lasers_stopped" in journal.read_text(encoding="utf-8"))
             self.assertIn("lasers_stopped", journal.read_text(encoding="utf-8"))
             self.assertEqual(scene.dispatcher.keys.count("G"), 1, "on once; the game turned them off")
@@ -394,25 +404,27 @@ class SpectrisFarmTests(unittest.TestCase):
             self.farm(directory, scene, platforms=False, timeout=1.)
             self.assertEqual([key for key in scene.dispatcher.keys if key != "click"].count("C"), 1)
 
-    def test_a_player_in_range_ends_the_farm(self):
+    def test_a_nearby_player_label_does_not_interrupt_targeting(self):
         with scratch_directory() as directory:
-            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 2400}})
-            scene.players = [{"x": 900, "y": 600, "distance": 1800}]
-            result = self.farm(directory, scene, platforms=False, timeout=2.)
-            self.assertEqual(result["reason"], "hostile_near: player at 1800 m")
-            self.assertEqual(scene.dispatcher.keys, [])
+            point = (1500, 1100)
+            scene = Scene({point: {"max_hp": 800, "side": "right", "distance": 2400}})
+            scene.hud_scale = 1.2972
+            view = image("oct29-4k-hostile-player-449.png")
+            result = self.farm(directory, scene, view=view, platforms=False,
+                               stop_when=lambda s: s.targets[point]["hp"] <= 0)
+            self.assertEqual(result["counts"]["drones"], 1)
+            self.assertEqual(result["reason"], "stopped")
 
-    def test_blue_prey_fires_at_blue_npcs_and_no_blue_label_ends_the_run(self):
+    def test_blue_prey_uses_the_same_combat_checks_for_blue_markers(self):
         # Live in Gemino the prey are Colonial NPCs (Elite Vipers) under blue labels.
         with scratch_directory() as directory:
             scene = Scene({(1500, 1100): {"max_hp": 1800, "side": "right", "distance": 1940, "colour": "blue"},
                            (900, 700): {"max_hp": 800, "side": "left", "distance": 2000}})
-            scene.players = [{"x": 1500, "y": 1080, "distance": 1940}]
             result = self.farm(directory, scene, platforms=False, prey="blue", drone_max_hp=2000,
                                stop_when=lambda scene: scene.targets[(1500, 1100)]["hp"] <= 0)
             self.assertEqual(scene.targets[(1500, 1100)]["hp"], 0)
             self.assertEqual(scene.targets[(900, 700)]["hp"], 800, "yellow markers are not the prey")
-            self.assertNotIn("hostile_near", result.get("reason") or "")
+            self.assertEqual(result["reason"], "stopped")
 
     def salvo_farm(self, directory, scene, **kwargs):
         return self.farm(directory, scene, platforms=False, prey="blue", drone_max_hp=2000, salvos=True,
@@ -525,22 +537,6 @@ class SpectrisFarmTests(unittest.TestCase):
             result = self.farm(directory, scene, drones=False, timeout=1.)
             self.assertEqual([row.get("skipped") for row in result["loop"]["inspected"]][:1], ["drones_off"])
             self.assertEqual(scene.targets[(1500, 1100)]["hp"], 800)
-
-    def test_a_player_label_seen_once_does_not_end_the_farm(self):
-        # Live: the farm stopped for a "player at 392 m" nobody saw, a label cut short for one look.
-        with scratch_directory() as directory:
-            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 2400}})
-            class Once(list):  # read on the first look only
-                def __iter__(self):
-                    items = list(list.__iter__(self))
-                    self.clear()
-                    return iter(items)
-            scene.players = Once([{"x": 900, "y": 600, "distance": 392}])
-            result = self.farm(directory, scene, platforms=False, stop_when=lambda s: s.targets[(1500, 1100)]["hp"] <= 0)
-            self.assertNotIn("hostile_near", str(result.get("reason")))
-            self.assertEqual(result["counts"]["drones"], 1)
-            unconfirmed = [d for d in result["loop"]["decisions"] if d["kind"] == "player_unconfirmed"]
-            self.assertEqual([d["distance"] for d in unconfirmed], [392])
 
     def test_nothing_beyond_rocket_range_is_clicked(self):
         with scratch_directory() as directory:

@@ -35,9 +35,8 @@ toggle: live in Gemino (2026-11-13), F with rockets firing turned them all off, 
 second F locked them on the new selection while the old target's rockets still landed.
 So F goes again whenever the first left no rocket firing.
 
-Prey "blue" hunts Colonial NPCs by their blue labels instead (live in Gemino: Elite
-Vipers among the asteroids). Blue players then look the same as the prey, so no blue
-label ends the run; only the hull guard does.
+Prey "blue" selects blue markers (live in Gemino: Elite Vipers among the
+asteroids). Contacts use the same marker, range, target-card and arc checks.
 
 Lasers (G, one on each side at the rear) only once the watched target fires back: a rocket's
 launch does not aggro an NPC, only its hit does, so a full volley is in flight before the
@@ -64,14 +63,10 @@ from .ammo_plates import rocket_ammo
 from .ammo_restock import AmmoRestock
 from .auto_repair import AutoRepair
 from .program import Program, run_program
-from .spectris_vision import hostile_markers, player_markers
+from .spectris_vision import hostile_markers
 from .weapon_slots import SIDES, side_states, slot_states
 
 PLATFORM_HP = 1250
-
-
-class PlayerNear(RuntimeError):
-    """A blue (player) label within range: the farm ends."""
 # Until the start-up read of the rockets' tooltip (loadout.py): their 2026-10-29 range, 200 - 2688.89 m.
 ROCKET_RANGE = 2680.
 
@@ -79,11 +74,10 @@ ROCKET_RANGE = 2680.
 class SpectrisFarm(Program):
     name = "spectris_farm"
     initial = "look"
-    ends_on = (PlayerNear,)
 
     def __init__(self, *, platform_hp=PLATFORM_HP, drone_max_hp=1000, platforms=True, drones=True, clicks_per_look=8,
                  look_interval=5., relook=8., poll=2., stall_seconds=120., settle=.4, follow=40, same_platform=80,
-                 rocket_range=ROCKET_RANGE, hull_rest=.8, misclick=200, player_range=3000, player_jump=300,
+                 rocket_range=ROCKET_RANGE, hull_rest=.8, misclick=200,
                  pass_seconds=30., pass_metres=20, prey="yellow", hit=20, hit_window=8., rocket_speed=85.,
                  repair_at=1000, repair_wait=60., repair_enabled=lambda: True,
                  rocket_slots=(1, 2, 3, 6, 7, 8), laser_slots=(), salvos=False, salvo_rockets=4,
@@ -132,8 +126,7 @@ class SpectrisFarm(Program):
         # Live, the spot's pair was at 2295 and 2532 m and
         # a third platform at 3409 m lit the right slots gold too: gold is the arc, not the range.
         self.rocket_range = rocket_range
-        self.hull_rest, self.misclick, self.player_range = hull_rest, misclick, player_range
-        self.player_jump, self.players_seen = player_jump, []  # metres a player may close between looks
+        self.hull_rest, self.misclick = hull_rest, misclick
         self.engaged = {}        # side -> "platform" | "drone" while its slots fire at it
         self.drone = None        # the drone being watched: {"side", "best", "drop_at", ...}
         # Salvo firing at drones (see the module notes): rockets per salvo, one rocket's minimum
@@ -162,19 +155,9 @@ class SpectrisFarm(Program):
 
     # Readings.
     def view(self, ship):
-        """(image, scale, sides) from one fresh capture; a hostile player in range raises."""
+        """(image, scale, sides) from one fresh capture."""
         image = ship.capture()
         scale = ship.scale(ship.latest()) or image.size[1] / 1658  # 2160 px at the 1.3025 4K HUD
-        near = [] if self.prey == "blue" else             [m["distance"] for m in player_markers(image, scale) if m["distance"] <= self.player_range]
-        # Live, a Colonial player destroyed the mining ship in 40 s. Drones fight back (expected);
-        # players are the user's call. Only a reading seen on two looks in a row counts: live, the
-        # farm stopped for a "player at 392 m" nobody saw (a label cut short among NPCs and HUD).
-        again = [d for d in near if any(abs(d - seen) <= self.player_jump for seen in self.players_seen)]
-        self.players_seen = near
-        if again:
-            raise PlayerNear(f"hostile_near: player at {min(again)} m")
-        if near:
-            self.decide("player_unconfirmed", distance=min(near))
         self.slots = slot_states(image, scale)
         return image, scale, side_states(self.slots, self.sides)
 
@@ -319,10 +302,6 @@ class SpectrisFarm(Program):
             for commit in self.commits:
                 commit["locked"] = False
         self.busy = busy
-        if self.players_seen:
-            # One look with a player label: start nothing until the next look confirms or clears it.
-            time.sleep(self.poll)
-            return "look"
         free = [side for side in SIDES if not sides[side]["active"]]
         if self.salvos and self.drone is None and not self.platforms:
             # Rockets still firing at a committed target are free for the next one: F moves them.
@@ -626,6 +605,6 @@ def run_spectris_farm(output, **kwargs):
                                                  "reload", "switch_margin", "platform_hp", "drone_max_hp", "platforms", "drones", "clicks_per_look",
                                                  "look_interval", "relook", "poll", "stall_seconds", "settle", "follow",
                                                  "same_platform", "rocket_range", "hull_rest", "misclick", "hit", "hit_window", "rocket_speed", "repair_at", "repair_wait", "repair_enabled", "rocket_slots", "laser_slots",
-                                                 "player_range", "player_jump", "pass_seconds", "pass_metres", "prey")
+                                                 "pass_seconds", "pass_metres", "prey")
                if key in kwargs}
     return run_program(SpectrisFarm(**options), output, **kwargs)

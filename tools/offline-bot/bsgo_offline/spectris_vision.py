@@ -3,7 +3,7 @@
 Hostile markers are the yellow distance labels ((166, 132, 40)) the game draws
 under NPCs; the marker icon sits just above the label, and a click on it selects
 the object. Labels inside HUD panels (weapon slots are a
-similar gold) are ignored. Blue labels (players) and red (friendly) never match.
+similar gold) are ignored. The requested marker colour controls which labels are read.
 """
 import numpy as np
 
@@ -158,7 +158,7 @@ def _crowded(text, box, scale, limit=20):
 
 
 def _blue(rgb):
-    """Blue marker text, (100, 134, 196) live: hostile players. A blue nebula is far dimmer
+    """Blue marker text, (100, 134, 196) in live captures. A blue nebula is far dimmer
     ((67, 82, 100) at its brightest) and does not match."""
     r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
     return (b > 160) & (b > r + 60) & (g > r + 15) & (g < b - 30)
@@ -171,14 +171,6 @@ def _red(rgb):
 
 
 COLOURS = {"blue": _blue, "yellow": _yellow, "red": _red}
-
-
-def player_markers(image, scale, font=None):
-    """Blue (hostile player) distance labels outside the HUD panels: [{"x", "y", "distance"}].
-
-    For threat checks, not for clicking: live, a Colonial player closed to 449 m and
-    destroyed the mining ship in 40 s while Auto-mine flew on."""
-    return [{k: v for k, v in marker.items() if k != "colour"} for marker in colour_markers(image, scale, "blue", font)]
 
 
 def colour_markers(image, scale, colour, font=None):

@@ -563,10 +563,8 @@ Platforms/Drones toggles, its switch and its loop graph. It clicks a yellow dist
 label's marker icon: above the label, or, for a near object drawn in a gold bracket
 (live, platforms at 1.7 km and a drone at 2.1 km), up and left of the label in the
 bracket's corner; a bracket with the red hull bar is the selected target and is
-skipped (`spectris_vision.py`). The farm ends on a blue
-(player) label within 3 km seen on two looks in a row; after one such look it starts
-nothing new until the next look, 2 s later (live, a one-look "player at 392 m" nobody
-saw stopped it).
+skipped (`spectris_vision.py`). Nearby players do not interrupt the farm. The
+selected prey colour, range, target card, and weapons arc guide what it fires at.
 
 For a missed target, inspect `spectris_farm/trace/trace-*.jsonl` in the run folder.
 The `spectris_target_scan` event records numeric label reads, icon and HUD
@@ -578,9 +576,8 @@ over the target. The `timeline.jsonl` file records the resulting firing actions
 and run summary decisions.
 Where the NPCs are Colonial (blue labels, live in Gemino: Elite Vipers of 719-860 HP),
 `wingman start spectris_farm --targets Drones --prey blue [--max-hp N]` hunts blue
-markers instead (faint blue icons, also in brackets). Blue players then look like
-the prey, so no blue label ends that run; only the hull guard does. `--max-hp`
-(default 1000) bounds what is fired at. The panel's **Gemino farm** mode (CLI
+markers instead (faint blue icons, also in brackets). Blue contacts use the same
+target checks, including `--max-hp` (default 1000). The panel's **Gemino farm** mode (CLI
 `wingman start gemino_farm`) is that run with no HP limit; a panel opened during a
 blue run comes up in it.
 Lasers (G, one per side at the rear) join only once the watched target fires back:

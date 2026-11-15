@@ -27,7 +27,6 @@ from .ship import Ship
 class Program:
     name = "program"
     initial = "start"
-    ends_on = ()  # exception types that end the run with their message as its reason
 
     def __init__(self):
         self.result = {"state": "blocked", "reason": "not_started", "loop": None}
@@ -106,13 +105,7 @@ def run_program(program, output, *, dispatcher_factory, observe, frame, configur
         state = program.initial
         while state is not None and not ship.canceled():
             program.publish(state)
-            try:
-                state = getattr(program, "state_" + state)(ship)
-            except program.ends_on as exc:
-                # A threat the program names (a hostile player near) ends the run as such.
-                program.decide("threat", reason=str(exc))
-                result.update(state="recorded", reason=str(exc))
-                state = None
+            state = getattr(program, "state_" + state)(ship)
         if result["reason"] == "not_started":
             result.update(state="recorded", reason="stopped" if ship.canceled() else "finished")
     except Exception as exc:

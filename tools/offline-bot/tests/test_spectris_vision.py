@@ -11,7 +11,7 @@ import unittest
 
 from PIL import Image
 
-from bsgo_offline.spectris_vision import hostile_markers, player_markers
+from bsgo_offline.spectris_vision import colour_markers, hostile_markers
 from bsgo_offline.weapon_slots import side_states, slot_states
 
 ROOT = Path(__file__).resolve().parent / "fixtures" / "hud_scale"
@@ -102,9 +102,9 @@ class MarkerTests(unittest.TestCase):
 
     def test_a_hostile_players_blue_label_reads_with_its_distance(self):
         # Live 4K Exrun: this player then destroyed the mining ship in 40 s.
-        self.assertEqual(player_markers(image("oct29-4k-hostile-player-449.png"), 1.2972),
-                         [{"x": 2520, "y": 1284, "distance": 449}])
-        self.assertEqual(player_markers(image("oct29-4k-card-before-bright-nebula.png"), 1.2972), [],
+        self.assertEqual(colour_markers(image("oct29-4k-hostile-player-449.png"), 1.2972, "blue"),
+                         [{"x": 2520, "y": 1284, "distance": 449, "colour": "blue"}])
+        self.assertEqual(colour_markers(image("oct29-4k-card-before-bright-nebula.png"), 1.2972, "blue"), [],
                          "a blue nebula is not a label")
 
     def test_a_blue_label_among_the_radar_controls_is_not_a_player(self):
@@ -112,7 +112,7 @@ class MarkerTests(unittest.TestCase):
         frame = image("oct29-4k-hostile-player-449.png")
         label = frame.crop((2470, 1262, 2570, 1306))
         frame.paste(label, (1640, 1740))
-        self.assertEqual(player_markers(frame, 1.2972), [{"x": 2520, "y": 1284, "distance": 449}])
+        self.assertEqual(colour_markers(frame, 1.2972, "blue"), [{"x": 2520, "y": 1284, "distance": 449, "colour": "blue"}])
 
     def test_a_label_against_a_hud_panel_is_dropped_as_maybe_cut(self):
         # Its digits may run on under the panel: a "4392" there reads "392".
@@ -122,8 +122,8 @@ class MarkerTests(unittest.TestCase):
         frame.paste(label, (1152 - 25 - 15, 1600))  # first digit partly under the panel
         frame.paste(label, (1152 - 25 + 3, 1700))   # whole, but right against the edge
         frame.paste(label, (1400, 1500))        # clear of every panel
-        self.assertEqual(player_markers(frame, 1.2972), [{"x": 2520, "y": 1284, "distance": 449},
-                                                         {"x": 1450, "y": 1522, "distance": 449}])
+        self.assertEqual(colour_markers(frame, 1.2972, "blue"), [{"x": 2520, "y": 1284, "distance": 449, "colour": "blue"},
+                                                         {"x": 1450, "y": 1522, "distance": 449, "colour": "blue"}])
 
     def test_three_digits_among_other_labels_are_not_a_near_player(self):
         # Live: in a cluster of players at 3.7-4.3 km, "3758" read 375 and "3967" read 967.
@@ -132,7 +132,7 @@ class MarkerTests(unittest.TestCase):
         text = label.convert("L").point(lambda v: 255 if v > 60 else 0)  # the digits, not their background
         frame.paste(label, (1400, 1500), text)
         frame.paste(label, (1400, 1500 + 21 + 2), text)  # another label 2 px below (digits are 21 px tall)
-        self.assertEqual(player_markers(frame, 1.2972), [{"x": 2520, "y": 1284, "distance": 449}],
+        self.assertEqual(colour_markers(frame, 1.2972, "blue"), [{"x": 2520, "y": 1284, "distance": 449, "colour": "blue"}],
                          "the lone 449 counts; the touching pair does not")
 
     def test_near_objects_in_gold_brackets_are_offered_at_their_icon(self):
