@@ -97,15 +97,15 @@ const scenarios={
     const start=posts.find(row=>row.body.action==='start');
     assert.deepEqual(start.body,{action:'start',routine:'spectris_farm',request:{targets:['Drones']}});
     const loop={step:'firing',engaged:{left:'platform',right:'platform'},counts:{platforms:3,drones:1,clicks:12},
-      limits:{platform_hp:1250,drone_max_hp:1000},decisions:[{at:1,kind:'platform_fired',side:'left',distance:2494},
-      {at:2,kind:'platform_fired',side:'right',distance:2617}]};
+      limits:{platform_hp:1250,drone_max_hp:1000},decisions:[{at:1,kind:'platform_fired',side:'left',slot:4,distance:2494},
+      {at:2,kind:'platform_fired',side:'right',slot:5,distance:2617}]};
     S.actions=readyActions({ownership:{owner:'spectris_farm',state:'active'},routines:{...readyActions().routines,
       spectris_farm:{...idleRoutine,active:true,state:'active',loop}}});await poll();
     assert.equal(el('graph-title').textContent,'Spectris farm loop');
     assert.deepEqual(el('graph').children.filter(b=>b.classes.has('now')).map(b=>b.dataset.step),['firing']);
     assert.equal(el('graph-goal').textContent,'Rockets on left platform · right platform · wait for a kill');
     assert.equal(el('graph-stats').textContent,'3 platforms · 1 drone · 12 clicks');
-    assert.match(el('graph-trail').children[0].children[1].textContent,/Rockets 6-8 at the right platform · 2,617 m/);
+    assert.match(el('graph-trail').children[0].children[1].textContent,/Launcher 5 at the right platform · 2,617 m/);
   },
   async gemino_mode_farms_blue_npcs_of_any_hp(){
     // Live in Gemino the prey are Colonial NPCs under blue labels; the user fires at all of them.

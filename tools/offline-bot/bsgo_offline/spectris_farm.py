@@ -1,16 +1,16 @@
 """Spectris farm: rocket two Light Interdiction Platforms from a parked ship, then small drones.
 
 The player parks the ship between two platforms (~2.5 km), one on each side.
-Platforms do not fire back from there. Rockets sit on both sides: slots 1-3
-(left) and 6-8 (right). A slot key toggles that slot's autofire at the selected
+Platforms do not fire back from there. Launcher 4 works the left platform and
+launcher 5 the right. A slot key toggles that slot's autofire at the selected
 target; it keeps firing at that target after the selection moves on, and stops
-when the target dies (spectris_vision reads the white outline of a firing slot).
+when the target dies (weapon_slots reads its white outline).
 
 States:
 - look: find a free side (no slot firing). Click yellow markers, each re-found
   in a fresh image just before the click (a click on empty space turns the
   ship), and read the target card. A platform (max HP 1250) in a free side's
-  arc gets that side's keys. In Platforms-only mode the ship learns the spot's
+  arc gets that side's assigned launcher. In Platforms-only mode the ship learns the spot's
   two platforms. With Platforms and Drones enabled, it checks known platforms
   first and scouts other visible in-range markers for platforms before firing
   at a drone.
@@ -67,7 +67,9 @@ from .weapon_slots import SIDES, side_states, slot_states
 
 PLATFORM_HP = 1250
 # Until the start-up read of the rockets' tooltip (loadout.py): their 2026-10-29 range, 200 - 2688.89 m.
-ROCKET_RANGE = 2680.
+BASE_ROCKET_RANGE = 2680.
+ROCKET_RANGE_MULTIPLIER = 1.10  # ship bonus absent from the weapon tooltip
+PLATFORM_LAUNCHERS = {"left": 4, "right": 5}
 
 
 class SpectrisFarm(Program):
@@ -76,10 +78,10 @@ class SpectrisFarm(Program):
 
     def __init__(self, *, platform_hp=PLATFORM_HP, drone_max_hp=1000, platforms=True, drones=True, clicks_per_look=8,
                  look_interval=5., relook=8., poll=2., stall_seconds=120., settle=.4, follow=40, same_platform=80,
-                 rocket_range=ROCKET_RANGE, hull_rest=.8, misclick=200,
+                 rocket_range=BASE_ROCKET_RANGE, platform_ranges=None, hull_rest=.8, misclick=200,
                  pass_seconds=30., pass_metres=20, prey="yellow", hit=20, hit_window=8., rocket_speed=85.,
                  repair_at=1000, repair_wait=60., repair_enabled=lambda: True,
-                 rocket_slots=(1, 2, 3, 6, 7, 8), laser_slots=(), salvos=False, salvo_rockets=4,
+                 rocket_slots=tuple(range(1, 9)), laser_slots=(), salvos=False, salvo_rockets=4,
                  salvo_damage=55., salvo_buffer=.3, reload=9., switch_margin=.5,
                  restock_enabled=lambda: True, restock_below=300, restock_batch=2000):
         super().__init__()
@@ -99,8 +101,13 @@ class SpectrisFarm(Program):
         # (lasers show an optimal range). Live in Gemino the lasers sat in 1 and 8 and rockets in
         # 2-7: the farm took the lasers' outline for busy rockets and fired no rocket for 39 s.
         self.rocket_slots, self.laser_slots = tuple(rocket_slots), tuple(laser_slots)
-        self.sides = {"left": tuple(s for s in rocket_slots if s <= 3),
-                      "right": tuple(s for s in rocket_slots if s >= 6)}
+        self.sides = {side: tuple(slot for slot in slots if slot in self.rocket_slots)
+                      for side, slots in SIDES.items()}
+        self.platform_launchers = {side: slot for side, slot in PLATFORM_LAUNCHERS.items()
+                                   if slot in self.rocket_slots}
+        base_ranges = platform_ranges or {}
+        self.platform_ranges = {side: round((base_ranges.get(slot) or rocket_range) * ROCKET_RANGE_MULTIPLIER, 2)
+                                for side, slot in self.platform_launchers.items()}
         self.slots = {}  # the latest slot_states
         self.platform_hp, self.drone_max_hp = platform_hp, drone_max_hp
         self.platforms, self.drones = platforms, drones
@@ -123,7 +130,7 @@ class SpectrisFarm(Program):
         # Missile Battery, 2026-10-29): range 200 - 2688.89 m, 85 m/s, reload 9 s, arc 180 degrees.
         # Live, the spot's pair was at 2295 and 2532 m and
         # a third platform at 3409 m lit the right slots gold too: gold is the arc, not the range.
-        self.rocket_range = rocket_range
+        self.rocket_range = round(rocket_range * ROCKET_RANGE_MULTIPLIER, 2)
         self.hull_rest, self.misclick = hull_rest, misclick
         self.engaged = {}        # side -> "platform" | "drone" while its slots fire at it
         self.drone = None        # the drone being watched: {"side", "best", "drop_at", ...}
@@ -147,17 +154,26 @@ class SpectrisFarm(Program):
                 "inspected": list(self.inspected),
                 "limits": {"platform_hp": self.platform_hp, "drone_max_hp": self.drone_max_hp,
                            "platforms": self.platforms, "drones": self.drones, "rocket_range": self.rocket_range,
+                           "platform_launchers": self.platform_launchers, "platform_ranges": self.platform_ranges,
                            "prey": self.prey, "salvos": self.salvos and {
                                "rockets": self.salvo_rockets, "damage": self.salvo_damage,
                                "buffer": self.salvo_buffer, "reload": self.reload}}}
 
     # Readings.
+    def rocket_sides(self):
+        # Identify the side with the outer racks. The two platform launchers can
+        # both show gold on the same target, but their active locks still count.
+        sides = side_states(self.slots, self.sides)
+        for side, launcher in self.platform_launchers.items():
+            sides[side]["active"] |= self.slots[launcher]["active"]
+        return sides
+
     def view(self, ship):
         """(image, scale, sides) from one fresh capture."""
         image = ship.capture()
         scale = ship.scale(ship.latest()) or image.size[1] / 1658  # 2160 px at the 1.3025 4K HUD
         self.slots = slot_states(image, scale)
-        return image, scale, side_states(self.slots, self.sides)
+        return image, scale, self.rocket_sides()
 
     def hull_check(self, ship):
         if ship.hull_lost(ship.latest()):
@@ -217,7 +233,7 @@ class SpectrisFarm(Program):
         card = ship.card(snapshot)
         image = ship.capture()
         self.slots = slot_states(image, scale)
-        return marker, card, side_states(self.slots, self.sides), snapshot
+        return marker, card, self.rocket_sides(), snapshot
 
     def platform_side(self, marker):
         """The known platform this marker shows (by its label's range, else its spot), or None."""
@@ -253,15 +269,18 @@ class SpectrisFarm(Program):
             for c in self.commits)
 
     def fire(self, ship, side, what):
-        for slot in self.sides[side]:
+        slots = (self.platform_launchers[side],) if what == "platform" else self.sides[side]
+        for slot in slots:
             ship.press(str(slot), reason=f"spectris_{what}_{side}")
         self.engaged[side] = what
 
     def settle_engaged(self, sides):
         """Sides whose slots stopped firing: their target died."""
-        for side in list(self.engaged):
-            if not sides[side]["active"]:
-                what = self.engaged.pop(side)
+        for side, what in tuple(self.engaged.items()):
+            active = (self.slots[self.platform_launchers[side]]["active"]
+                      if what == "platform" else sides[side]["active"])
+            if not active:
+                self.engaged.pop(side)
                 if what == "platform":
                     self.counts["platforms"] += 1
                     self.decide("platform_down", side=side)
@@ -340,6 +359,7 @@ class SpectrisFarm(Program):
         self.trace({"event": "spectris_target_scan", "look_id": self.look_id, "colour": self.prey,
                     "frame_size": image.size, "hud_scale": scale, "vision": vision, "markers_seen": len(seen),
                     "rocket_range": self.rocket_range, "rocket_slots_by_side": self.sides,
+                    "platform_launchers": self.platform_launchers, "platform_ranges": self.platform_ranges,
                     "free_sides": free, "known": self.known, "learning": learning, "platform_priority": platform_priority,
                     "engaged": self.engaged, "platforms_enabled": self.platforms, "drones_enabled": self.drones,
                     "candidate_count": len(candidates), "candidates": candidates[:self.clicks_per_look],
@@ -411,11 +431,21 @@ class SpectrisFarm(Program):
                     self.decide("platform_out_of_arc", distance=card.get("distance"))
                     record_probe("platform_out_of_arc")
                     continue
-                side = arc[0]
+                known_side = self.platform_side(clicked) if len(arc) > 1 else None
+                side = known_side if known_side in arc else arc[0]
+                launcher = self.platform_launchers.get(side)
+                reach = self.platform_ranges.get(side)
                 known = self.known.get(side)
                 distance = card.get("distance")
-                if not (distance or 1e9) <= self.rocket_range:
-                    why = "platform_out_of_rocket_range" if distance else "platform_range_unreadable"
+                probe.update(platform_launcher=launcher, platform_range=reach)
+                if launcher is None:
+                    why = "platform_launcher_unavailable"
+                elif not distance:
+                    why = "platform_range_unreadable"
+                elif distance > reach:
+                    why = "platform_out_of_rocket_range"
+                elif not self.slots[launcher]["in_arc"]:
+                    why = "platform_launcher_out_of_arc"
                 elif known and not platform_priority and abs(distance - known["distance"]) > self.same_platform:
                     why = "platform_range_differs_from_known_side"
                 else:
@@ -432,8 +462,8 @@ class SpectrisFarm(Program):
                     record_probe("fire_platform", chosen_side=side)
                     self.fire(ship, side, "platform")
                     free.remove(side)
-                    self.decide("platform_fired", side=side, hp=card.get("current_hp"),
-                                distance=card.get("distance"))
+                    self.decide("platform_fired", side=side, slot=launcher, hp=card.get("current_hp"),
+                                distance=distance)
                 else:
                     record_probe("platform_side_busy", chosen_side=side)
             elif kind == "drone" and self.salvos and not self.platforms:
@@ -614,7 +644,7 @@ def run_spectris_farm(output, **kwargs):
     options = {key: kwargs.pop(key) for key in ("restock_enabled", "restock_below", "restock_batch", "salvos", "salvo_rockets", "salvo_damage", "salvo_buffer",
                                                  "reload", "switch_margin", "platform_hp", "drone_max_hp", "platforms", "drones", "clicks_per_look",
                                                  "look_interval", "relook", "poll", "stall_seconds", "settle", "follow",
-                                                 "same_platform", "rocket_range", "hull_rest", "misclick", "hit", "hit_window", "rocket_speed", "repair_at", "repair_wait", "repair_enabled", "rocket_slots", "laser_slots",
+                                                 "same_platform", "rocket_range", "platform_ranges", "hull_rest", "misclick", "hit", "hit_window", "rocket_speed", "repair_at", "repair_wait", "repair_enabled", "rocket_slots", "laser_slots",
                                                  "pass_seconds", "pass_metres", "prey")
                if key in kwargs}
     return run_program(SpectrisFarm(**options), output, **kwargs)

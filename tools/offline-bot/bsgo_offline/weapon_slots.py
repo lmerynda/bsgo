@@ -1,7 +1,7 @@
 """Weapon slots in the lower-right HUD, read at the measured HUD scale.
 
-A fixed layout anchored to the client's bottom-right corner: rockets 1-3 down
-the left side of the ship, guns 4-5 on top, rockets 6-8 down the right side.
+A fixed layout anchored to the client's bottom-right corner: slots 1-3 down
+the left side of the ship, 4-5 on top, and 6-8 down the right side.
 Per slot:
 - `active`: a white hexagon outline means the slot's autofire is on (its key
   was pressed at a target); it goes when the target dies. Measured 2026-10-29:

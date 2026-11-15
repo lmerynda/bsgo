@@ -543,7 +543,7 @@ const GRAPHS={
       return [mined.length?mined.join(', '):'0 mined',count(l.spot?.scanned,'rock')+' scanned here',count(l.moves,'move')].join(' · '); }},
   spectris_farm:{title:'Spectris farm loop',nodes:[
     {step:'look',label:'Look',hint:L=>`Click markers in view: a platform (${fmt(L.platform_hp??1250)} HP) in a free side's arc gets that side's rockets`},
-    {step:'firing',label:'Fire',hint:()=>'Rockets 1-3 at the left platform, 6-8 at the right; wait until one dies',
+    {step:'firing',label:'Fire',hint:()=>'Launcher 4 at the left platform, launcher 5 at the right',
       live:l=>Object.keys(l.engaged||{}).join(' + ')||'—'},
     {step:'drone',label:'Drone',hint:L=>`Rockets at one drone under ${fmt(L.drone_max_hp??1000)} HP within ${fmt(L.rocket_range??2680)} m`,live:l=>`HP ${fmt(l.hp)}`,
       exit:{kind:'drone_stalled',text:'↩ stalled'}},
@@ -589,7 +589,7 @@ const DECISION={
   heading:d=>`Heading for ${fmt(d.rocks)} rocks`,
   moved:d=>`Moved ${fmt(d.travelled_m)} m`,
   ended:d=>`Ended: ${human(d.reason)}`+(d.by?` (by ${String(d.by).replace(/^explicit stop: /,'')})`:''),
-  platform_fired:d=>`Rockets ${d.side==='left'?'1-3':'6-8'} at the ${d.side} platform · ${fmt(d.distance)} m`,
+  platform_fired:d=>`${d.slot?`Launcher ${d.slot}`:'Rockets'} at the ${d.side} platform · ${fmt(d.distance)} m`,
   platform_down:d=>`The ${d.side} platform is down`,
   drone_fired:d=>`Rockets at a drone (${fmt(d.max_hp)} HP) · ${d.side==='all'?'all six (F)':d.side+' side'} · ${fmt(d.distance)} m`,
   drone_down:()=>'Drone down',

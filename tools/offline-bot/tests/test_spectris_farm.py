@@ -15,7 +15,7 @@ from test_npc_fight import KeyDispatcher
 from test_spectris_vision import image
 from support import ChatScreen, scratch_directory
 
-SIDE_OF_SLOT = {**dict.fromkeys("123", "left"), **dict.fromkeys("678", "right")}
+SIDE_OF_SLOT = {**dict.fromkeys("1234", "left"), **dict.fromkeys("5678", "right")}
 
 
 def result_seen(directory):
@@ -63,7 +63,7 @@ class Scene:
                 self.selected = None
             elif key == "F" and self.selected:
                 # Fire All Missiles: every rocket slot locks on the selected target.
-                rockets = getattr(self, "rocket_keys", SIDE_OF_SLOT)
+                rockets = getattr(self, "rocket_keys", "123678")
                 if getattr(self, "f_toggles", False) and any(slot in self.slots for slot in rockets):
                     for slot in rockets:
                         self.slots.pop(slot, None)
@@ -128,7 +128,7 @@ class Scene:
             lit = getattr(self, "lit", set())  # slots another weapon keeps outlined (the lasers)
             tinted = getattr(self, "tinted", False)  # the red damage tint: no slot reads gold
             return {slot: {"active": str(slot) in self.slots or slot in lit,
-                           "in_arc": not tinted and SIDE_OF_SLOT.get(str(slot)) == side}
+                           "in_arc": not tinted and side is not None and (slot in (4, 5) or SIDE_OF_SLOT[str(slot)] == side)}
                     for slot in range(1, 9)}
 
 
@@ -170,19 +170,45 @@ class SpectrisFarmTests(unittest.TestCase):
             self.assertEqual(scene.steers, 0)
             self.assertEqual(result["rewards"]["totals"], {"Titanium": 8826})
 
-    def test_each_platform_gets_its_own_sides_rockets_until_both_are_down(self):
+    def test_platforms_get_only_launcher_four_left_and_five_right(self):
         with scratch_directory() as directory:
-            scene = Scene({(900, 1300): {"max_hp": 1250, "side": "left"},
-                           (1700, 1400): {"max_hp": 1250, "side": "right"}})
-            result = self.farm(directory, scene, stop_when=lambda s: all(t["hp"] <= 0 for t in s.targets.values()),
-                               drones=False)
+            scene = Scene({(900, 1300): {"max_hp": 1250, "side": "left", "distance": 2990, "dps": 6000.},
+                           (1700, 1400): {"max_hp": 1250, "side": "right", "distance": 2930, "dps": 6000.}})
+            result = self.farm(directory, scene, drones=False, rocket_range=2750.,
+                               platform_ranges={4: 2750., 5: 2688.89}, timeout=2.5)
             keys = [key for key in scene.dispatcher.keys if key != "click"]
-            self.assertEqual(sorted(keys), ["1", "2", "3", "6", "7", "8"])
+            self.assertEqual(sorted(keys), ["4", "5"])
             self.assertNotIn("F", keys)
             self.assertEqual(scene.steers, 0)
             self.assertTrue(all(result["shutdown"].values()))
-            kinds = [d["kind"] for d in result["loop"]["decisions"]]
-            self.assertEqual(kinds.count("platform_fired"), 2)
+            journal = directory / "run" / "spectris_farm" / "timeline.jsonl"
+            decisions = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual([(row["side"], row["slot"]) for row in decisions
+                              if row["decision"] == "platform_fired"], [("left", 4), ("right", 5)])
+            self.assertEqual(result["counts"]["platforms"], 2)
+
+    def test_each_platform_uses_its_launchers_range_with_the_ship_bonus(self):
+        with scratch_directory() as directory:
+            left, right = (900, 1300), (1700, 1400)
+            scene = Scene({left: {"max_hp": 1250, "side": "left", "distance": 3000, "dps": 6000.},
+                           right: {"max_hp": 1250, "side": "right", "distance": 2960}})
+            result = self.farm(directory, scene, drones=False, rocket_range=2750.,
+                               platform_ranges={4: 2750., 5: 2688.89}, timeout=2.)
+            self.assertEqual(result["loop"]["limits"]["rocket_range"], 3025.)
+            self.assertEqual(result["loop"]["limits"]["platform_ranges"], {"left": 3025., "right": 2957.78})
+            keys = [key for key in scene.dispatcher.keys if key != "click"]
+            self.assertEqual(keys, ["4"])
+            self.assertEqual(scene.targets[left]["hp"], 0)
+            self.assertEqual(scene.targets[right]["hp"], 1250)
+
+    def test_a_drone_past_tooltip_range_is_eligible_with_the_ship_bonus(self):
+        with scratch_directory() as directory:
+            drone = (1500, 1100)
+            scene = Scene({drone: {"max_hp": 800, "side": "right", "distance": 3000}})
+            result = self.farm(directory, scene, platforms=False, rocket_range=2750.,
+                               stop_when=lambda s: s.targets[drone]["hp"] <= 0)
+            self.assertIn("F", scene.dispatcher.keys)
+            self.assertEqual(result["counts"]["drones"], 1)
 
     def test_platforms_down_are_counted_and_a_small_drone_comes_next_not_a_strong_one(self):
         with scratch_directory() as directory:
@@ -232,7 +258,7 @@ class SpectrisFarmTests(unittest.TestCase):
                            (1400, 1100): {"max_hp": 1250, "side": "left", "distance": 2600},
                            (1700, 1100): {"max_hp": 1250, "side": "right", "distance": 2812, "label_distance": 2700},
                            (1800, 1100): {"max_hp": 1250, "side": "right", "distance": 3000}})
-            result = self.farm(directory, scene, timeout=2., drones=False, rocket_range=2750.)
+            result = self.farm(directory, scene, timeout=2., drones=False, rocket_range=2500.)
             trace = directory / "run" / "spectris_farm" / "trace"
             first_look = [row["payload"] for row in iter_trace_events(trace, result["run_id"])
                           if row["payload"].get("look_id") == 1]
@@ -249,7 +275,7 @@ class SpectrisFarmTests(unittest.TestCase):
             self.assertEqual(out_of_range["card"]["distance"], 2812)
             self.assertEqual(out_of_range["arc_sides"], ["right"])
             self.assertTrue(out_of_range["rocket_slots"]["6"]["in_arc"])
-            self.assertEqual([key for key in scene.dispatcher.keys if key != "click"], ["1", "2", "3"])
+            self.assertEqual([key for key in scene.dispatcher.keys if key != "click"], ["4"])
 
     def test_drones_only_leaves_live_platforms_alone(self):
         with scratch_directory() as directory:

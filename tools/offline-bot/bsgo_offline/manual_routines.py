@@ -206,9 +206,11 @@ class GuardedManualRoutines:
                 focused=self._game_in_front if self.scope == "native" else None)
         if name == "spectris_farm":
             from .loadout import laser_slots, rocket_range, rocket_salvo
-            from .spectris_farm import ROCKET_RANGE, run_spectris_farm
+            from .spectris_farm import BASE_ROCKET_RANGE, PLATFORM_LAUNCHERS, run_spectris_farm
             read = weapons()
-            reach = rocket_range(read, None)
+            reach = rocket_range(read, BASE_ROCKET_RANGE)
+            platform_ranges = {int(slot): stats["range"] for slot, stats in read.items()
+                               if int(slot) in PLATFORM_LAUNCHERS.values() and stats.get("range")}
             # Drones only (Gemino's blue NPCs): each gets the salvos its HP needs, then the next one.
             damage, reload = rocket_salvo(read, 55., 9.)
             salvo = {"salvos": "Platforms" not in (assessment.get("targets") or ()),
@@ -222,7 +224,7 @@ class GuardedManualRoutines:
             return run_spectris_farm(output, platforms="Platforms" in targets, drones="Drones" in targets,
                 prey=assessment.get("prey", "yellow"), **limit, **slots, **salvo, repair_enabled=repair_enabled,
                 restock_enabled=restock_enabled,
-                rocket_range=reach or ROCKET_RANGE,
+                rocket_range=reach, platform_ranges=platform_ranges,
                 dispatcher_factory=dispatcher, observe=self.snapshot_provider,
                 frame=frame, configuration=self.configuration, profile=self.profile, frame_size=self.frame_size,
                 cancel_file=cancel_file, scope=self.scope,

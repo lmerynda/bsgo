@@ -568,6 +568,9 @@ selected prey colour, range, target card, and weapons arc guide what it fires at
 With Platforms and Drones enabled, Wingman checks for platforms across the
 visible in-range markers before starting a drone engagement. It gives
 previously seen platforms the first look and can fire at a platform at a new range.
+Launcher 4 fires at the left platform and launcher 5 at the right. Spectris
+adds the ship's 10% range bonus to the tooltip range and uses each platform
+launcher's own limit.
 
 For a missed target, inspect `spectris_farm/trace/trace-*.jsonl` in the run folder.
 The `spectris_target_scan` event records numeric label reads, icon and HUD
