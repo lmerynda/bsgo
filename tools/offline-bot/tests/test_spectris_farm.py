@@ -544,6 +544,50 @@ class SpectrisFarmTests(unittest.TestCase):
             self.farm(directory, scene, timeout=1., rocket_range=3000.)
             self.assertNotIn("click", scene.dispatcher.keys)
 
+    def test_platforms_take_priority_even_when_a_drone_is_the_first_marker(self):
+        with scratch_directory() as directory:
+            drone, platform = (1500, 1100), (900, 1300)
+            scene = Scene({drone: {"max_hp": 800, "side": "right", "distance": 2100},
+                           platform: {"max_hp": 1250, "side": "left", "distance": 2295, "dps": 6000.}})
+            result = self.farm(directory, scene, clicks_per_look=1,
+                               stop_when=lambda s: s.targets[drone]["hp"] <= 0)
+            decisions = [row["kind"] for row in result["loop"]["decisions"]]
+            self.assertLess(decisions.index("platform_fired"), decisions.index("platform_down"))
+            self.assertLess(decisions.index("platform_down"), decisions.index("drone_fired"))
+
+    def test_a_platform_at_a_new_range_gets_priority_over_a_waiting_drone(self):
+        with scratch_directory() as directory:
+            first, next_platform, drone = (900, 1300), (1150, 1450), (1500, 1100)
+            scene = Scene({first: {"max_hp": 1250, "side": "left", "distance": 2156, "dps": 6000.},
+                           drone: {"max_hp": 800, "side": "right", "distance": 2050},
+                           next_platform: {"max_hp": 1250, "side": "left", "distance": 2471, "dps": 6000.,
+                                           "hidden": True}})
+
+            def after_drone(scene):
+                scene.targets[next_platform]["hidden"] = scene.targets[first]["hp"] > 0
+                return scene.targets[drone]["hp"] <= 0
+
+            result = self.farm(directory, scene, stop_when=after_drone)
+            decisions = result["loop"]["decisions"]
+            fired = [row["distance"] for row in decisions if row["kind"] == "platform_fired"]
+            self.assertEqual(fired, [2156, 2471])
+            self.assertEqual(result["counts"]["platforms"], 2)
+            self.assertEqual([row["kind"] for row in decisions if row["kind"].endswith("_fired")],
+                             ["platform_fired", "platform_fired", "drone_fired"])
+
+    def test_a_deferred_drone_can_be_reselected_after_the_platform_search(self):
+        with scratch_directory() as directory:
+            drone, strong = (1500, 1100), (1200, 1400)
+            scene = Scene({drone: {"max_hp": 800, "side": "left", "distance": 2100},
+                           strong: {"max_hp": 1650, "side": "left", "distance": 2400}})
+            result = self.farm(directory, scene, stop_when=lambda s: s.targets[drone]["hp"] <= 0)
+            trace = directory / "run" / "spectris_farm" / "trace"
+            first_look = [row["payload"]["outcome"] for row in iter_trace_events(trace, result["run_id"])
+                          if row["payload"].get("look_id") == 1
+                          and row["payload"]["event"] == "spectris_target_probe"]
+            self.assertEqual(first_look, ["drone_deferred_for_platforms", "drone_too_strong", "fire_drone"])
+            self.assertEqual(result["counts"]["drones"], 1)
+
     def test_drones_wait_until_both_known_platforms_are_down(self):
         with scratch_directory() as directory:
             scene = Scene({(900, 1300): {"max_hp": 1250, "side": "left", "distance": 2295},

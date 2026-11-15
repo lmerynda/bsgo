@@ -10,11 +10,10 @@ States:
 - look: find a free side (no slot firing). Click yellow markers, each re-found
   in a fresh image just before the click (a click on empty space turns the
   ship), and read the target card. A platform (max HP 1250) in a free side's
-  arc gets that side's keys. The spot has exactly two platforms, one per side:
-  each is learned once by its range (constant: the ship is parked) and from
-  then on only their markers are clicked, and no other platform is fired at.
-  Other markers are clicked only to find a drone under `drone_max_hp`, and only
-  once both platforms have died and not come back.
+  arc gets that side's keys. In Platforms-only mode the ship learns the spot's
+  two platforms. With Platforms and Drones enabled, it checks known platforms
+  first and scouts other visible in-range markers for platforms before firing
+  at a drone.
 - firing: platforms burning; look again when one dies, or every `relook`
   seconds while a side is free (its platform may be respawning).
 - drone: both platforms down (or platforms not chosen): a drone under
@@ -119,7 +118,6 @@ class SpectrisFarm(Program):
         # 1650-HP drones in a row cost two minutes between kills. Within `pass_metres` only: drones
         # bunch at 2.3-2.6 km, and an 80 m band for 60 s hid small drones too (gaps grew to 99 s).
         self.pass_seconds, self.pass_metres, self.passed = pass_seconds, pass_metres, []  # [(distance, until)]
-        self.down = set()        # sides whose platform died and has not been seen alive since
         self.reset_view = False  # C pressed once since the last look that found something
         # Nothing beyond it is clicked or fired at. The rockets' tooltip (Type F1(M) 'Hounder' Heavy
         # Missile Battery, 2026-10-29): range 200 - 2688.89 m, 85 m/s, reload 9 s, arc 180 degrees.
@@ -266,7 +264,6 @@ class SpectrisFarm(Program):
                 what = self.engaged.pop(side)
                 if what == "platform":
                     self.counts["platforms"] += 1
-                    self.down.add(side)
                     self.decide("platform_down", side=side)
                 else:  # a stalled drone that died after all
                     self.counts["drones"] += 1
@@ -314,14 +311,9 @@ class SpectrisFarm(Program):
         self.passed = [(distance, until) for distance, until in self.passed if until > now]
         vision = {}
         seen = hostile_markers(image, scale, colour=self.prey, diagnostics=vision)
-        # Only this spot's two platforms are worked: once both are known, only their markers are
-        # clicked (other markers only to find a drone, when both are down). Until then, markers
-        # of known platforms first, then the rest nearest the centre.
+        platform_priority = self.platforms and self.drones
         learning = self.platforms and len(self.known) < len(SIDES)
-        # Drones only once both platforms are down (a live one's marker can be missed for a moment);
-        # a side whose platform was never seen alive counts as down.
-        both_down = not self.platforms or all(side in self.down or side not in self.known for side in SIDES)
-        can_probe_others = learning or self.drones and both_down and not self.engaged
+        can_probe_others = platform_priority or learning or self.drones and not self.engaged
         excluded = {reason: [] for reason in ("out_of_rocket_range", "passed_over", "known_side_busy", "target_policy")}
         ours, others = [], []
         for marker in seen:
@@ -330,13 +322,14 @@ class SpectrisFarm(Program):
                 if distance > self.rocket_range:
                     excluded["out_of_rocket_range"].append(marker)
                     continue
-                if any(abs(distance - d) <= self.pass_metres for d, _ in self.passed):
+                # In mixed mode, a prior strong drone's range can also be a platform's range.
+                if not platform_priority and any(abs(distance - d) <= self.pass_metres for d, _ in self.passed):
                     excluded["passed_over"].append(marker)
                     continue
             match = self.platform_side(marker)
             if match in free:
                 ours.append(marker)
-            elif match is not None:
+            elif match is not None and not platform_priority:
                 excluded["known_side_busy"].append({**marker, "known_side": match})
             elif can_probe_others:
                 others.append(marker)
@@ -347,30 +340,43 @@ class SpectrisFarm(Program):
         self.trace({"event": "spectris_target_scan", "look_id": self.look_id, "colour": self.prey,
                     "frame_size": image.size, "hud_scale": scale, "vision": vision, "markers_seen": len(seen),
                     "rocket_range": self.rocket_range, "rocket_slots_by_side": self.sides,
-                    "free_sides": free, "known": self.known, "learning": learning, "both_down": both_down,
+                    "free_sides": free, "known": self.known, "learning": learning, "platform_priority": platform_priority,
                     "engaged": self.engaged, "platforms_enabled": self.platforms, "drones_enabled": self.drones,
                     "candidate_count": len(candidates), "candidates": candidates[:self.clicks_per_look],
                     "excluded": {reason: {"count": len(markers), "sample": markers[:self.clicks_per_look]}
                                  for reason, markers in excluded.items()}})
         tried = 0
-        for marker in candidates:
-            if not free or tried >= self.clicks_per_look or ship.canceled():
+        uninspected, drones = deque(candidates), []
+        last_clicked = None
+        platform_found = False
+        while (uninspected or drones) and free and not ship.canceled():
+            choosing_drone = not uninspected
+            if choosing_drone and (platform_found or self.engaged):
                 break
-            if marker in others and not learning and self.engaged:
-                break  # drones are for when both platforms are down
-            tried += 1
+            if tried >= self.clicks_per_look and (not platform_priority or self.engaged):
+                break
+            marker = drones.pop() if choosing_drone else uninspected.popleft()
+            reuse = choosing_drone and last_clicked is marker
+            if not reuse:
+                tried += 1
             probe = {"event": "spectris_target_probe", "look_id": self.look_id, "attempt": tried,
                      "requested_marker": marker, "requested_known_side": self.platform_side(marker),
-                     "free_sides": free, "rocket_range": self.rocket_range}
+                     "free_sides": free, "rocket_range": self.rocket_range, "reused_selection": reuse}
 
             def record_probe(outcome, **detail):
                 self.trace({**probe, "outcome": outcome, **detail})
 
-            picked = self.select(ship, (marker["x"], marker["y"]), scale)
-            if picked is None:
-                record_probe("marker_lost_before_click")
-                continue
-            clicked, card, sides, snapshot = picked
+            if reuse:
+                _, _, sides = self.view(ship)
+                snapshot = ship.latest()
+                clicked, card = marker, ship.card(snapshot)
+            else:
+                picked = self.select(ship, (marker["x"], marker["y"]), scale)
+                if picked is None:
+                    record_probe("marker_lost_before_click")
+                    continue
+                clicked, card, sides, snapshot = picked
+                last_clicked = clicked
             kind = self.kind(card)
             arc = [side for side in SIDES if sides[side]["in_arc"]]
             probe.update(clicked_marker=clicked, observation_sequence=snapshot.sequence if snapshot else None,
@@ -389,7 +395,7 @@ class SpectrisFarm(Program):
             probe.update(effective_distance=card.get("distance"))
             self.inspected.append({"label": clicked["distance"], "kind": kind, "max_hp": card.get("max_hp"),
                                    "hp": card.get("current_hp"), "distance": card.get("distance"), "arc": arc})
-            if (kind == "platform" and not self.platforms or kind == "strong") and card.get("distance"):
+            if not platform_priority and (kind == "platform" and not self.platforms or kind == "strong") and card.get("distance"):
                 # A platform stays put (the ship is parked): unwanted, it is passed over for the run.
                 self.passed.append((card["distance"], math.inf if kind == "platform"
                                     else time.monotonic() + self.pass_seconds))
@@ -410,7 +416,7 @@ class SpectrisFarm(Program):
                 distance = card.get("distance")
                 if not (distance or 1e9) <= self.rocket_range:
                     why = "platform_out_of_rocket_range" if distance else "platform_range_unreadable"
-                elif known and abs(distance - known["distance"]) > self.same_platform:
+                elif known and not platform_priority and abs(distance - known["distance"]) > self.same_platform:
                     why = "platform_range_differs_from_known_side"
                 else:
                     why = None
@@ -419,9 +425,9 @@ class SpectrisFarm(Program):
                     record_probe(why, chosen_side=side, known_distance=known["distance"] if known else None,
                                  same_platform_tolerance=self.same_platform)
                     continue  # another platform: this spot works its own two only
-                self.known[side] = {"distance": card.get("distance") or (known or {}).get("distance"),
-                                    "point": (clicked["x"], clicked["y"])}
-                self.down.discard(side)
+                platform_found = True
+                if side in free or not platform_priority:
+                    self.known[side] = {"distance": distance, "point": (clicked["x"], clicked["y"])}
                 if side in free:
                     record_probe("fire_platform", chosen_side=side)
                     self.fire(ship, side, "platform")
@@ -446,15 +452,19 @@ class SpectrisFarm(Program):
             elif kind == "drone":
                 # Why a small drone is passed over, in its row (live: one at 2549 m, right arc, was
                 # neither fired at nor explained).
-                why = ("drones_off" if not self.drones else "platforms_alive" if not both_down
+                why = ("drones_off" if not self.drones else "platforms_alive" if platform_found
                        else "rockets_busy" if self.engaged else "no_free_side_in_arc" if not any(side in free for side in arc)
                        else "out_of_rocket_range" if not (card.get("distance") or 1e9) <= self.rocket_range else None)
                 if why:
                     self.inspected[-1]["skipped"] = why
                     record_probe(why)
                     continue
-                # It is selected by this very click: fire now. A second click would be refused,
-                # as the selected target's icon sits in its bracket (live: "drone lost" every time).
+                if platform_priority and not choosing_drone:
+                    # Keep scouting. Use this selection directly if it is still current at
+                    # the end, since the selected marker's bracket cannot be clicked again.
+                    drones.append(clicked)
+                    record_probe("drone_deferred_for_platforms")
+                    continue
                 side = next(side for side in arc if side in free)
                 record_probe("fire_drone", chosen_side=side)
                 return self.fire_drone(ship, side, card, sides)

@@ -565,6 +565,9 @@ label's marker icon: above the label, or, for a near object drawn in a gold brac
 bracket's corner; a bracket with the red hull bar is the selected target and is
 skipped (`spectris_vision.py`). Nearby players do not interrupt the farm. The
 selected prey colour, range, target card, and weapons arc guide what it fires at.
+With Platforms and Drones enabled, Wingman checks for platforms across the
+visible in-range markers before starting a drone engagement. It gives
+previously seen platforms the first look and can fire at a platform at a new range.
 
 For a missed target, inspect `spectris_farm/trace/trace-*.jsonl` in the run folder.
 The `spectris_target_scan` event records numeric label reads, icon and HUD
