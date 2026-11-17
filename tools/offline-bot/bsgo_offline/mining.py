@@ -896,8 +896,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         while (rocks or broken) and not canceled():
             check_threats()
             snapshot = latest()
-            if snapshot is not None and hull_lost(snapshot):
-                raise RuntimeError("hull_below_half_while_mining")
+            # Below half no laser key goes through (allowed): the lasers on fire on, none go on until
+            # the hull is back. Live in Hatir, a ram left 2343 and the next laser key ended the run.
+            low = snapshot is not None and hull_lost(snapshot)
             taken = time.monotonic()
             got = slot_view()
             if got is None:
@@ -929,7 +930,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     rock["entry"]["outcome"] = "rock_not_breaking"
                     decide("skipped", step="mining", outcome="rock_not_breaking", resource=rock["resource"])
             idle = [slot for slot in laser_slots if slot not in lit and not view[slot]["active"]]
-            if idle and time.monotonic() >= next_fill:
+            if idle and not low and time.monotonic() >= next_fill:
                 fill(idle, image)
                 next_fill = time.monotonic() + 3
                 if rocks and scan_while_mining and time.monotonic() >= next_scan[0] \
@@ -1230,6 +1231,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     continue
                 decide("in_range", resource=target["resource"])
             if laser_slots:
+                if not hull_ok_now(latest()) and not mend():
+                    break
                 volley(target, entry)
                 current[0] = None
                 continue

@@ -385,6 +385,29 @@ class MiningTests(unittest.TestCase):
             dry = [row for row in result["loop"]["decisions"] if row["kind"] == "field_dry"]
             self.assertLessEqual(dry[-1]["recent"], 1)
 
+    def test_a_ram_noticed_after_the_approach_waits_for_the_hull_before_the_lasers(self):
+        # Live in Hatir: the approach braked "in range", the ram came during the stop, and the
+        # first laser key, refused below half the hull, ended the run.
+        from test_combat_log import ram_frame
+        with scratch_directory() as directory:
+            field = LaserField({(900, 300): {"identity": "asteroid:hp:4000", "distance": 240, "hp": 900,
+                                             "resource": "Water", "reach": {2, 3}}})
+            original, hit, started = field.observe, [None], time.monotonic()
+            def ram_while_stopping():
+                keys = field.dispatcher.keys if field.dispatcher else []
+                if hit[0] is None and "PageDown" in keys:
+                    hit[0], field.hull = time.monotonic(), 2300
+                elif hit[0] is not None and time.monotonic() - hit[0] > 1.:
+                    field.hull = 5005
+                return original()
+            field.observe = ram_while_stopping
+            result, _ = self.run_mining(directory, field, resources=("Water",), targets=1,
+                                        laser_slots=(2, 3), read_slots=field.read_slots,
+                                        frame=lambda: ram_frame() if hit[0] else Image.new("RGB", (2560, 1440)))
+            self.assertEqual(result["mined"], {"Water": 1}, result["reason"])
+            kinds = [row["kind"] for row in result["loop"]["decisions"]]
+            self.assertLess(kinds.index("mending"), kinds.index("lasers_on"))
+
     def test_a_hull_drop_with_no_ram_line_is_still_an_attack(self):
         with scratch_directory() as directory:
             field = Field({(900, 500): {"identity": "asteroid:hp:4000", "distance": 240, "hp": 900, "resource": "Tylium"}})
