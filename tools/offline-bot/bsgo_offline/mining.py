@@ -88,7 +88,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                retreat_seconds=150., retreat_calm=8., close_range=800, platform_range=3500, turn_clicks=10,
                laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None, scan_while_mining=True,
                scan_every=20., galaxy_look=True, map_settle=2.5, max_reaims=2, dry_seconds=300.,
-               mend_seconds=600.):
+               mend_seconds=600., dry_window=600., dry_rocks=5):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns).
 
@@ -101,7 +101,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     scan pass while the busy lasers burn, at most every `scan_every` s, and puts the idle lasers
     on a wanted rock it finds in range.
 
-    `dry_seconds`: this long without a rock mined, with none to pick, the field counts as run dry.
+    `dry_seconds`: this long without a rock mined, with none to pick, the field counts as run dry; so
+    does one that gave fewer than `dry_rocks` in the last `dry_window` s (half the user's 1 a minute).
 
     `galaxy_look`: a run that finds nothing more here opens the galaxy map, keeps a picture of it
     (galaxy-map.png) and closes it, toward the beacon jump that resets the field.
@@ -162,6 +163,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     bumped = {"on": False}  # a ram (watch): the flight under way stops
     next_scan = [0.]  # when a volley may run its next scan pass (scan_while_mining)
     last_rock = [time.monotonic()]  # the latest rock mined (or the start): `dry_seconds` without one ends the run
+    began, rock_times = [time.monotonic()], []  # fewer than `dry_rocks` in `dry_window` s ends it too
     limits = {"resources": list(resources), "fire_on": fire_on, "stop_at": stop_at,
               "max_target_distance": max_target_distance, "roam_distance": roam_distance,
               "turn_views": turn_views, "laser_slots": list(laser_slots),
@@ -916,6 +918,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     weapons_state["on"] = g_on["on"] or bool(lit)
                     mined[rock["resource"]] += 1
                     last_rock[0] = time.monotonic()
+                    rock_times.append(last_rock[0])
                     rock["entry"].update(outcome="mined", mined_at=round(time.time(), 1))
                     broken.append((time.monotonic() + yield_delay, rock))
                 else:
@@ -1135,10 +1138,12 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             publish("choosing")
             target = pick_target()
             if target is None:
-                if time.monotonic() - last_rock[0] > dry_seconds:
+                now = time.monotonic()
+                recent = sum(at > now - dry_window for at in rock_times)
+                if now - last_rock[0] > dry_seconds or now - began[0] > dry_window and recent < dry_rocks:
                     # The user: when we run out of asteroids, jump to the beacon (they reset).
                     # Live in Hatir, a spot mined for 75 min gave 0.5 rocks a minute, never quite none.
-                    decide("field_dry", minutes=round((time.monotonic() - last_rock[0]) / 60, 1))
+                    decide("field_dry", minutes=round((now - last_rock[0]) / 60, 1), recent=recent)
                     look_at_galaxy()
                     result.update(state="recorded", reason="field_dry")
                     break
@@ -1234,6 +1239,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 entry["mined_at"] = round(time.time(), 1)
                 mined[target["resource"]] += 1
                 last_rock[0] = time.monotonic()
+                rock_times.append(last_rock[0])
                 entry["yield"] = read_yield(target["resource"])
                 decide("mined", resource=target["resource"], amount=entry["yield"])
             else:

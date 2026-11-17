@@ -375,6 +375,16 @@ class MiningTests(unittest.TestCase):
             self.assertEqual(result["mined"], {"Tylium": 1})
             self.assertIn("mending", [row["kind"] for row in result["loop"]["decisions"]])
 
+    def test_a_field_giving_too_few_rocks_for_the_window_is_dry(self):
+        # Live in Hatir: 0.46 rocks a minute for 20 min, a rock every few minutes.
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 60, "hp": 900, "resource": "Tylium"}})
+            result, _ = self.run_mining(directory, field, dry_window=1., dry_rocks=2, dry_seconds=60)
+            self.assertEqual(result["mined"], {"Tylium": 1})
+            self.assertEqual(result["reason"], "field_dry")
+            dry = [row for row in result["loop"]["decisions"] if row["kind"] == "field_dry"]
+            self.assertLessEqual(dry[-1]["recent"], 1)
+
     def test_a_hull_drop_with_no_ram_line_is_still_an_attack(self):
         with scratch_directory() as directory:
             field = Field({(900, 500): {"identity": "asteroid:hp:4000", "distance": 240, "hp": 900, "resource": "Tylium"}})
