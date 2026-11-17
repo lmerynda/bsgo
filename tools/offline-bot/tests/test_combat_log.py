@@ -6,7 +6,7 @@ import unittest.mock
 
 from PIL import Image
 
-from bsgo_offline.combat_log import RewardLog, active_tab, combat_log_tab_point, read_rewards
+from bsgo_offline.combat_log import RewardLog, active_tab, combat_log_tab_point, rammed, read_rewards
 from support import ChatScreen, scratch_directory
 
 DATA = Path(__file__).parents[1] / "bsgo_offline" / "data" / "combat-log"
@@ -41,6 +41,39 @@ class CombatLogTests(unittest.TestCase):
         self.assertEqual(active_tab(ChatScreen("wing").frame()), "wing")
         self.assertEqual(active_tab(ChatScreen("combat-log").frame()), "combat_log")
         self.assertIsNone(active_tab(Image.new("RGB", (3840, 2160))), "no chat: nothing to click")
+
+
+def ram_frame():
+    """The live 2560 x 1440 log (HUD factor 0.866) ending "Asteroid deals 2462 damage to you"."""
+    canvas = Image.new("RGB", (2560, 1440))
+    with Image.open(DATA / "ram-asteroid-2462-2560.png") as image:
+        canvas.paste(image.convert("RGB"), (70, 986))
+    return canvas
+
+
+class RamTests(unittest.TestCase):
+    def test_a_red_asteroid_line_last_in_the_log_is_a_ram(self):
+        self.assertTrue(rammed(ram_frame(), .866))
+
+    def test_an_old_ram_line_under_a_newer_line_or_no_log_is_not(self):
+        # A white line printed under it ("... has joined your wing", from the same log): the log
+        # scrolls up a row and the ram line is no longer the newest.
+        with Image.open(DATA / "ram-asteroid-2462-2560.png") as log:
+            log = log.convert("RGB")
+        row, white = 24, log.crop((0, 281, log.width, 305))
+        scrolled = Image.new("RGB", log.size)
+        scrolled.paste(log.crop((0, row, log.width, log.height)), (0, 0))
+        scrolled.paste(white, (0, log.height - row - 12))
+        image = Image.new("RGB", (2560, 1440))
+        image.paste(scrolled, (70, 986))
+        self.assertFalse(rammed(image, .866))
+        self.assertFalse(rammed(Image.new("RGB", (2560, 1440)), .866))
+
+    def test_the_other_red_words_are_no_asteroid(self):
+        # Only the first word names the source: blot "Asteroid" and the line reads as damage from another.
+        image = ram_frame()
+        image.paste((0, 0, 0), (70, 1288, 160, 1322))
+        self.assertFalse(rammed(image, .866))
 
 
 class OtherSizesTests(unittest.TestCase):

@@ -240,6 +240,58 @@ class MiningTests(unittest.TestCase):
             result, _ = self.run_mining(directory, field, hull_window=.2)
             self.assertEqual(result["reason"], "under_attack")
 
+    def test_a_ram_stops_the_flight_and_mining_goes_on(self):
+        # Live in Hatir: an approach braked at 998 m at 30 m/s, hit a rock for 2462 ("Asteroid deals
+        # 2462 damage to you") and the run retreated at full throttle through the field.
+        from test_combat_log import ram_frame
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 60, "hp": 900, "resource": "Tylium"},
+                           (900, 500): {"identity": "asteroid:hp:4000", "distance": 240, "hp": 900, "resource": "Tylium"}})
+            original, hit = field.observe, [False]
+            def ram_on_the_way():
+                if field.speed > 0 and not hit[0]:
+                    hit[0], field.hull = True, 2600
+                return original()
+            field.observe = ram_on_the_way
+            result, _ = self.run_mining(directory, field, targets=2,
+                                        frame=lambda: ram_frame() if hit[0] else Image.new("RGB", (2560, 1440)))
+            self.assertTrue(hit[0])
+            self.assertEqual(result["reason"], "target_limit_reached")
+            self.assertEqual(result["mined"], {"Tylium": 1})
+            self.assertEqual(result["skipped"], {"rammed": 1})
+            self.assertEqual(result["targets"][1]["approach"], "rammed")
+            self.assertTrue(result["final_stop_observed"], "the ship stopped after the ram")
+            self.assertIn("rammed", [row["kind"] for row in result["loop"]["decisions"]])
+
+    def test_no_flight_starts_before_the_hull_is_full(self):
+        # The user: mine on while the hull regenerates, but do not move until it is full.
+        with scratch_directory() as directory:
+            field = Field({(900, 500): {"identity": "asteroid:hp:4000", "distance": 240, "hp": 900, "resource": "Tylium"}})
+            field.hull, original, started, full_at, thrust_at = 4000, field.observe, time.monotonic(), [None], [None]
+            def regenerating():
+                if time.monotonic() - started > 1.5 and field.hull < 5005:
+                    field.hull, full_at[0] = 5005, time.monotonic()
+                if thrust_at[0] is None and field.dispatcher and "PageUp" in field.dispatcher.keys:
+                    thrust_at[0] = time.monotonic()
+                return original()
+            field.observe = regenerating
+            result, _ = self.run_mining(directory, field, targets=1)
+            self.assertEqual(result["mined"], {"Tylium": 1})
+            self.assertIsNotNone(thrust_at[0])
+            self.assertGreaterEqual(thrust_at[0], full_at[0], "thrust only once the hull was full")
+
+    def test_a_hull_drop_with_no_ram_line_is_still_an_attack(self):
+        with scratch_directory() as directory:
+            field = Field({(900, 500): {"identity": "asteroid:hp:4000", "distance": 240, "hp": 900, "resource": "Tylium"}})
+            original = field.observe
+            def hit_on_the_way():
+                if field.speed > 0:
+                    field.hull = 2600
+                return original()
+            field.observe = hit_on_the_way
+            result, _ = self.run_mining(directory, field)
+            self.assertEqual(result["reason"], "under_attack")
+
     def run_mining(self, directory, field, *, resources=("Tylium",), scans=None, frame=None, rocks_in_view=True,
                    **kwargs):
         """`rocks_in_view`: a blank fixture frame has no rock cluster to fly to; stand one in

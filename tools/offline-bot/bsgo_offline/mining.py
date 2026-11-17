@@ -22,7 +22,9 @@ around after each, and only then ends the run); `roam_moves` empty moves in a ro
 the run. A turn that does not change the view falls back to that move. A hull below half ends it at once; mining goes on while the
 hull regenerates. A blue (player) label within `player_range`, a yellow (NPC) one within
 `platform_range`, or over `hull_drop` hull lost in `hull_window` seconds, ends it too, in a
-retreat with the lasers off. No flight heads to a place within `platform_range` of a yellow label. G off and PageDown are always
+retreat with the lasers off. No flight heads to a place within `platform_range` of a yellow label.
+A hull drop the combat log puts on an asteroid ("Asteroid deals 2462 damage to you") is a ram,
+not a threat: the flight under way stops and mining goes on. G off and PageDown are always
 allowed through, also after a stop request.
 """
 from collections import Counter, deque
@@ -36,7 +38,7 @@ from .artifacts import plain
 from .diagnostics import DiagnosticRun, _write_json
 from .input import RecordingInputBackend
 from .manual_assist import hull_ok
-from .combat_log import RewardLog
+from .combat_log import RewardLog, rammed
 from .sector import read_sector
 from .selected_scan_vision import read_selected_marker
 from .factions import enemy_markers
@@ -145,6 +147,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     lit, rocks, cleaning = {}, [], {"on": False}  # laser slot -> its rock; rocks under fire; cleanup
     g_on = {"on": False}  # G pressed on (all weapons; never in the per-laser mode)
     retreating = {"on": False}  # a threat's retreat: its turn and thrust pass the hull gate
+    bumped = {"on": False}  # a ram (watch): the flight under way stops
     limits = {"resources": list(resources), "fire_on": fire_on, "stop_at": stop_at,
               "max_target_distance": max_target_distance, "roam_distance": roam_distance,
               "turn_views": turn_views, "laser_slots": list(laser_slots),
@@ -201,6 +204,14 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             while len(guard["hull"]) > 2 and now - guard["hull"][0][0] > hull_window:
                 guard["hull"].popleft()
             if guard["hull"] and max(h for _, h in guard["hull"]) - hull > hull_drop:
+                if ram_seen(snapshot):
+                    # A collision: the flight stops (approach, roam) and mining goes on. Live, the
+                    # retreat from a ram flew on at full throttle through the field.
+                    decide("rammed", hull=hull, lost=max(h for _, h in guard["hull"]) - hull)
+                    guard["hull"].clear()
+                    guard["drain"].clear()
+                    bumped["on"] = True
+                    return
                 raise Threat("under_attack")
             # A slow fall too: live in Hatir, a Phantom Maul's 12-40 per hit (about 30/s) never
             # made 200 in 4 s; the run mined on to half the hull, and the retreat came too late.
@@ -238,6 +249,23 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     keep_threat_frame(image, markers)
                     nearest = min(markers, key=lambda m: m["distance"])
                     raise Threat(f"hostile_near: {nearest['colour']} enemy at {nearest['distance']} m", nearest)
+
+    def ram_seen(snapshot):
+        """The combat log's newest line names an asteroid as the damage's source (rammed), on
+        one of a few frames: the line can come a moment after the hull reading."""
+        if frame is None:
+            return False
+        scale = field(snapshot, "hud_scale")
+        scale = scale.get("scale") if hasattr(scale, "get") else None
+        for attempt in range(3):
+            try:
+                image = frame()
+            except Exception:
+                image = None
+            if image is not None and rammed(image, scale or image.size[1] / 1665):
+                return True
+            time.sleep(.3)
+        return False
 
     def not_selected(markers, snapshot):
         """Without the selected rock's own label: the game draws a selected object's bracket and
@@ -353,6 +381,25 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         working, and an improved hull only changes the maximum)."""
         hull, maximum = field(snapshot, "hull_current"), field(snapshot, "hull_max")
         return type(hull) in (int, float) and type(maximum) in (int, float) and hull_ok(hull, maximum)
+
+    def hull_full(snapshot):
+        """The user: mine on while the hull regenerates, but fly nowhere until it is full."""
+        hull, maximum = field(snapshot, "hull_current"), field(snapshot, "hull_max")
+        return type(hull) in (int, float) and type(maximum) in (int, float) and hull >= maximum
+
+    def regenerate():
+        """Sit still until the hull is full (threats still watched); False on a stop."""
+        if hull_full(latest()):
+            return True
+        decide("regenerating", hull=field(latest(), "hull_current"))
+        while not canceled():
+            check_threats()
+            snapshot = latest()
+            if hull_full(snapshot):
+                return True
+            publish("regenerating", hull=field(snapshot, "hull_current"))
+            time.sleep(1.)
+        return False
 
     def hull_lost(snapshot):
         return field(snapshot, "hull_current") is not None and not hull_ok_now(snapshot)
@@ -519,6 +566,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         if (now is not None and now["identity"] not in tried and now["resource"] in resources
                 and now["distance"] <= max_target_distance):
             point = on_screen(now)
+            if point and now["distance"] > fire_from and not hull_full(latest()):
+                point = None  # no flight before the hull is full; mined later, or flown to then
             if point and now["distance"] > fire_from and toward_platform(capture(), point, now["distance"]):
                 tried.append(now["identity"])
                 skipped["by_platform"] += 1
@@ -558,6 +607,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                       "box": row.get("box")}
             if target["distance"] <= fire_from:
                 return target
+            if not hull_full(latest()):
+                skipped["hull_not_full"] += 1
+                continue  # not tried: flown to once the hull is full
             if toward_platform(image, target["point"], target["distance"]):
                 # Mined where it is, but not flown to: the flight would end near a platform.
                 skipped["by_platform"] += 1
@@ -616,6 +668,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         check_threats()
         moving_state["on"] = True
         result["final_stop_observed"] = False
+        bumped["on"] = False
         last = press("PageUp")
         best, best_at, aimed_at = target["distance"], time.monotonic(), time.monotonic()
         deadline, gone = time.monotonic() + approach_seconds, None
@@ -628,6 +681,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 # Live, the reader failed (out of memory) mid-approach and the ship flew far past.
                 return "readings_lost"
             last = snapshot.acquired_at
+            if bumped["on"]:
+                bumped["on"] = False
+                return "rammed"
             if hull_lost(snapshot):
                 raise RuntimeError("hull_below_half_during_approach")
             now = selected(snapshot)
@@ -900,6 +956,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         check_threats()
         moving_state["on"] = True
         result["final_stop_observed"] = False
+        bumped["on"] = False
         last, travelled, speed = press("PageUp"), 0., 0.
         result["moves"] += 1
         deadline = time.monotonic() + approach_seconds
@@ -909,6 +966,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             snapshot = fresh(last)
             if snapshot is None:
                 continue
+            if bumped["on"]:
+                bumped["on"] = False
+                break
             if hull_lost(snapshot):
                 raise RuntimeError("hull_below_half_while_moving")
             reading = field(snapshot, "speed")
@@ -966,6 +1026,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                         spot["turning"] = False  # all around, or turning does not change the view here
                     if empty_moves >= roam_moves:
                         result.update(state="recorded", reason="no_targets_in_reach")
+                        break
+                    if not regenerate():
                         break
                     decide("none_after_scan", moves=empty_moves + 1, turns=spot["turns"], scanned=spot["scanned"])
                     if not roam():

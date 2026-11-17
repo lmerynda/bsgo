@@ -101,14 +101,14 @@ def laser_slots(weapons):
 
 def mining_ranges(weapons, *, fire_from=1200., fire_on=1000., stop_at=700.):
     """Auto-mine's distances from the mining weapons when they read: fire from where the ship
-    is up to 80% of their maximum range (less damage past the optimal range, but no flight:
+    is up to 85% of their maximum range (less damage past the optimal range, but no flight:
     live in Hatir, a 120 m approach to a rock at 832 m flew into another rock at 30 m/s and
-    cost 2640 hull; at 90% of the 1595 m reach four lasers did not break a rock at 1407 m in
-    180 s, while rocks at 1208-1273 m broke); when a flight is needed, weapons on at 85% of
+    cost 2640 hull, and one to a rock at 1297 m cost 2462; at 90% of the 1595 m reach four
+    lasers did not break a rock at 1407 m in 180 s, while rocks at 1208-1273 m broke); when a flight is needed, weapons on at 85% of
     the optimal range and the stop aimed at 60% of it."""
     optimal = gun_optimal(weapons)
     if optimal:
         reach = min(w["range"] for w in weapons.values() if w.get("optimal") and w.get("range"))
-        fire_from = round(min(max(optimal, .8 * reach), 1900.), 1)  # under Auto-mine's 2 km target limit
+        fire_from = round(min(max(optimal, .85 * reach), 1900.), 1)  # under Auto-mine's 2 km target limit
         fire_on, stop_at = round(min(fire_on, .85 * optimal), 1), round(min(stop_at, .6 * optimal), 1)
     return {"fire_from": fire_from, "fire_on": fire_on, "stop_at": stop_at}

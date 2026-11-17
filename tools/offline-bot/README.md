@@ -1172,7 +1172,7 @@ it (`start auto_mine --resources ...` sets it too). API: `GET`/`POST
 - **Picking.** Scanned rocks are found by their tint (`scanned_rocks`, with dark
   Water tints too) or, when a scan pass leaves one selected, by its marker icon.
   A click must show an asteroid of a chosen resource on the HUD. One within
-  firing range (80% of the lasers' reach, 1276 m with 1595 m lasers) is taken at
+  firing range (85% of the lasers' reach, 1356 m with 1595 m lasers) is taken at
   once; a farther one, up to 2 km, only when no other in view is nearer.
 - **Lasers.** Each laser goes on by its own key (2-7), only at a rock it can reach:
   a laser icon shows red stripes when the selected rock is out of its arc or range

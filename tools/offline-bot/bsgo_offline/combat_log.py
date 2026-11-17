@@ -233,6 +233,38 @@ def read_rewards(image, scale=None):
     return found
 
 
+def _red(crop):
+    rgb = np.asarray(crop.convert("RGB"), dtype=np.int16)
+    return (rgb[..., 0] > 150) & (rgb[..., 0] > rgb[..., 1] + 90) & (rgb[..., 0] > rgb[..., 2] + 90)
+
+
+@lru_cache(maxsize=1)
+def _ram_word():
+    with Image.open(Path(__file__).parent / "data" / "combat-log" / "ram-words" / "asteroid.png") as image:
+        return np.asarray(image.convert("L"), dtype=np.float32) / 255
+
+
+def rammed(image, scale=None):
+    """Whether the log's newest line is red and starts with "Asteroid": "Asteroid deals 2462
+    damage to you" is a collision, not an attack. Live in Hatir, an approach braked at 998 m at
+    30 m/s hit a rock for 2462 and the run retreated, at full throttle, through the field.
+    Damage taken is red; a line under it in another colour (a reward, a scan) means it is old."""
+    crop, k = image.crop(_log_origin(image, scale)), _factor(image, scale)
+    if abs(k - 1) > .01:
+        crop = crop.resize((round(crop.width / k), round(crop.height / k)), Image.BICUBIC)
+    ink, _ = _ink(crop)
+    red = _red(crop)
+    lines = _lines(ink | red, 12)
+    if not lines:
+        return False
+    top, bottom = lines[-1]
+    if red[top:bottom].sum() < .6 * (ink | red)[top:bottom].sum():
+        return False
+    words = _words(red, top, bottom)
+    shape = word_shape(red[top:bottom, words[0][0][0]:words[0][-1][1]]) if words else None
+    return shape is not None and float(np.abs(_ram_word() - shape).mean()) <= WORD_MATCH
+
+
 class RewardLog:
     """One run's rewards. Hand it every capture (`tapped` wraps the run's frame source); a line
     is new when it was not in the image before at the same place or higher up. What the log
