@@ -42,6 +42,7 @@ from .combat_log import RewardLog, rammed
 from .sector import read_sector
 from .selected_scan_vision import read_selected_marker
 from .factions import enemy_markers
+from .dialogs import dialog_shown
 from .galaxy_map import beacon_point, card_shown, map_shown, sector_point
 from .program import stopped_by
 from .visible_scan_vision import (card_brightness, darkest_turn_point, dense_heading, pitch_point, same_view, scanned_rocks,
@@ -89,7 +90,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None, scan_while_mining=True,
                scan_every=20., galaxy_look=True, map_settle=2.5, max_reaims=2, dry_seconds=300.,
                mend_seconds=600., dry_window=600., dry_rocks=5, yellow_resumes=3, cruise_speed=None,
-               beacon_jumps=20, jump_seconds=45.):
+               beacon_jumps=20, jump_seconds=45., dialog_seconds=600.):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns).
 
@@ -550,7 +551,32 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             return delivered(down, up, key)
         return send() if cleanup else retried(send)
 
+    def dialog_wait():
+        """A game dialog that answers to clicks (live: a squadron invitation by another player at
+        the Hatir beacon, No / Yes under the scan pass's clicks) is never clicked: the run waits
+        for it to go, up to `dialog_seconds`, its picture kept as dialog.png."""
+        image = capture()
+        if image is None or not dialog_shown(image, map_scale(image)):
+            return
+        decide("dialog_open")
+        try:
+            image.save(diagnostic.directory / "dialog.png")
+        except OSError:
+            pass
+        until = time.monotonic() + dialog_seconds
+        while time.monotonic() < until and not canceled():
+            publish("dialog_open")
+            time.sleep(2.)
+            image = capture()
+            if image is not None and not dialog_shown(image, map_scale(image)):
+                decide("dialog_gone")
+                return
+        if not canceled():
+            raise RuntimeError("dialog_left_open")
+
     def click(x, y, reason, button="left"):
+        if not galaxy["open"]:
+            dialog_wait()
         clicks.append({"at": round(time.time(), 1), "reason": reason, "button": button, "x": x, "y": y})
         def send():
             wait_focus()
@@ -1087,6 +1113,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     def scan_pass(stop_when, skip=()):
         """One visible scan pass from here; `stop_when(row)` ends it on a rock to mine now."""
         wait_focus()
+        dialog_wait()
         outcome = pass_runner(output / f"scan-{result['scans'] + 1:03d}", colour_within=fire_from,
                               skip=list(spot["skip"]) + list(skip), scan_within=max_target_distance,
                               stop_when=stop_when)
@@ -1318,6 +1345,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     if "not foreground" in str(outcome.get("reason")) and not canceled():
                         decide("scan_again", reason="game_not_in_front")
                         continue  # the pass lost the game's focus: wait for it and scan again
+                    if outcome.get("reason") == "dialog_open" and not canceled():
+                        dialog_wait()
+                        continue
                     if outcome.get("reason") in ("view_changed_restart_scan", "fresh_stopped_scene_with_half_hull_required") \
                             and restarts < 3 and not canceled():
                         # Live: a passing ship ended the pass after one rock, and a pass that

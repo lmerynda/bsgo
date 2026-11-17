@@ -8,6 +8,7 @@ import time
 
 from PIL import Image
 
+from .dialogs import dialog_shown
 from .artifacts import plain
 from .diagnostics import DiagnosticRun, _write_json
 from .input import RecordingInputBackend
@@ -121,6 +122,7 @@ class VisibleSceneRecognizer:
             box, classification, _ = read_selected_marker(image, selected_asteroid_verified=verified,
                                                           hud_scale=self.scale)
         scene = {'candidates': [dict(row) for row in self.proposals[1]],
+                 'dialog': dialog_shown(image, self.scale),
                  'fingerprint': fingerprint,
                  'marker': box, 'scan_state': classification.scan_state if classification else 'unknown',
                  'resource': classification.resource if classification else None}
@@ -334,6 +336,11 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                 publish('selecting')
                 snapshot, scene = next_image(time.monotonic()+3)
                 continue
+            if scene.get('dialog'):
+                # A game dialog (live: a squadron invitation) answers to clicks: never click into it.
+                rows.pop()
+                result.update(state='recorded', reason='dialog_open')
+                break
             publish('selecting')
             before, _ = target_reading(snapshot,time.monotonic(),for_scan=True)
             request_at = time.monotonic()

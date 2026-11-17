@@ -8536,6 +8536,52 @@
     460,
     270
    ]
+  },
+  "tools/offline-bot/tests/fixtures/dialogs/squadron-invitation-2560-at-940-560.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      680,
+      320
+     ],
+     "box": [
+      0,
+      0,
+      680,
+      320
+     ],
+     "sheet": "sheet-15.png"
+    }
+   ],
+   "size": [
+    680,
+    320
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/dialogs/no-dialog-2560-at-940-560.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      320,
+      680,
+      320
+     ],
+     "box": [
+      0,
+      0,
+      680,
+      320
+     ],
+     "sheet": "sheet-15.png"
+    }
+   ],
+   "size": [
+    680,
+    320
+   ]
   }
  }
 }

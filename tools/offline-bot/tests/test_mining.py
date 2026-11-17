@@ -503,6 +503,26 @@ class MiningTests(unittest.TestCase):
             jump = [row for row in result["loop"]["decisions"] if row["kind"] == "beacon_jump"]
             self.assertEqual(jump[0]["done"], True)
 
+    def test_no_click_goes_while_a_game_dialog_shows(self):
+        # Live at the Hatir beacon: a squadron invitation (No / Yes) came up under the clicks.
+        from test_dialogs import frame as dialog_frame
+        invitation = dialog_frame("squadron-invitation-2560-at-940-560.png")
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 60, "hp": 900, "resource": "Tylium"}})
+            started, clicks_while_shown = time.monotonic(), []
+            def frame():
+                shown = time.monotonic() - started < 1.5
+                if shown and field.dispatcher and field.dispatcher.keys.count("click"):
+                    clicks_while_shown.append(field.dispatcher.keys.count("click"))
+                return invitation.copy() if shown else Image.new("RGB", (2560, 1440))
+            result, _ = self.run_mining(directory, field, frame=frame, targets=1)
+            self.assertEqual(result["mined"], {"Tylium": 1})
+            kinds = [row["kind"] for row in result["loop"]["decisions"]]
+            self.assertLess(kinds.index("dialog_open"), kinds.index("picked"))
+            self.assertIn("dialog_gone", kinds)
+            self.assertTrue((directory / "run" / "mining" / "dialog.png").exists())
+            self.assertEqual(clicks_while_shown, [], "no click while the dialog showed")
+
     def test_a_hull_drop_with_no_ram_line_is_still_an_attack(self):
         with scratch_directory() as directory:
             field = Field({(900, 500): {"identity": "asteroid:hp:4000", "distance": 240, "hp": 900, "resource": "Tylium"}})
