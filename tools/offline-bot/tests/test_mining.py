@@ -444,6 +444,53 @@ class MiningTests(unittest.TestCase):
             self.assertEqual(result["mined"], {"Tylium": 1}, result["reason"])
             self.assertEqual(field.dispatcher.keys[0], "N")
 
+    def test_a_dry_field_jumps_to_the_own_sectors_beacon_and_mines_on(self):
+        # The user: "when we run out of asteroids we should jump back to the same sector or beacon,
+        # that way they reset". The map, the own sector's card and its Beacon row, then new rocks.
+        from pathlib import Path
+        from bsgo_offline.galaxy_map import beacon_point, sector_point
+        fixtures = Path(__file__).parent / "fixtures" / "galaxy_map"
+        def frame_with(name):
+            frame = Image.new("RGB", (2560, 1440), (230, 60, 50))  # the map's red all over
+            with Image.open(fixtures / name) as piece:
+                frame.paste(piece.convert("RGB"), (1100, 330))
+            return frame
+        card, bare = frame_with("hatir-card-2560-at-1100-330.png"), frame_with("hatir-no-card-2560-at-1100-330.png")
+        scale = 1440 / 1665
+        hatir = sector_point((2560, 1440), scale, "HATIR")
+        row = beacon_point(hatir, scale)
+        with scratch_directory() as directory:
+            field = Field({})
+            state = {"map": False, "card": False, "jumped": False}
+            def on_click(point):
+                if state["map"] and tuple(point) == hatir:
+                    state["card"] = True
+                elif state["card"] and tuple(point) == row:
+                    state.update(jumped=True, map=False, card=False)
+                    field.rocks[(500, 500)] = {"identity": "asteroid:hp:5000", "distance": 60, "hp": 900,
+                                               "resource": "Tylium", "point": (500, 500)}
+                else:
+                    Field.on_click(field, point)
+            def frame():
+                keys = field.dispatcher.keys if field.dispatcher else []
+                state["map"] = not state["jumped"] and keys.count("N") % 2 == 1
+                if not state["map"]:
+                    return Image.new("RGB", (2560, 1440))
+                return card.copy() if state["card"] else bare.copy()
+            original = field.observe
+            def observe():
+                return original()
+            field.observe = observe
+            from test_npc_fight import KeyDispatcher
+            with patch("bsgo_offline.mining.read_sector", return_value="HATIR"):
+                result, _ = self.run_mining(directory, field, frame=frame, targets=1, dry_seconds=.5,
+                                            jump_seconds=.1, roam_moves=0,
+                                            dispatcher_hook=lambda d: setattr(d, "on_click", on_click))
+            self.assertTrue(state["jumped"], [row["kind"] for row in result["loop"]["decisions"]])
+            self.assertEqual(result["mined"], {"Tylium": 1})
+            jump = [row for row in result["loop"]["decisions"] if row["kind"] == "beacon_jump"]
+            self.assertEqual(jump[0]["done"], True)
+
     def test_a_hull_drop_with_no_ram_line_is_still_an_attack(self):
         with scratch_directory() as directory:
             field = Field({(900, 500): {"identity": "asteroid:hp:4000", "distance": 240, "hp": 900, "resource": "Tylium"}})
@@ -466,13 +513,16 @@ class MiningTests(unittest.TestCase):
         with patch("bsgo_offline.mining.dense_heading", side_effect=heading):
             return self._run_mining(directory, field, resources=resources, scans=scans, frame=frame, **kwargs)
 
-    def _run_mining(self, directory, field, *, resources=("Tylium",), scans=None, frame=None, tinted=True, **kwargs):
+    def _run_mining(self, directory, field, *, resources=("Tylium",), scans=None, frame=None, tinted=True,
+                    dispatcher_hook=None, **kwargs):
         passes = []
         def scan(path, stop_when=None, **options):
             passes.append(path)
             return scans() if scans else {"reason": "visible_pass_complete"}
         def dispatcher(backend, journal):
             field.dispatcher = KeyDispatcher(backend, on_click=field.on_click)
+            if dispatcher_hook:
+                dispatcher_hook(field.dispatcher)
             return field.dispatcher
         with patch("bsgo_offline.mining.scanned_rocks",
                    side_effect=lambda image, wanted: rows(field, wanted) if tinted else []):

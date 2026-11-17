@@ -8490,6 +8490,52 @@
     400,
     260
    ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/hatir-card-2560-at-1100-330.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      460,
+      270
+     ],
+     "box": [
+      0,
+      0,
+      460,
+      270
+     ],
+     "sheet": "sheet-14.png"
+    }
+   ],
+   "size": [
+    460,
+    270
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/hatir-no-card-2560-at-1100-330.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      270,
+      460,
+      270
+     ],
+     "box": [
+      0,
+      0,
+      460,
+      270
+     ],
+     "sheet": "sheet-14.png"
+    }
+   ],
+   "size": [
+    460,
+    270
+   ]
   }
  }
 }

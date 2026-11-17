@@ -1201,12 +1201,18 @@ it (`start auto_mine --resources ...` sets it too). API: `GET`/`POST
   debris are not proposed. Still nothing: it turns in place to the next view (up
   to 8, or a full circle), then flies up to 1 km toward a rock cluster, at most
   five empty moves in a row; with no cluster in view it pitches up, then down.
-  When the run ends with nothing found, or the field runs dry (no rock for 5 min, or
-  fewer than 5 in the last 10 min), it opens the galaxy map (N), keeps it as
-  `mining/galaxy-map.png` and closes it again (`galaxy_map.py`; N and Escape pass the
-  hull gate while the map hides the HUD, and a run that starts with the map up closes
-  it first): the beacon jump that resets every asteroid to unscanned is to be built
-  from that picture.
+  When nothing is left in reach, or the field runs dry (no rock for 5 min, or fewer
+  than 5 in the last 10 min), it **jumps to its own sector's beacon**, which resets every
+  asteroid to unscanned, and mines on (at most 20 jumps a run): galaxy map (N), a click
+  on the own sector (its place on the map from `galaxy_map.SECTORS`, Hatir so far, by the
+  sector read off the top bar), the card's Beacon row ("Jump to: Beacon 0 Tylium": free),
+  then 45 s for the jump (live: about 20 s of FTL charge, a loading screen, and a 10 s
+  "Perform any action to enter the sector" count at the beacon by the Fortified Cylon
+  Outpost). The first jump of a run keeps its frames in `mining/jump-01/`. When the map,
+  sector or card does not read, the map is closed and the run ends as before, keeping
+  `mining/galaxy-map.png`. N, Escape and clicks pass the hull gate while the map hides
+  the HUD; a run that starts with the map up closes it first, and `wingman closemap`
+  closes it while Wingman is idle.
 - **Safety.** Half the hull or less, a hull drop of 200 in 4 s or of 400 in 30 s (live, a Phantom Maul's 12-40 per hit never made 200 in 4 s), or an enemy's
   distance label in range ends the run, the ship stopped and the lasers off.
   Enemies go by marker colour (`factions.py`): we are Cylon, drawn red, so red

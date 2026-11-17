@@ -42,7 +42,7 @@ from .combat_log import RewardLog, rammed
 from .sector import read_sector
 from .selected_scan_vision import read_selected_marker
 from .factions import enemy_markers
-from .galaxy_map import map_shown, sector_point
+from .galaxy_map import beacon_point, card_shown, map_shown, sector_point
 from .program import stopped_by
 from .visible_scan_vision import (card_brightness, darkest_turn_point, dense_heading, pitch_point, same_view, scanned_rocks,
                                   too_bright, turn_point, view_brightness, view_fingerprint)
@@ -88,7 +88,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                retreat_seconds=150., retreat_calm=8., close_range=800, platform_range=3500, turn_clicks=10,
                laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None, scan_while_mining=True,
                scan_every=20., galaxy_look=True, map_settle=2.5, max_reaims=2, dry_seconds=300.,
-               mend_seconds=600., dry_window=600., dry_rocks=5, yellow_resumes=3, cruise_speed=None):
+               mend_seconds=600., dry_window=600., dry_rocks=5, yellow_resumes=3, cruise_speed=None,
+               beacon_jumps=20, jump_seconds=45.):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns).
 
@@ -106,6 +107,10 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
 
     `dry_seconds`: this long without a rock mined, with none to pick, the field counts as run dry; so
     does one that gave fewer than `dry_rocks` in the last `dry_window` s (half the user's 1 a minute).
+
+    `beacon_jumps`: a dry field (or nothing in reach) jumps to the own sector's beacon from the galaxy
+    map (beacon_jump), which resets every rock to unscanned, and the run mines on; at most this many a
+    run, `jump_seconds` waited for each. Without a jump (map, sector or card not read) the run ends.
 
     `galaxy_look`: a run that finds nothing more here opens the galaxy map, keeps a picture of it
     (galaxy-map.png) and closes it, toward the beacon jump that resets the field.
@@ -164,7 +169,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     g_on = {"on": False}  # G pressed on (all weapons; never in the per-laser mode)
     retreating = {"on": False}  # a threat's retreat: its turn and thrust pass the hull gate
     bumped = {"on": False}  # a ram (watch): the flight under way stops
-    galaxy = {"open": False}  # the galaxy map is up (look_at_galaxy, or found open at the start)
+    galaxy = {"open": False}
+    jumps = [0]  # beacon jumps this run  # the galaxy map is up (look_at_galaxy, or found open at the start)
     next_scan = [0.]  # when a volley may run its next scan pass (scan_while_mining)
     resumed = [0]  # retreats from a yellow label that the run mined on after (yellow_resumes at most)
     last_rock = [time.monotonic()]  # the latest rock mined (or the start): `dry_seconds` without one ends the run
@@ -970,6 +976,67 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                             fill(idle, got[1])
             publish("mining", lasers=sorted(lit), rocks=len(rocks))
 
+    def map_scale(image):
+        scale = field(latest(), "hud_scale")
+        scale = scale.get("scale") if hasattr(scale, "get") else None
+        return scale or image.size[1] / 1665
+
+    def beacon_jump():
+        """The user: "when we run out of asteroids we should jump back to the same sector or
+        beacon, that way they reset". Galaxy map (N), a click on the own sector, its card's
+        Beacon row (free), the map closed; then the jump is waited out and the run mines on.
+        False, the map closed, when any step does not show."""
+        if not beacon_jumps or jumps[0] >= beacon_jumps or result.get("sector") is None:
+            return False
+        press("N")
+        time.sleep(map_settle)
+        image = capture()
+        galaxy["open"] = map_shown(image)
+        point = sector_point(image.size, map_scale(image), result["sector"]) if galaxy["open"] else None
+        card = None
+        if point:
+            click(point[0], point[1], "galaxy_own_sector")
+            time.sleep(map_settle)
+            card = capture()
+        scale = map_scale(image) if image is not None else None
+        if not card_shown(card, point, scale):
+            decide("beacon_jump", done=False, map=galaxy["open"], sector=result["sector"], card=False)
+            if galaxy["open"] and not close_galaxy():
+                raise RuntimeError("galaxy_map_left_open")
+            return False
+        row = beacon_point(point, scale)
+        click(row[0], row[1], "galaxy_jump_beacon")
+        jumps[0] += 1
+        decide("beacon_jump", done=True, sector=result["sector"], row=row, jumps=jumps[0])
+        time.sleep(map_settle)
+        if map_shown(capture()) and not close_galaxy():
+            raise RuntimeError("galaxy_map_left_open")
+        galaxy["open"] = False
+        # The jump charges, then moves the ship; frames of the first one are kept to learn it.
+        folder = diagnostic.directory / f"jump-{jumps[0]:02d}"
+        until = time.monotonic() + jump_seconds
+        shot = 0
+        while time.monotonic() < until and not canceled():
+            time.sleep(3.)
+            frame_now = capture()
+            if jumps[0] == 1 and frame_now is not None and shot < 15:
+                try:
+                    folder.mkdir(exist_ok=True)
+                    frame_now.save(folder / f"{shot:02d}.png")
+                except OSError:
+                    pass
+                shot += 1
+            publish("jumping", seconds=round(until - time.monotonic()))
+        # A new place: the rocks are unscanned again, and the dry-field clock starts over.
+        spot.update(turns=0, scanned=0, first=None, turning=True, dark_turns=0, pitches=0, skip=[])
+        prefer[0] = None
+        tried.clear()
+        last_rock[0] = began[0] = time.monotonic()
+        rock_times.clear()
+        guard["hull"].clear()
+        guard["drain"].clear()
+        return True
+
     def look_at_galaxy():
         """The field ran dry: the user resets it with a beacon jump from the galaxy map. The jump
         is not built yet, so the map (N) is opened, kept as galaxy-map.png to measure it from, and
@@ -1190,6 +1257,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                         # The user: when we run out of asteroids, jump to the beacon (they reset).
                         # Live in Hatir, a spot mined for 75 min gave 0.5 rocks a minute, never quite none.
                         decide("field_dry", minutes=round((now - last_rock[0]) / 60, 1), recent=recent)
+                        if beacon_jump():
+                            rescanned, empty_moves = False, 0
+                            continue
                         look_at_galaxy()
                         result.update(state="recorded", reason="field_dry")
                         break
@@ -1201,6 +1271,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                                 continue
                             spot["turning"] = False  # all around, or turning does not change the view here
                         if empty_moves >= roam_moves:
+                            if beacon_jump():
+                                rescanned, empty_moves = False, 0
+                                continue
                             look_at_galaxy()
                             result.update(state="recorded", reason="no_targets_in_reach")
                             break
@@ -1216,6 +1289,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                                 spot.update(pitches=spot["pitches"] + 1, turns=0, first=None, turning=True)
                                 decide("pitched", up=spot["pitches"] == 1)
                                 rescanned = False
+                                continue
+                            if beacon_jump():
+                                rescanned, empty_moves = False, 0
                                 continue
                             look_at_galaxy()
                             result.update(state="recorded", reason="no_rocks_in_view")
