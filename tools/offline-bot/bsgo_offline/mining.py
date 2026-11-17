@@ -88,7 +88,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                retreat_seconds=150., retreat_calm=8., close_range=800, platform_range=3500, turn_clicks=10,
                laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None, scan_while_mining=True,
                scan_every=20., galaxy_look=True, map_settle=2.5, max_reaims=2, dry_seconds=300.,
-               mend_seconds=600., dry_window=600., dry_rocks=5, yellow_resumes=3):
+               mend_seconds=600., dry_window=600., dry_rocks=5, yellow_resumes=3, cruise_speed=None):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns).
 
@@ -100,6 +100,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     `scan_while_mining`: with lasers idle and no scanned rock in view for them, a volley runs a
     scan pass while the busy lasers burn, at most every `scan_every` s, and puts the idle lasers
     on a wanted rock it finds in range.
+
+    `cruise_speed`: an approach holds about this speed (m/s) by pulsing PageUp and PageDown, instead
+    of full throttle (30 m/s); None keeps full throttle.
 
     `dry_seconds`: this long without a rock mined, with none to pick, the field counts as run dry; so
     does one that gave fewer than `dry_rocks` in the last `dry_window` s (half the user's 1 a minute).
@@ -706,6 +709,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         last = press("PageUp")
         best, best_at, aimed_at = target["distance"], time.monotonic(), time.monotonic()
         reaims = 0
+        thrusting = [True]
         deadline, gone = time.monotonic() + approach_seconds, None
         while time.monotonic() < deadline:
             if canceled():
@@ -730,6 +734,15 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 continue
             gone = None
             speed = field(snapshot, "speed") or 0
+            if cruise_speed:
+                # PageUp/PageDown are the only throttle keys: pulse them to hold about `cruise_speed`.
+                # Live in Hatir, about one approach in four at 30 m/s rammed a rock for 2500-2900.
+                if thrusting[0] and speed >= cruise_speed:
+                    press("PageDown")
+                    thrusting[0] = False
+                elif not thrusting[0] and speed <= .6 * cruise_speed:
+                    last = press("PageUp")
+                    thrusting[0] = True
             if now["distance"] <= fire_on and not laser_slots:
                 weapons(True)
             if (brake_at is not None and now["distance"] <= brake_at
@@ -748,6 +761,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 face(target)
                 time.sleep(turn_seconds)
                 last = press("PageUp")
+                thrusting[0] = True
                 best, best_at, aimed_at = now["distance"], time.monotonic(), time.monotonic()
                 continue
             if now["distance"] < best - 5:

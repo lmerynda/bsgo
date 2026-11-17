@@ -408,6 +408,18 @@ class MiningTests(unittest.TestCase):
             kinds = [row["kind"] for row in result["loop"]["decisions"]]
             self.assertLess(kinds.index("mending"), kinds.index("lasers_on"))
 
+    def test_an_approach_at_cruise_speed_pulses_the_throttle(self):
+        # Live in Hatir: about one approach in four at full throttle (30 m/s) rammed a rock.
+        with scratch_directory() as directory:
+            field = LaserField({(900, 500): {"identity": "asteroid:hp:4000", "distance": 240, "hp": 900,
+                                             "resource": "Tylium", "reach": {2, 3}}})
+            result, _ = self.run_mining(directory, field, targets=1, cruise_speed=15, laser_slots=(2, 3),
+                                        read_slots=field.read_slots)
+            self.assertEqual(result["mined"], {"Tylium": 1})
+            keys = [key for key in field.dispatcher.keys if key in ("PageUp", "PageDown")]
+            self.assertGreaterEqual(keys.count("PageUp"), 2, "thrust again after each coast")
+            self.assertEqual(result["targets"][0]["approach"], "in_range")
+
     def test_a_hull_drop_with_no_ram_line_is_still_an_attack(self):
         with scratch_directory() as directory:
             field = Field({(900, 500): {"identity": "asteroid:hp:4000", "distance": 240, "hp": 900, "resource": "Tylium"}})
