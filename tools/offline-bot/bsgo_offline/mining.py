@@ -90,7 +90,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None, scan_while_mining=True,
                scan_every=20., galaxy_look=True, map_settle=2.5, max_reaims=2, dry_seconds=300.,
                mend_seconds=600., dry_window=600., dry_rocks=5, yellow_resumes=3, cruise_speed=None,
-               beacon_jumps=20, jump_seconds=45., dialog_seconds=600.):
+               beacon_jumps=20, jump_seconds=45., dialog_seconds=600., transit_range=10000., max_transits=10):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns).
 
@@ -171,7 +171,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     retreating = {"on": False}  # a threat's retreat: its turn and thrust pass the hull gate
     bumped = {"on": False}  # a ram (watch): the flight under way stops
     galaxy = {"open": False}
-    jumps = [0]  # beacon jumps this run  # the galaxy map is up (look_at_galaxy, or found open at the start)
+    jumps = [0]  # beacon jumps this run
+    jumped_with = [0]  # rocks mined when the last jump was made
+    transits, transited_with = [0], [0]  # flights to a far rock this run; rocks mined at the last  # the galaxy map is up (look_at_galaxy, or found open at the start)
     next_scan = [0.]  # when a volley may run its next scan pass (scan_while_mining)
     resumed = [0]  # retreats from a yellow label that the run mined on after (yellow_resumes at most)
     last_rock = [time.monotonic()]  # the latest rock mined (or the start): `dry_seconds` without one ends the run
@@ -730,7 +732,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         point = on_screen(target) or target["point"]
         return click(point[0], point[1], "mining_face", button="right")
 
-    def approach(target):
+    def approach(target, seconds=None):
         """Turn to the rock and fly until `stop_at` (plus the coast) is reached; G on
         at `fire_on`. Not closing for 3 s, it right-clicks the rock again."""
         face(target)
@@ -745,7 +747,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         best, best_at, aimed_at = target["distance"], time.monotonic(), time.monotonic()
         reaims = 0
         thrusting = [True]
-        deadline, gone = time.monotonic() + approach_seconds, None
+        deadline, gone = time.monotonic() + (seconds or approach_seconds), None
         while time.monotonic() < deadline:
             if canceled():
                 return "stopped"
@@ -1018,6 +1020,11 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         False, the map closed, when any step does not show."""
         if not beacon_jumps or jumps[0] >= beacon_jumps or result.get("sector") is None:
             return False
+        if jumps[0] and sum(mined.values()) == jumped_with[0]:
+            # The last jump gave no rock: live in Hatir, the beacon sat in open space 7 km from the
+            # belt, and every jump would land there again.
+            decide("beacon_jump", done=False, reason="last_jump_gave_no_rock")
+            return False
         press("N")
         time.sleep(map_settle)
         image = capture()
@@ -1037,6 +1044,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         row = beacon_point(point, scale)
         click(row[0], row[1], "galaxy_jump_beacon")
         jumps[0] += 1
+        jumped_with[0] = sum(mined.values())
         decide("beacon_jump", done=True, sector=result["sector"], row=row, jumps=jumps[0])
         time.sleep(map_settle)
         if map_shown(capture()) and not close_galaxy():
@@ -1066,6 +1074,40 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         guard["hull"].clear()
         guard["drain"].clear()
         return True
+
+    def transit():
+        """Nothing in reach here, and no jump that helps: fly to the nearest rock a scan pass saw
+        beyond the scanner (up to `transit_range`), at cruise speed, and mine on there. Live in
+        Hatir, the beacon sat in open space 7 km from the belt. Not twice without a rock between."""
+        if not transit_range or transits[0] >= max_transits or transits[0] and sum(mined.values()) == transited_with[0]:
+            return False
+        rows = sorted((row for row in spot.get("far", ()) if max_target_distance < row["distance"] <= transit_range),
+                      key=lambda row: row["distance"])
+        for row in rows[:3]:
+            if canceled():
+                return False
+            at = click(row["point"][0], row["point"][1], "mining_transit_select")
+            target = selected(fresh(at + .3))
+            if target is None or target["distance"] <= max_target_distance:
+                continue
+            if toward_platform(capture(), row["point"], target["distance"]):
+                skipped["by_platform"] += 1
+                continue
+            if not regenerate():
+                return False
+            transits[0] += 1
+            transited_with[0] = sum(mined.values())
+            decide("transit", distance=round(target["distance"]))
+            outcome = approach({**target, "point": list(row["point"]), "box": None},
+                               seconds=target["distance"] / (.6 * (cruise_speed or 30)) + 60)
+            stop_ship()
+            rest = selected(latest())
+            decide("transit_end", outcome=outcome, distance=rest["distance"] if rest else None)
+            spot.update(turns=0, scanned=0, first=None, turning=True, dark_turns=0, pitches=0, skip=[], far=[])
+            last_rock[0] = began[0] = time.monotonic()
+            rock_times.clear()
+            return True
+        return False
 
     def look_at_galaxy():
         """The field ran dry: the user resets it with a beacon jump from the galaxy map. The jump
@@ -1136,6 +1178,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             or row.get("status") in ("already_scanned", "scan_color_observed")
             and row.get("resource") not in resources)]
         far = [row for row in rows if row.get("status") == "outside_scanner_range" and row.get("distance")]
+        spot["far"] = [row for row in far if row.get("point")]
         spot["scanned"] += sum(row.get("status") in ("scan_color_observed", "already_scanned") for row in rows)
         decide("scanned", found=sum(row.get("status") == "scan_color_observed" for row in rows),
                far=len(far))
@@ -1288,7 +1331,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                         # The user: when we run out of asteroids, jump to the beacon (they reset).
                         # Live in Hatir, a spot mined for 75 min gave 0.5 rocks a minute, never quite none.
                         decide("field_dry", minutes=round((now - last_rock[0]) / 60, 1), recent=recent)
-                        if beacon_jump():
+                        if beacon_jump() or transit():
                             rescanned, empty_moves = False, 0
                             continue
                         look_at_galaxy()
@@ -1302,7 +1345,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                                 continue
                             spot["turning"] = False  # all around, or turning does not change the view here
                         if empty_moves >= roam_moves:
-                            if beacon_jump():
+                            if beacon_jump() or transit():
                                 rescanned, empty_moves = False, 0
                                 continue
                             look_at_galaxy()
@@ -1321,7 +1364,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                                 decide("pitched", up=spot["pitches"] == 1)
                                 rescanned = False
                                 continue
-                            if beacon_jump():
+                            if beacon_jump() or transit():
                                 rescanned, empty_moves = False, 0
                                 continue
                             look_at_galaxy()
@@ -1362,6 +1405,12 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     rescanned = True
                     if outcome.get("reason") == "cancel_requested":
                         break
+                    # Far rocks in this view, nothing wanted found, no rock for half the dry time:
+                    # fly there now, while the pass's points still match the view (a turn makes
+                    # them stale; live, the last views before a dry end showed none).
+                    if (spot.get("far") and not prefer[0]
+                            and time.monotonic() - last_rock[0] > dry_seconds / 2 and transit()):
+                        rescanned, empty_moves = False, 0
                     continue
                 rescanned, empty_moves = False, 0
                 entry = {"identity": target["identity"], "resource": target["resource"],

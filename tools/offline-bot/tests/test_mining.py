@@ -302,7 +302,8 @@ class MiningTests(unittest.TestCase):
     def test_no_flight_starts_before_the_hull_is_full(self):
         # The user: mine on while the hull regenerates, but do not move until it is full.
         with scratch_directory() as directory:
-            field = Field({(900, 500): {"identity": "asteroid:hp:4000", "distance": 240, "hp": 900, "resource": "Tylium"}})
+            field = LaserField({(900, 500): {"identity": "asteroid:hp:4000", "distance": 240, "hp": 900,
+                                             "resource": "Tylium", "reach": {2, 3}}})
             field.hull, original, started, full_at, thrust_at = 4000, field.observe, time.monotonic(), [None], [None]
             def regenerating():
                 if time.monotonic() - started > 1.5 and field.hull < 5005:
@@ -311,7 +312,7 @@ class MiningTests(unittest.TestCase):
                     thrust_at[0] = time.monotonic()
                 return original()
             field.observe = regenerating
-            result, _ = self.run_mining(directory, field, targets=1)
+            result, _ = self.run_mining(directory, field, targets=1, laser_slots=(2, 3), read_slots=field.read_slots)
             self.assertEqual(result["mined"], {"Tylium": 1})
             self.assertIsNotNone(thrust_at[0])
             self.assertGreaterEqual(thrust_at[0], full_at[0], "thrust only once the hull was full")
@@ -503,6 +504,44 @@ class MiningTests(unittest.TestCase):
             jump = [row for row in result["loop"]["decisions"] if row["kind"] == "beacon_jump"]
             self.assertEqual(jump[0]["done"], True)
 
+    def test_after_a_jump_that_gave_no_rock_the_run_does_not_jump_again(self):
+        # Live in Hatir: the beacon sat in open space 7 km from the belt; each jump lands there.
+        from pathlib import Path
+        from bsgo_offline.galaxy_map import beacon_point, sector_point
+        fixtures = Path(__file__).parent / "fixtures" / "galaxy_map"
+        def frame_with(name):
+            frame = Image.new("RGB", (2560, 1440), (230, 60, 50))
+            with Image.open(fixtures / name) as piece:
+                frame.paste(piece.convert("RGB"), (1100, 330))
+            return frame
+        card, bare = frame_with("hatir-card-2560-at-1100-330.png"), frame_with("hatir-no-card-2560-at-1100-330.png")
+        scale = 1440 / 1665
+        hatir = sector_point((2560, 1440), scale, "HATIR")
+        row = beacon_point(hatir, scale)
+        with scratch_directory() as directory:
+            field = Field({})
+            state = {"card": False, "jumps": 0, "closed_n": 0}
+            def on_click(point):
+                if tuple(point) == hatir:
+                    state["card"] = True
+                elif state["card"] and tuple(point) == row:
+                    state.update(card=False, jumps=state["jumps"] + 1)
+                else:
+                    Field.on_click(field, point)
+            def frame():
+                keys = field.dispatcher.keys if field.dispatcher else []
+                if keys.count("N") % 2 == 0:
+                    state["card"] = False
+                    return Image.new("RGB", (2560, 1440))
+                return card.copy() if state["card"] else bare.copy()
+            with patch("bsgo_offline.mining.read_sector", return_value="HATIR"):
+                result, _ = self.run_mining(directory, field, frame=frame, dry_seconds=.5, jump_seconds=.1,
+                                            roam_moves=0,
+                                            dispatcher_hook=lambda d: setattr(d, "on_click", on_click))
+            self.assertEqual(state["jumps"], 1, "one jump, then none: the jump gave no rock")
+            jumps = [row for row in result["loop"]["decisions"] if row["kind"] == "beacon_jump"]
+            self.assertEqual(jumps[-1].get("reason"), "last_jump_gave_no_rock")
+
     def test_no_click_goes_while_a_game_dialog_shows(self):
         # Live at the Hatir beacon: a squadron invitation (No / Yes) came up under the clicks.
         from test_dialogs import frame as dialog_frame
@@ -522,6 +561,40 @@ class MiningTests(unittest.TestCase):
             self.assertIn("dialog_gone", kinds)
             self.assertTrue((directory / "run" / "mining" / "dialog.png").exists())
             self.assertEqual(clicks_while_shown, [], "no click while the dialog showed")
+
+    def test_with_nothing_in_reach_the_run_flies_to_a_far_rock_a_pass_saw_and_mines_on(self):
+        # Live in Hatir: the beacon sat in open space 7 km from the belt; a pass saw rocks out there.
+        with scratch_directory() as directory:
+            field = LaserField({(900, 300): {"identity": "asteroid:hp:4000", "distance": 400, "hp": 900,
+                                             "resource": "Tylium", "reach": {2, 3}}})
+            far = {"reason": "visible_pass_complete", "visible_scan": {"rows": [
+                {"point": [900, 300], "status": "outside_scanner_range", "distance": 400}]}}
+            result, _ = self.run_mining(directory, field, scans=lambda: far, targets=1, roam_moves=0,
+                                        laser_slots=(2, 3), read_slots=field.read_slots)
+            kinds = [row["kind"] for row in result["loop"]["decisions"]]
+            self.assertIn("transit", kinds)
+            self.assertEqual(result["mined"], {"Tylium": 1}, kinds)
+            end = next(row for row in result["loop"]["decisions"] if row["kind"] == "transit_end")
+            self.assertEqual(end["outcome"], "in_range")
+
+    def test_far_rocks_one_view_saw_are_flown_to_before_the_view_turns_away(self):
+        # Live in Hatir: views with far rocks came early; the last ones before the dry end had none,
+        # and a turned view's points no longer match.
+        with scratch_directory() as directory:
+            field = LaserField({(900, 300): {"identity": "asteroid:hp:4000", "distance": 400, "hp": 900,
+                                             "resource": "Tylium", "reach": {2, 3}}})
+            passes = []
+            def scans():
+                passes.append(1)
+                time.sleep(1.1)
+                rows = [{"point": [900, 300], "status": "outside_scanner_range", "distance": 400}] if len(passes) == 1 else []
+                return {"reason": "visible_pass_complete", "visible_scan": {"rows": rows}}
+            result, _ = self.run_mining(directory, field, scans=scans, targets=1, dry_seconds=2.,
+                                        laser_slots=(2, 3), read_slots=field.read_slots)
+            kinds = [row["kind"] for row in result["loop"]["decisions"]]
+            self.assertEqual(result["mined"], {"Tylium": 1}, kinds)
+            self.assertLess(kinds.index("transit"), kinds.index("lasers_on"))
+            self.assertEqual(len(passes), 1, "flown to from the view that saw it")
 
     def test_a_hull_drop_with_no_ram_line_is_still_an_attack(self):
         with scratch_directory() as directory:
