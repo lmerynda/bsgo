@@ -332,9 +332,12 @@ class RewardLog:
 
     @staticmethod
     def _overlap(before, now):
-        """How many lines at the top of `now` are the last ones of `before`, scrolled up or still."""
+        """How many lines at the top of `now` are the last ones of `before`, scrolled up or still.
+        An item name that did not read on one of the two frames matches any: live at 2560, one
+        "Water" read as unknown for a frame and the line counted as new twice."""
         for count in range(min(len(before), len(now)), 0, -1):
-            if all(old["amount"] == line["amount"] and old["item"] == line["item"] and line["top"] <= old["top"]
+            if all(old["amount"] == line["amount"] and line["top"] <= old["top"]
+                   and (old["item"] == line["item"] or None in (old["item"], line["item"]))
                    for old, line in zip(before[-count:], now[:count])):
                 return count
         return 0

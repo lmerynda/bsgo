@@ -127,6 +127,19 @@ class RewardLogTests(unittest.TestCase):
             log.see(frame("line-water-2834.png", top=1600))
             self.assertEqual(log.totals, {"Water": 2 * 2834})
 
+    def test_a_line_whose_name_does_not_read_on_one_frame_is_not_a_new_rock(self):
+        # Live at 2560: "+ 7721 X Water" read once as an unknown item, then as Water again, and was
+        # counted three times, so the next rock took an old line's amount.
+        with scratch_directory() as directory:
+            log = RewardLog(directory)
+            log.see(Image.new("RGB", (3840, 2160)))
+            log.see(frame("line-water-2834.png", top=1600))
+            with unittest.mock.patch("bsgo_offline.combat_log._known_words", return_value={}):
+                log.see(frame("line-water-2834.png", top=1564))
+            log.see(frame("line-water-2834.png", top=1528))
+            self.assertEqual(log.lines, 1)
+            self.assertEqual(log.totals, {"Water": 2834})
+
     def test_what_the_log_showed_before_the_run_is_not_counted(self):
         with scratch_directory() as directory:
             log = RewardLog(directory)
