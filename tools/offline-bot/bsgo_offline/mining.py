@@ -754,7 +754,11 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     thrusting[0] = True
             if now["distance"] <= fire_on and not laser_slots:
                 weapons(True)
-            if (brake_at is not None and now["distance"] <= brake_at
+            # At cruise speed the ship coasts ~45 m after PageDown (live: braked at 999 m at 13.9 m/s,
+            # settled at 953 m), so it brakes just inside firing range: approaches at 15 m/s took
+            # 78 s each when braking at 1 km.
+            near = brake_at if not cruise_speed else max(brake_at or 0, fire_from - 100)
+            if (near is not None and now["distance"] <= near
                     or now["distance"] - speed * speed / (2 * deceleration) <= stop_at):
                 decide("braking", distance=now["distance"], speed=speed)
                 return "in_range"

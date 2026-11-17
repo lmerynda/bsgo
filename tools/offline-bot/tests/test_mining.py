@@ -420,6 +420,18 @@ class MiningTests(unittest.TestCase):
             self.assertGreaterEqual(keys.count("PageUp"), 2, "thrust again after each coast")
             self.assertEqual(result["targets"][0]["approach"], "in_range")
 
+    def test_at_cruise_speed_the_approach_brakes_just_inside_firing_range(self):
+        # Live: braked at 999 m at 13.9 m/s and settled at 953 m; at 15 m/s the ship coasts ~45 m,
+        # so braking at 1 km cost 300 m of slow flight (78 s an approach).
+        with scratch_directory() as directory:
+            field = LaserField({(900, 500): {"identity": "asteroid:hp:4000", "distance": 350, "hp": 900,
+                                             "resource": "Tylium", "reach": {2, 3}}})
+            result, _ = self.run_mining(directory, field, targets=1, cruise_speed=15, laser_slots=(2, 3),
+                                        read_slots=field.read_slots, fire_from=240, fire_on=230, stop_at=10,
+                                        max_target_distance=400)
+            braking = [row for row in result["loop"]["decisions"] if row["kind"] == "braking"]
+            self.assertTrue(120 <= braking[0]["distance"] <= 140, braking)
+
     def test_a_map_left_open_is_closed_at_the_start_though_the_hull_does_not_read(self):
         # Live: the closing N was refused (no hull reading under the map) and the map stayed up.
         from pathlib import Path
@@ -529,9 +541,9 @@ class MiningTests(unittest.TestCase):
             result = run_mining(directory / "run", resources=resources, dispatcher_factory=dispatcher,
                 observe=field.observe, frame=frame or (lambda: Image.new("RGB", (2560, 1440))), pass_runner=scan,
                 configuration={}, profile="test", cancel_file=directory / "cancel",
-                scope="synthetic", fire_from=120, fire_on=100, stop_at=70, max_target_distance=250,
-                stall_seconds=1, turn_seconds=.05, deceleration=10, roam_distance=170,
-                **{"frame_size": (2560, 1440), "yield_delay": 0, "turn_settle": .4, "retreat_seconds": 2, "map_settle": .05,
+                scope="synthetic", stall_seconds=1, turn_seconds=.05, deceleration=10, roam_distance=170,
+                **{"fire_from": 120, "fire_on": 100, "stop_at": 70, "max_target_distance": 250,
+                   "frame_size": (2560, 1440), "yield_delay": 0, "turn_settle": .4, "retreat_seconds": 2, "map_settle": .05,
                    "retreat_calm": .5, **kwargs})
         return result, passes
 
