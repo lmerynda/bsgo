@@ -88,7 +88,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                retreat_seconds=150., retreat_calm=8., close_range=800, platform_range=3500, turn_clicks=10,
                laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None, scan_while_mining=True,
                scan_every=20., galaxy_look=True, map_settle=2.5, max_reaims=2, dry_seconds=300.,
-               mend_seconds=600., dry_window=600., dry_rocks=5):
+               mend_seconds=600., dry_window=600., dry_rocks=5, yellow_resumes=3):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns).
 
@@ -162,6 +162,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     retreating = {"on": False}  # a threat's retreat: its turn and thrust pass the hull gate
     bumped = {"on": False}  # a ram (watch): the flight under way stops
     next_scan = [0.]  # when a volley may run its next scan pass (scan_while_mining)
+    resumed = [0]  # retreats from a yellow label that the run mined on after (yellow_resumes at most)
     last_rock = [time.monotonic()]  # the latest rock mined (or the start): `dry_seconds` without one ends the run
     began, rock_times = [time.monotonic()], []  # fewer than `dry_rocks` in `dry_window` s ends it too
     limits = {"resources": list(resources), "fire_on": fire_on, "stop_at": stop_at,
@@ -1132,124 +1133,142 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         rewards.switch(capture, lambda x, y: click(x, y, "combat_log_tab"))
         rescanned, empty_moves, restarts = False, 0, 0
         while not canceled() and (targets is None or len(result["targets"]) < targets):
-            # No wait for energy: the user mines on low energy, which comes back in the breaks.
-            check_threats()
-            if not hull_ok_now(latest()) and not mend():
-                break
-            publish("choosing")
-            target = pick_target()
-            if target is None:
-                now = time.monotonic()
-                recent = sum(at > now - dry_window for at in rock_times)
-                if now - last_rock[0] > dry_seconds or now - began[0] > dry_window and recent < dry_rocks:
-                    # The user: when we run out of asteroids, jump to the beacon (they reset).
-                    # Live in Hatir, a spot mined for 75 min gave 0.5 rocks a minute, never quite none.
-                    decide("field_dry", minutes=round((now - last_rock[0]) / 60, 1), recent=recent)
-                    look_at_galaxy()
-                    result.update(state="recorded", reason="field_dry")
-                    break
-                if rescanned:
-                    # Look all around before flying anywhere: moves cost more time than turns.
-                    if spot["turning"] and spot["turns"] < turn_views:
-                        if turn():
-                            rescanned = False
-                            continue
-                        spot["turning"] = False  # all around, or turning does not change the view here
-                    if empty_moves >= roam_moves:
-                        look_at_galaxy()
-                        result.update(state="recorded", reason="no_targets_in_reach")
-                        break
-                    if not regenerate():
-                        break
-                    decide("none_after_scan", moves=empty_moves + 1, turns=spot["turns"], scanned=spot["scanned"])
-                    if not roam():
-                        # No cluster on this plane: pitch up, then down twice (back, then below),
-                        # looking all around after each. Live, eight turns showed empty sky while
-                        # big rocks sat above the view.
-                        if spot["pitches"] < 3 and turn(toward=lambda image: pitch_point(
-                                image, up=spot["pitches"] == 0), released=True):
-                            spot.update(pitches=spot["pitches"] + 1, turns=0, first=None, turning=True)
-                            decide("pitched", up=spot["pitches"] == 1)
-                            rescanned = False
-                            continue
-                        look_at_galaxy()
-                        result.update(state="recorded", reason="no_rocks_in_view")
-                        break
-                    empty_moves += 1
-                    rescanned = False
-                    continue
-                decide("no_scanned_rock")
-                image = capture()
-                if image is not None and too_bright(image) and spot["dark_turns"] < 3:
-                    # Bright nebula or rock behind the HUD: no reading holds there. Face darker sky first.
-                    spot["dark_turns"] += 1
-                    decide("darker_view", brightness=view_brightness(image), card=card_brightness(image))
-                    if turn(toward=darkest_turn_point):
-                        continue
-                publish("scanning")
-                # A wanted rock scanned in firing range ends the pass: mine it now, scan the rest later.
-                outcome = scan_pass(lambda row: row.get("resource") in resources
-                                    and (row.get("distance") or 1e9) <= fire_from)
-                if "not foreground" in str(outcome.get("reason")) and not canceled():
-                    decide("scan_again", reason="game_not_in_front")
-                    continue  # the pass lost the game's focus: wait for it and scan again
-                if outcome.get("reason") in ("view_changed_restart_scan", "fresh_stopped_scene_with_half_hull_required") \
-                        and restarts < 3 and not canceled():
-                    # Live: a passing ship ended the pass after one rock, and a pass that
-                    # could not read a still scene was refused; both times the run roamed
-                    # away from rocks it had not scanned.
-                    restarts += 1
-                    decide("scan_again", reason=outcome.get("reason"))
-                    time.sleep(1.)
-                    continue
-                restarts = 0
-                learn(outcome)
-                rescanned = True
-                if outcome.get("reason") == "cancel_requested":
-                    break
-                continue
-            rescanned, empty_moves = False, 0
-            entry = {"identity": target["identity"], "resource": target["resource"],
-                     "distance": target["distance"], "hp": target["hp"]}
-            result["targets"].append(entry)
-            current[0] = {"resource": target["resource"], "distance": target["distance"]}
-            decide("picked", resource=target["resource"], distance=round(target["distance"]),
-                   approach=target["distance"] > fire_from)
-            if target["distance"] > fire_from:
-                publish("approaching", distance=target["distance"])
-                entry["approach"] = approach(target)
-                stop_ship()
-                rest = selected(latest())
-                entry["settled_m"] = rest["distance"] if rest else None
-                decide("settled", distance=entry["settled_m"], aim=round(stop_at))
-                if entry["approach"] not in ("in_range",):
-                    weapons(False)
-                    tried.append(target["identity"])
-                    skipped[entry["approach"]] += 1
-                    decide("skipped", step="approaching", outcome=entry["approach"], resource=target["resource"])
-                    current[0] = None
-                    continue
-                decide("in_range", resource=target["resource"])
-            if laser_slots:
+            try:
+                # No wait for energy: the user mines on low energy, which comes back in the breaks.
+                check_threats()
                 if not hull_ok_now(latest()) and not mend():
                     break
-                volley(target, entry)
+                publish("choosing")
+                target = pick_target()
+                if target is None:
+                    now = time.monotonic()
+                    recent = sum(at > now - dry_window for at in rock_times)
+                    if now - last_rock[0] > dry_seconds or now - began[0] > dry_window and recent < dry_rocks:
+                        # The user: when we run out of asteroids, jump to the beacon (they reset).
+                        # Live in Hatir, a spot mined for 75 min gave 0.5 rocks a minute, never quite none.
+                        decide("field_dry", minutes=round((now - last_rock[0]) / 60, 1), recent=recent)
+                        look_at_galaxy()
+                        result.update(state="recorded", reason="field_dry")
+                        break
+                    if rescanned:
+                        # Look all around before flying anywhere: moves cost more time than turns.
+                        if spot["turning"] and spot["turns"] < turn_views:
+                            if turn():
+                                rescanned = False
+                                continue
+                            spot["turning"] = False  # all around, or turning does not change the view here
+                        if empty_moves >= roam_moves:
+                            look_at_galaxy()
+                            result.update(state="recorded", reason="no_targets_in_reach")
+                            break
+                        if not regenerate():
+                            break
+                        decide("none_after_scan", moves=empty_moves + 1, turns=spot["turns"], scanned=spot["scanned"])
+                        if not roam():
+                            # No cluster on this plane: pitch up, then down twice (back, then below),
+                            # looking all around after each. Live, eight turns showed empty sky while
+                            # big rocks sat above the view.
+                            if spot["pitches"] < 3 and turn(toward=lambda image: pitch_point(
+                                    image, up=spot["pitches"] == 0), released=True):
+                                spot.update(pitches=spot["pitches"] + 1, turns=0, first=None, turning=True)
+                                decide("pitched", up=spot["pitches"] == 1)
+                                rescanned = False
+                                continue
+                            look_at_galaxy()
+                            result.update(state="recorded", reason="no_rocks_in_view")
+                            break
+                        empty_moves += 1
+                        rescanned = False
+                        continue
+                    decide("no_scanned_rock")
+                    image = capture()
+                    if image is not None and too_bright(image) and spot["dark_turns"] < 3:
+                        # Bright nebula or rock behind the HUD: no reading holds there. Face darker sky first.
+                        spot["dark_turns"] += 1
+                        decide("darker_view", brightness=view_brightness(image), card=card_brightness(image))
+                        if turn(toward=darkest_turn_point):
+                            continue
+                    publish("scanning")
+                    # A wanted rock scanned in firing range ends the pass: mine it now, scan the rest later.
+                    outcome = scan_pass(lambda row: row.get("resource") in resources
+                                        and (row.get("distance") or 1e9) <= fire_from)
+                    if "not foreground" in str(outcome.get("reason")) and not canceled():
+                        decide("scan_again", reason="game_not_in_front")
+                        continue  # the pass lost the game's focus: wait for it and scan again
+                    if outcome.get("reason") in ("view_changed_restart_scan", "fresh_stopped_scene_with_half_hull_required") \
+                            and restarts < 3 and not canceled():
+                        # Live: a passing ship ended the pass after one rock, and a pass that
+                        # could not read a still scene was refused; both times the run roamed
+                        # away from rocks it had not scanned.
+                        restarts += 1
+                        decide("scan_again", reason=outcome.get("reason"))
+                        time.sleep(1.)
+                        continue
+                    restarts = 0
+                    learn(outcome)
+                    rescanned = True
+                    if outcome.get("reason") == "cancel_requested":
+                        break
+                    continue
+                rescanned, empty_moves = False, 0
+                entry = {"identity": target["identity"], "resource": target["resource"],
+                         "distance": target["distance"], "hp": target["hp"]}
+                result["targets"].append(entry)
+                current[0] = {"resource": target["resource"], "distance": target["distance"]}
+                decide("picked", resource=target["resource"], distance=round(target["distance"]),
+                       approach=target["distance"] > fire_from)
+                if target["distance"] > fire_from:
+                    publish("approaching", distance=target["distance"])
+                    entry["approach"] = approach(target)
+                    stop_ship()
+                    rest = selected(latest())
+                    entry["settled_m"] = rest["distance"] if rest else None
+                    decide("settled", distance=entry["settled_m"], aim=round(stop_at))
+                    if entry["approach"] not in ("in_range",):
+                        weapons(False)
+                        tried.append(target["identity"])
+                        skipped[entry["approach"]] += 1
+                        decide("skipped", step="approaching", outcome=entry["approach"], resource=target["resource"])
+                        current[0] = None
+                        continue
+                    decide("in_range", resource=target["resource"])
+                if laser_slots:
+                    if not hull_ok_now(latest()) and not mend():
+                        break
+                    volley(target, entry)
+                    current[0] = None
+                    continue
+                entry["outcome"] = mine(target)
+                weapons(False)
+                if entry["outcome"] == "mined":
+                    entry["mined_at"] = round(time.time(), 1)
+                    mined[target["resource"]] += 1
+                    last_rock[0] = time.monotonic()
+                    rock_times.append(last_rock[0])
+                    entry["yield"] = read_yield(target["resource"])
+                    decide("mined", resource=target["resource"], amount=entry["yield"])
+                else:
+                    tried.append(target["identity"])
+                    skipped[entry["outcome"]] += 1
+                    decide("skipped", step="mining", outcome=entry["outcome"], resource=target["resource"])
                 current[0] = None
-                continue
-            entry["outcome"] = mine(target)
-            weapons(False)
-            if entry["outcome"] == "mined":
-                entry["mined_at"] = round(time.time(), 1)
-                mined[target["resource"]] += 1
-                last_rock[0] = time.monotonic()
-                rock_times.append(last_rock[0])
-                entry["yield"] = read_yield(target["resource"])
-                decide("mined", resource=target["resource"], amount=entry["yield"])
-            else:
-                tried.append(target["identity"])
-                skipped[entry["outcome"]] += 1
-                decide("skipped", step="mining", outcome=entry["outcome"], resource=target["resource"])
-            current[0] = None
+            except Threat as exc:
+                # A yellow label far enough off: retreat, then mine on where the flight ended. Live in
+                # Hatir, a planetoid's own distance label reads as a yellow NPC (166, 132, 40) and
+                # ended runs at 1 rock a minute; a real platform is left behind all the same.
+                if not (exc.marker and exc.marker.get("colour") == "yellow") or resumed[0] >= yellow_resumes \
+                        or canceled():
+                    raise
+                resumed[0] += 1
+                decide("threat", reason=str(exc), resumed=resumed[0])
+                retreat(exc.marker)
+                guard.update(on=True, looked=0., enemies=[])
+                guard["hull"].clear()
+                guard["drain"].clear()
+                stop_ship()
+                spot.update(turns=0, scanned=0, first=None, turning=True, dark_turns=0, pitches=0, skip=[])
+                rescanned, empty_moves = False, 0
+                current[0] = None
         else:
             result.update(state="recorded", reason="stopped" if canceled() else "target_limit_reached")
         if result["reason"] == "not_started":

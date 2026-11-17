@@ -730,7 +730,7 @@ class MiningTests(unittest.TestCase):
                 # In view (and in range) until two turn clicks; never seen again behind the ship.
                 return [{"x": 1500, "y": 900, "distance": 3450, "colour": "yellow"}] if len(turns) < 2 else []
             with patch("bsgo_offline.mining.enemy_markers", side_effect=marker):
-                result, _ = self.run_mining(directory, field, roam_moves=1, retreat_seconds=60)
+                result, _ = self.run_mining(directory, field, roam_moves=1, retreat_seconds=60, yellow_resumes=0)
             self.assertEqual(result["reason"], "hostile_near: yellow enemy at 3450 m")
             turns = [point for point, button in field.dispatcher.buttons if button == "right"]
             self.assertEqual(turns, [(563, 533)] * 4, "out of view after 2, then 2 more, all on the far side")
@@ -780,6 +780,23 @@ class MiningTests(unittest.TestCase):
                 result, _ = self.run_mining(directory, field, roam_moves=1)
             self.assertEqual(result["reason"], "hostile_near: yellow enemy at 2849 m")
             self.assertIn("retreated", [row["kind"] for row in result["loop"]["decisions"]])
+
+    def test_after_retreating_from_a_yellow_label_the_run_mines_on(self):
+        # Live in Hatir: a planetoid's own distance label read as a yellow NPC and ended a run that
+        # was mining 1 rock a minute.
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 60, "hp": 900, "resource": "Tylium"}})
+            started = time.monotonic()
+            def labels(image, scale):
+                return [{"x": 56, "y": 878, "distance": 3392, "colour": "yellow"}] \
+                    if time.monotonic() - started < 1.5 else []
+            with patch("bsgo_offline.mining.enemy_markers", side_effect=labels):
+                result, _ = self.run_mining(directory, field, targets=1, threat_every=.05)
+            self.assertEqual(result["mined"], {"Tylium": 1})
+            kinds = [row["kind"] for row in result["loop"]["decisions"]]
+            self.assertLess(kinds.index("retreated"), kinds.index("picked"))
+            self.assertEqual([row.get("resumed") for row in result["loop"]["decisions"] if row["kind"] == "threat"], [1])
+            self.assertTrue(result["final_stop_observed"])
 
     def test_the_selected_rocks_gold_label_is_not_a_yellow_enemy(self):
         # Live in Hatir: the game draws the selected rock's bracket and distance in gold; the
