@@ -218,6 +218,38 @@ class WingmanTests(unittest.TestCase):
         dispatcher.stop.assert_called_once()
         self.assertFalse(self.wingman.status()["control"]["enabled"])
 
+    def test_close_map_presses_n_only_while_the_galaxy_map_shows(self):
+        # Live: Auto-mine's closing N was refused under the map, and with the HUD hidden no
+        # routine could start; the map is closed from Wingman instead.
+        from pathlib import Path
+        from PIL import Image
+        fixtures = Path(__file__).parent / "fixtures" / "galaxy_map"
+        with Image.open(fixtures / "map-open-4k.png") as image:
+            galaxy = image.convert("RGB")
+        with Image.open(fixtures / "flight-hatir-2560.png") as image:
+            flight = image.convert("RGB")
+        dispatcher = Mock()
+        dispatcher.dispatch.return_value = SimpleNamespace(outcome="injected")
+        dispatcher.stop.return_value = True
+        presses = lambda: [call.args[0].key for call in dispatcher.dispatch.call_args_list
+                           if call.args[0].kind == "key_down"]
+        class Source:
+            def next_sample(self, stop):
+                return SimpleNamespace(to_image=lambda: (galaxy if not presses() else flight).copy())
+            def close(self):
+                pass
+        runner = GuardedManualRoutines(source_factory=lambda interval: Source(), recognizer_factory=None,
+            dispatcher_factory=lambda backend, journal: dispatcher, profile="largehud-20261003",
+            window_id="42:17", frame_size=(4, 3), scope="synthetic")
+        self.game.close_map = lambda: runner.close_map(settle=0)
+        reply = self.wingman.post("/api/startup", {"action": "close_map"})
+        self.assertTrue(reply["accepted"], reply)
+        self.assertEqual(reply["reason"], "map_closed")
+        self.assertEqual(presses(), ["N"])
+        reply = self.wingman.post("/api/startup", {"action": "close_map"})
+        self.assertEqual(reply["reason"], "map_not_open")
+        self.assertEqual(presses(), ["N"], "no map, no key: N would open it")
+
     def test_stop_movement_lets_running_navigation_brake_on_cancel(self):
         self.game.stop_movement = Mock()
         reply = self.wingman.start("auto_mine", resources=["Water"])

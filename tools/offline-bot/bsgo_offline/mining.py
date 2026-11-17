@@ -42,7 +42,7 @@ from .combat_log import RewardLog, rammed
 from .sector import read_sector
 from .selected_scan_vision import read_selected_marker
 from .factions import enemy_markers
-from .galaxy_map import map_shown
+from .galaxy_map import map_shown, sector_point
 from .program import stopped_by
 from .visible_scan_vision import (card_brightness, darkest_turn_point, dense_heading, pitch_point, same_view, scanned_rocks,
                                   too_bright, turn_point, view_brightness, view_fingerprint)
@@ -164,6 +164,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     g_on = {"on": False}  # G pressed on (all weapons; never in the per-laser mode)
     retreating = {"on": False}  # a threat's retreat: its turn and thrust pass the hull gate
     bumped = {"on": False}  # a ram (watch): the flight under way stops
+    galaxy = {"open": False}  # the galaxy map is up (look_at_galaxy, or found open at the start)
     next_scan = [0.]  # when a volley may run its next scan pass (scan_while_mining)
     resumed = [0]  # retreats from a yellow label that the run mined on after (yellow_resumes at most)
     last_rock = [time.monotonic()]  # the latest rock mined (or the start): `dry_seconds` without one ends the run
@@ -450,6 +451,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
 
     # Clicks, thrust and G on need a fresh image with at least half the hull; G off and PageDown always go.
     def allowed(record):
+        if galaxy["open"] and (record.key in ("N", "Escape") or record.kind == "mouse_click"):
+            return True  # the map hides the HUD: live, its closing N was refused and left it open
         if retreating["on"] and (record.kind == "mouse_click" or record.key == "PageUp"):
             return True  # a retreat goes whatever the hull reads
         if record.key == "PageDown" or (record.key == "G" and g_on["on"]) or (
@@ -977,21 +980,38 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         time.sleep(map_settle)
         image = capture()
         shown = map_shown(image)
+        galaxy["open"] = shown
         try:
             if image is not None:
                 image.save(diagnostic.directory / "galaxy-map.png")
         except OSError:
             pass  # evidence only
-        if shown:
-            press("N")
+        point = sector_point(image.size, field(latest(), "hud_scale") and field(latest(), "hud_scale").get("scale")
+                             or image.size[1] / 1665, result.get("sector")) if shown and image is not None else None
+        if point:
+            # The sector's card (distance, Jump to: Sector / Beacon), to measure the jump from.
+            click(point[0], point[1], "galaxy_own_sector")
             time.sleep(map_settle)
-            if map_shown(capture()):
-                press("Escape")
-                time.sleep(map_settle)
-        closed = not map_shown(capture())
-        decide("galaxy_map", shown=shown, closed=closed)
+            card = capture()
+            try:
+                if card is not None:
+                    card.save(diagnostic.directory / "galaxy-card.png")
+            except OSError:
+                pass
+        closed = close_galaxy() if shown else True
+        decide("galaxy_map", shown=shown, closed=closed, sector=result.get("sector"), clicked=point)
         if not closed:
             raise RuntimeError("galaxy_map_left_open")
+
+    def close_galaxy():
+        """N closes the map, else Escape; True once it is gone."""
+        for key in ("N", "Escape"):
+            press(key)
+            time.sleep(map_settle)
+            if not map_shown(capture()):
+                galaxy["open"] = False
+                return True
+        return False
 
     def scan_pass(stop_when, skip=()):
         """One visible scan pass from here; `stop_when(row)` ends it on a rock to mine now."""
@@ -1133,6 +1153,14 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
 
     try:
         diagnostic.attach(worker=None, store=None, coordinator=None, backend=backend)
+        if map_shown(capture()):
+            # Left open (live: a closing N refused), it hides the HUD: nothing reads until it closes.
+            galaxy["open"] = True
+            dispatcher = dispatcher_factory(backend, diagnostic.journal)
+            diagnostic.attach_dispatcher(dispatcher)
+            dispatcher.start()
+            decide("galaxy_map_closed_at_start", closed=close_galaxy())
+            time.sleep(1.)
         start = latest()
         if field(start, "speed") != 0:
             raise RuntimeError("stopped_ship_with_half_hull_required")
@@ -1141,9 +1169,10 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             result["sector"] = read_sector(capture())
         except Exception:
             result["sector"] = None
-        dispatcher = dispatcher_factory(backend, diagnostic.journal)
-        diagnostic.attach_dispatcher(dispatcher)
-        dispatcher.start()
+        if dispatcher is None:
+            dispatcher = dispatcher_factory(backend, diagnostic.journal)
+            diagnostic.attach_dispatcher(dispatcher)
+            dispatcher.start()
         rewards.switch(capture, lambda x, y: click(x, y, "combat_log_tab"))
         rescanned, empty_moves, restarts = False, 0, 0
         while not canceled() and (targets is None or len(result["targets"]) < targets):

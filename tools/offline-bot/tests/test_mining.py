@@ -420,6 +420,30 @@ class MiningTests(unittest.TestCase):
             self.assertGreaterEqual(keys.count("PageUp"), 2, "thrust again after each coast")
             self.assertEqual(result["targets"][0]["approach"], "in_range")
 
+    def test_a_map_left_open_is_closed_at_the_start_though_the_hull_does_not_read(self):
+        # Live: the closing N was refused (no hull reading under the map) and the map stayed up.
+        from pathlib import Path
+        with Image.open(Path(__file__).parent / "fixtures" / "galaxy_map" / "map-open-4k.png") as image:
+            galaxy = image.convert("RGB")
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 60, "hp": 900, "resource": "Tylium"}})
+            original = field.observe
+            def hidden():
+                keys = field.dispatcher.keys if field.dispatcher else []
+                if keys.count("N") % 2 == 0 and "Escape" not in keys:
+                    field.hull = None  # the map covers the HUD
+                else:
+                    field.hull = 5005
+                return original()
+            field.observe = hidden
+            def frame():
+                keys = field.dispatcher.keys if field.dispatcher else []
+                closed = keys.count("N") % 2 == 1 or "Escape" in keys
+                return Image.new("RGB", (2560, 1440)) if closed else galaxy.copy()
+            result, _ = self.run_mining(directory, field, frame=frame, targets=1)
+            self.assertEqual(result["mined"], {"Tylium": 1}, result["reason"])
+            self.assertEqual(field.dispatcher.keys[0], "N")
+
     def test_a_hull_drop_with_no_ram_line_is_still_an_attack(self):
         with scratch_directory() as directory:
             field = Field({(900, 500): {"identity": "asteroid:hp:4000", "distance": 240, "hp": 900, "resource": "Tylium"}})

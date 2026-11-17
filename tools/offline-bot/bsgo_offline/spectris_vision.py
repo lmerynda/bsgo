@@ -135,6 +135,11 @@ def _labels(mask, scale, font):
     return found
 
 
+# The client's edges, as zero-width rectangles for `_cut`: a label running off the screen is cut
+# too. Live in Hatir, an NPC's "3637" at the right edge read as 363 m and stopped a run.
+EDGES = ((0., 0., 0., 1.), (1., 0., 1., 1.), (0., 0., 1., 0.), (0., 1., 1., 1.))
+
+
 def _cut(box, rects, size, gap):
     """Whether a label box ends within `gap` px of a masked rectangle (shares of the client):
     its digits may run on under the HUD, so the number read is cut (a "4392" read as "392")."""
@@ -194,7 +199,7 @@ def colour_markers(image, scale, colour, font=None):
             continue
         for left, label_top, right, label_bottom, distance in _labels(mask[top:bottom], scale, font):
             box = (left, top + label_top, right, top + label_bottom)
-            if _cut(box, PANELS + NO_CLICK, (width, height), 8 * scale):
+            if _cut(box, PANELS + NO_CLICK + EDGES, (width, height), 8 * scale):
                 continue
             if distance < 1000:
                 # Three digits among other labels are a longer number partly covered: live, in a
@@ -233,7 +238,7 @@ def hostile_markers(image, scale, font=None, colour="yellow", *, diagnostics=Non
             continue
         for left, label_top, right, label_bottom, distance in _labels(mask[top:bottom], scale, font):
             counts["labels_read"] += 1
-            if _cut((left, top + label_top, right, top + label_bottom), PANELS, (width, height), 8 * scale):
+            if _cut((left, top + label_top, right, top + label_bottom), PANELS + EDGES, (width, height), 8 * scale):
                 counts["clipped_at_hud"] += 1
                 continue
             count, centre = _icon(rgb, int(round((left + right) / 2)), top + label_top, scale, colour)

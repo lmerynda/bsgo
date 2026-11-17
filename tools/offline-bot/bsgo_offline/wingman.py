@@ -163,7 +163,7 @@ def main(argv=None):
     p.add_argument("--port", type=int, default=None, help="default: the launcher's recorded URL, else 8765")
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("status")
-    for name in ("fit", "retry", "enable", "pause"): sub.add_parser(name)
+    for name in ("fit", "retry", "enable", "pause", "closemap"): sub.add_parser(name)
     shot = sub.add_parser("shot"); shot.add_argument("path")
     shot.add_argument("--crop", type=int, nargs=4, metavar=("L", "T", "R", "B"))
     for name in ("start", "stop"):
@@ -192,6 +192,7 @@ def main(argv=None):
     elif args.command == "fit": out = w.post("/api/startup", {"action": "fit_game_window"})
     elif args.command == "retry": out = w.post("/api/startup", {"action": "retry_connection"})
     elif args.command == "pause": out = w.post("/api/startup", {"action": "pause_manual_actions"})
+    elif args.command == "closemap": out = w.post("/api/startup", {"action": "close_map"})
     elif args.command == "enable": out = w.enable()
     elif args.command == "shot": out = w.shot(args.path, args.crop)
     elif args.command == "resources": out = w.resources(args.names)

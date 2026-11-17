@@ -733,6 +733,7 @@ dashboard URL from `logs/mining/dashboard-launcher/listener.json`.
 | `status` | Phase, game window, action control, each routine's state, and the target and scan readings, as JSON |
 | `shot PATH [--crop L T R B]` | Screenshot of the game's client area |
 | `fit`, `retry`, `enable`, `pause` | Fit the window, retry the connection, enable or pause actions |
+| `closemap` | Close the galaxy map when it shows (N, else Escape), while Wingman is idle; nothing is pressed when it does not |
 | `start ROUTINE [--wait S]` | Bring the game to the front, enable actions, take the current still-scene token and start the routine, as an F9-F11 press does; `--wait` waits for it to finish |
 | `stop ROUTINE` | Stop it |
 
@@ -1200,15 +1201,19 @@ it (`start auto_mine --resources ...` sets it too). API: `GET`/`POST
   debris are not proposed. Still nothing: it turns in place to the next view (up
   to 8, or a full circle), then flies up to 1 km toward a rock cluster, at most
   five empty moves in a row; with no cluster in view it pitches up, then down.
-  When the run ends with nothing found, it opens the galaxy map (N), keeps it as
-  `mining/galaxy-map.png` and closes it again (`galaxy_map.py`): the beacon jump
-  that resets every asteroid to unscanned is to be built from that picture.
+  When the run ends with nothing found, or the field runs dry (no rock for 5 min, or
+  fewer than 5 in the last 10 min), it opens the galaxy map (N), keeps it as
+  `mining/galaxy-map.png` and closes it again (`galaxy_map.py`; N and Escape pass the
+  hull gate while the map hides the HUD, and a run that starts with the map up closes
+  it first): the beacon jump that resets every asteroid to unscanned is to be built
+  from that picture.
 - **Safety.** Half the hull or less, a hull drop of 200 in 4 s or of 400 in 30 s (live, a Phantom Maul's 12-40 per hit never made 200 in 4 s), or an enemy's
   distance label in range ends the run, the ship stopped and the lasers off.
   Enemies go by marker colour (`factions.py`): we are Cylon, drawn red, so red
   labels are allies and never stop a run; blue (Colonial players) and yellow (NPC
   enemies) are enemies. A label against a HUD panel or the radar and throttle controls
-  is not read: its digits may run on underneath (a "4392" read as "392"). The stop
+  is not read: its digits may run on underneath (a "4392" read as "392"); so is one at
+  the screen's edge (live, "3637" read as 363 m). The stop
   needs the same enemy (its colour, within 500 m) on two looks in a row. A yellow one stops the run within 3.5 km as it is: it may
   be a platform, a powerful stationary NPC with a 2.5 km reach, and the user keeps
   the ship 3.5 km off them. A blue one within 3 km stops it only when near (800 m)
@@ -1231,6 +1236,9 @@ it (`start auto_mine --resources ...` sets it too). API: `GET`/`POST
   threat stop was destroyed by an NPC in 2 minutes, and retreats toward a point
   mirrored through the view's centre (still in front of the ship) closed on a
   platform from 3183 m to 1416 m, where it fired.
+  After a retreat from a yellow label the run stops the ship and mines on from there,
+  up to three times a run (a planetoid's own distance label is the same yellow as an
+  NPC's); a blue label or a fast hull loss still ends it.
   The frame a threat stop was judged on is kept as
   `mining/threat.png` with the labels found in `threat.json`, the only frame a run
   keeps. When the game is not in front it waits for it, up to 5 minutes.

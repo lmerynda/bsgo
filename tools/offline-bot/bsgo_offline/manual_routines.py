@@ -329,6 +329,38 @@ class GuardedManualRoutines:
         legs.append(slow)
         return self._result(legs, slow["state"], slow["reason"])
 
+    def close_map(self, settle=2.):
+        """Close the galaxy map when it is up: N, else Escape, each checked on a fresh capture.
+        With the map over the HUD nothing reads, so no routine can start (live: Auto-mine's
+        closing N was refused and the map stayed up). Nothing is pressed when no map shows."""
+        from threading import Event
+        from .galaxy_map import map_shown
+        def capture():
+            source = self.source_factory(.5)
+            try:
+                sample = source.next_sample(Event())
+                return sample.to_image() if sample is not None else None
+            finally:
+                source.close()
+        if not map_shown(capture()):
+            return {"accepted": True, "reason": "map_not_open"}
+        width, height = self.frame_size
+        for key in ("N", "Escape"):
+            backend = RecordingInputBackend(session_id="manual-close-map", layout_id=self.profile,
+                                            width=width, height=height, record_capacity=8)
+            dispatcher = self.dispatcher_factory(backend, None)
+            backend.press_key(key, reason="manual_close_map")
+            try:
+                delivered = [dispatcher.dispatch(record) for record in backend.drain()]
+            finally:
+                dispatcher.stop()
+            if not all(row.outcome == "injected" for row in delivered):
+                return {"accepted": False, "reason": "close_map_key_not_delivered", "key": key}
+            time.sleep(settle)
+            if not map_shown(capture()):
+                return {"accepted": True, "reason": "map_closed", "key": key}
+        return {"accepted": False, "reason": "map_still_open"}
+
     def stop_movement(self):
         width, height = self.frame_size
         backend = RecordingInputBackend(session_id="manual-stop-movement", layout_id=self.profile,

@@ -780,6 +780,24 @@ class ManualAssistController:
                 job["thread"]=Thread(target=self._run,args=(job,),daemon=True,name="manual-selected-scan-action")
                 job["thread"].start()
 
+    def close_map(self):
+        close = getattr(self.runner, "close_map", None)
+        if not callable(close):
+            return {"accepted": False, "reason": "close_map_unavailable"}
+        with self._lock:
+            if self._closed:
+                return {"accepted": False, "reason": "controller_closed"}
+            if self._job or self._toggle.enabled or self._toggle_thread and self._toggle_thread.is_alive():
+                return {"accepted": False, "reason": "close_map_input_busy"}
+            reason = self.activation_ready()
+            if reason and self.focus_handover_capability is not None:
+                self.focus_handover_capability("close_map")
+                reason = self.activation_ready()
+            if reason and reason != "fresh_stopped_scene_required":
+                return {"accepted": False, "reason": reason}
+            self._tokens.clear()
+            return close()
+
     def stop_movement(self):
         brake = getattr(self.runner, "stop_movement", None)
         if not callable(brake):

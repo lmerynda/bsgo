@@ -33,6 +33,18 @@ class FactionTests(unittest.TestCase):
         self.assertEqual([(m["colour"], m["distance"]) for m in enemy_markers(player_label((166, 132, 40)), 1.2972)],
                          [("yellow", 449)])
 
+    def test_a_label_cut_by_the_screen_edge_is_not_read(self):
+        # Live in Hatir (2560 x 1440): an NPC's "3637" ran off the right edge, read as 363 m and
+        # stopped a run. The real capture's corner, in place on a frame of that size.
+        with Image.open(ROOT / "nov17-2560-npc-3637-cut-at-right-edge.png") as piece:
+            frame = Image.new("RGB", (2560, 1440))
+            frame.paste(piece.convert("RGB"), (2160, 700))
+        self.assertEqual(enemy_markers(frame, 1440 / 1665), [])
+        # The same cut pixels away from the edge read as 363: only the edge tells the number is cut.
+        moved = Image.new("RGB", (2560, 1440))
+        moved.paste(frame.crop((2160, 700, 2560, 960)), (1900, 700))
+        self.assertEqual([m["distance"] for m in enemy_markers(moved, 1440 / 1665)], [363])
+
     def test_a_red_label_reads_but_is_never_an_enemy(self):
         red = player_label((220, 70, 70))
         self.assertEqual([m["distance"] for m in colour_markers(red, 1.2972, "red")], [449])

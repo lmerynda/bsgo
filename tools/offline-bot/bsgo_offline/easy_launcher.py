@@ -319,6 +319,12 @@ class EasyLauncher:
             return {"accepted":False,"reason":"game_connection_not_attached","state":self.actions_snapshot()}
         return controller.stop_action(name,source=source)
 
+    def close_map(self):
+        controller = self._current_controller()
+        if not controller:
+            return {"accepted": False, "reason": "game_connection_not_attached"}
+        return controller.close_map()
+
     def stop_movement(self):
         controller = self._current_controller()
         if not controller:

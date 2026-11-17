@@ -8421,6 +8421,75 @@
      "sheet": "sheet-12.png"
     }
    ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/map-open-4k.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      960,
+      540
+     ],
+     "box": [
+      0,
+      0,
+      960,
+      540
+     ],
+     "sheet": "sheet-13.png"
+    }
+   ],
+   "size": [
+    960,
+    540
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/flight-hatir-2560.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      540,
+      640,
+      360
+     ],
+     "box": [
+      0,
+      0,
+      640,
+      360
+     ],
+     "sheet": "sheet-13.png"
+    }
+   ],
+   "size": [
+    640,
+    360
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/nov17-2560-npc-3637-cut-at-right-edge.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      900,
+      400,
+      260
+     ],
+     "box": [
+      0,
+      0,
+      400,
+      260
+     ],
+     "sheet": "sheet-13.png"
+    }
+   ],
+   "size": [
+    400,
+    260
+   ]
   }
  }
 }
