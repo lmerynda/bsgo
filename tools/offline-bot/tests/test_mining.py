@@ -335,6 +335,46 @@ class MiningTests(unittest.TestCase):
             self.assertEqual(last[-1]["shown"], True)
             self.assertEqual(last[-1]["closed"], True)
 
+    def test_an_approach_that_keeps_flying_away_is_given_up_after_two_reaims(self):
+        # Live in Hatir: five re-aims flew from 1384 m out to 2163 m in 140 s.
+        with scratch_directory() as directory:
+            field = Field({(900, 500): {"identity": "asteroid:hp:4000", "distance": 240, "hp": 900, "resource": "Tylium"}})
+            original = field.observe
+            def away():
+                snapshot = original()
+                rock = field.rocks[(900, 500)]
+                rock["distance"] += 3 * field.speed * .05  # the ship's heading never comes round
+                return snapshot
+            field.observe = away
+            result, _ = self.run_mining(directory, field, targets=1, approach_seconds=30)
+            reaims = [row for row in result["loop"]["decisions"] if row["kind"] == "reaim"]
+            self.assertEqual(len(reaims), 3)
+            self.assertEqual(result["targets"][0]["approach"], "not_closing")
+            self.assertEqual(result["skipped"], {"not_closing": 1})
+
+    def test_no_rock_for_dry_seconds_ends_the_run_as_a_dry_field(self):
+        # Live in Hatir: a spot mined for 75 min gave 0.5 rocks a minute and the run never ended.
+        with scratch_directory() as directory:
+            field = Field({})
+            result, _ = self.run_mining(directory, field, dry_seconds=.5)
+            self.assertEqual(result["reason"], "field_dry")
+            kinds = [row["kind"] for row in result["loop"]["decisions"]]
+            self.assertEqual(kinds[-3:], ["field_dry", "galaxy_map", "ended"])
+
+    def test_below_half_the_hull_the_run_waits_for_it_rather_than_ending(self):
+        # Live in Hatir: a ram left 2411 of 5005 and the next click ended the run.
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 60, "hp": 900, "resource": "Tylium"}})
+            field.hull, original, started = 2400, field.observe, time.monotonic()
+            def regenerating():
+                if time.monotonic() - started > 1.:
+                    field.hull = 5005
+                return original()
+            field.observe = regenerating
+            result, _ = self.run_mining(directory, field, targets=1)
+            self.assertEqual(result["mined"], {"Tylium": 1})
+            self.assertIn("mending", [row["kind"] for row in result["loop"]["decisions"]])
+
     def test_a_hull_drop_with_no_ram_line_is_still_an_attack(self):
         with scratch_directory() as directory:
             field = Field({(900, 500): {"identity": "asteroid:hp:4000", "distance": 240, "hp": 900, "resource": "Tylium"}})

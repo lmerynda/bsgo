@@ -87,7 +87,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                choose=None, hull_drop=200, hull_window=4., hull_drain=400, drain_window=30., threat_every=2., player_range=3000,
                retreat_seconds=150., retreat_calm=8., close_range=800, platform_range=3500, turn_clicks=10,
                laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None, scan_while_mining=True,
-               scan_every=20., galaxy_look=True, map_settle=2.5):
+               scan_every=20., galaxy_look=True, map_settle=2.5, max_reaims=2, dry_seconds=300.,
+               mend_seconds=600.):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns).
 
@@ -99,6 +100,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     `scan_while_mining`: with lasers idle and no scanned rock in view for them, a volley runs a
     scan pass while the busy lasers burn, at most every `scan_every` s, and puts the idle lasers
     on a wanted rock it finds in range.
+
+    `dry_seconds`: this long without a rock mined, with none to pick, the field counts as run dry.
 
     `galaxy_look`: a run that finds nothing more here opens the galaxy map, keeps a picture of it
     (galaxy-map.png) and closes it, toward the beacon jump that resets the field.
@@ -158,6 +161,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     retreating = {"on": False}  # a threat's retreat: its turn and thrust pass the hull gate
     bumped = {"on": False}  # a ram (watch): the flight under way stops
     next_scan = [0.]  # when a volley may run its next scan pass (scan_while_mining)
+    last_rock = [time.monotonic()]  # the latest rock mined (or the start): `dry_seconds` without one ends the run
     limits = {"resources": list(resources), "fire_on": fire_on, "stop_at": stop_at,
               "max_target_distance": max_target_distance, "roam_distance": roam_distance,
               "turn_views": turn_views, "laser_slots": list(laser_slots),
@@ -409,6 +413,23 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 return True
             publish("regenerating", hull=field(snapshot, "hull_current"))
             time.sleep(1.)
+        return False
+
+    def mend():
+        """Below half the hull no click goes through (the gate in `allowed`): sit still until it is
+        back over half, threats still watched. Live in Hatir, a ram left 2411 of 5005 and the next
+        click ended the run. False on a stop, or when the hull does not come back in `mend_seconds`."""
+        decide("mending", hull=field(latest(), "hull_current"))
+        until = time.monotonic() + mend_seconds
+        while not canceled() and time.monotonic() < until:
+            check_threats()
+            snapshot = latest()
+            if hull_ok_now(snapshot):
+                return True
+            publish("mending", hull=field(snapshot, "hull_current"))
+            time.sleep(1.)
+        if not canceled():
+            result.update(state="recorded", reason="hull_below_half")
         return False
 
     def hull_lost(snapshot):
@@ -681,6 +702,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         bumped["on"] = False
         last = press("PageUp")
         best, best_at, aimed_at = target["distance"], time.monotonic(), time.monotonic()
+        reaims = 0
         deadline, gone = time.monotonic() + approach_seconds, None
         while time.monotonic() < deadline:
             if canceled():
@@ -715,7 +737,11 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 # Thrusting away: the slow ship had not come round yet (live: 947 m grew to
                 # 1179 m at 28 m/s). Cut thrust, aim again, let it turn, then thrust.
                 press("PageDown")
+                reaims += 1
                 decide("reaim", closest=best, now=now["distance"])
+                if reaims > max_reaims:
+                    # Live in Hatir: five re-aims flew from 1384 m out to 2163 m in 140 s.
+                    return "not_closing"
                 face(target)
                 time.sleep(turn_seconds)
                 last = press("PageUp")
@@ -889,6 +915,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                         lit.pop(slot, None)
                     weapons_state["on"] = g_on["on"] or bool(lit)
                     mined[rock["resource"]] += 1
+                    last_rock[0] = time.monotonic()
                     rock["entry"].update(outcome="mined", mined_at=round(time.time(), 1))
                     broken.append((time.monotonic() + yield_delay, rock))
                 else:
@@ -1088,7 +1115,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     try:
         diagnostic.attach(worker=None, store=None, coordinator=None, backend=backend)
         start = latest()
-        if field(start, "speed") != 0 or not hull_ok_now(start):
+        if field(start, "speed") != 0:
             raise RuntimeError("stopped_ship_with_half_hull_required")
         try:
             # The sector off the top bar, for the stats per sector (stats.py).
@@ -1103,9 +1130,18 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         while not canceled() and (targets is None or len(result["targets"]) < targets):
             # No wait for energy: the user mines on low energy, which comes back in the breaks.
             check_threats()
+            if not hull_ok_now(latest()) and not mend():
+                break
             publish("choosing")
             target = pick_target()
             if target is None:
+                if time.monotonic() - last_rock[0] > dry_seconds:
+                    # The user: when we run out of asteroids, jump to the beacon (they reset).
+                    # Live in Hatir, a spot mined for 75 min gave 0.5 rocks a minute, never quite none.
+                    decide("field_dry", minutes=round((time.monotonic() - last_rock[0]) / 60, 1))
+                    look_at_galaxy()
+                    result.update(state="recorded", reason="field_dry")
+                    break
                 if rescanned:
                     # Look all around before flying anywhere: moves cost more time than turns.
                     if spot["turning"] and spot["turns"] < turn_views:
@@ -1197,6 +1233,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             if entry["outcome"] == "mined":
                 entry["mined_at"] = round(time.time(), 1)
                 mined[target["resource"]] += 1
+                last_rock[0] = time.monotonic()
                 entry["yield"] = read_yield(target["resource"])
                 decide("mined", resource=target["resource"], amount=entry["yield"])
             else:
