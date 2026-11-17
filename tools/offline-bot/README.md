@@ -1210,7 +1210,13 @@ it (`start auto_mine --resources ...` sets it too). API: `GET`/`POST
   "Perform any action to enter the sector" count at the beacon by the Fortified Cylon
   Outpost). The first jump of a run keeps its frames in `mining/jump-01/`. When the map,
   sector or card does not read, the map is closed and the run ends as before, keeping
-  `mining/galaxy-map.png`. N, Escape and clicks pass the hull gate while the map hides
+  `mining/galaxy-map.png`. After a jump that gave no rock it does not jump again that run
+  (live, the Hatir beacon later sat in open space 7 km from the belt). With nothing in
+  reach it also **flies to a far rock** a scan pass saw beyond the scanner (up to 10 km,
+  at cruise speed): from the pass's own view once no rock has come for 2.5 min, else when
+  the run would end; not twice without a rock between, at most 10 a run. Live: 2345 m
+  flown, settled 1235 m from the rock.
+  N, Escape and clicks pass the hull gate while the map hides
   the HUD; a run that starts with the map up closes it first, and `wingman closemap`
   closes it while Wingman is idle.
 - **Safety.** Half the hull or less, a hull drop of 200 in 4 s or of 400 in 30 s (live, a Phantom Maul's 12-40 per hit never made 200 in 4 s), or an enemy's
