@@ -42,6 +42,7 @@ from .combat_log import RewardLog, rammed
 from .sector import read_sector
 from .selected_scan_vision import read_selected_marker
 from .factions import enemy_markers
+from .galaxy_map import map_shown
 from .program import stopped_by
 from .visible_scan_vision import (card_brightness, darkest_turn_point, dense_heading, pitch_point, same_view, scanned_rocks,
                                   too_bright, turn_point, view_brightness, view_fingerprint)
@@ -86,7 +87,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                choose=None, hull_drop=200, hull_window=4., hull_drain=400, drain_window=30., threat_every=2., player_range=3000,
                retreat_seconds=150., retreat_calm=8., close_range=800, platform_range=3500, turn_clicks=10,
                laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None, scan_while_mining=True,
-               scan_every=20.):
+               scan_every=20., galaxy_look=True, map_settle=2.5):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns).
 
@@ -98,6 +99,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     `scan_while_mining`: with lasers idle and no scanned rock in view for them, a volley runs a
     scan pass while the busy lasers burn, at most every `scan_every` s, and puts the idle lasers
     on a wanted rock it finds in range.
+
+    `galaxy_look`: a run that finds nothing more here opens the galaxy map, keeps a picture of it
+    (galaxy-map.png) and closes it, toward the beacon jump that resets the field.
 
     `brake_at`: PageDown on an approach once the rock is this near, whatever the coast estimate
     says. The user: brake at 1 km and the line ship comes to rest about 300 m out; live in Hatir,
@@ -426,7 +430,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             return True
         if record.key in slot_keys:
             return not canceled() and hull_ok_now(latest())
-        return (record.kind == "mouse_click" or record.key in ("G", "PageUp", "C")) and not canceled() \
+        return (record.kind == "mouse_click" or record.key in ("G", "PageUp", "C", "N", "Escape")) and not canceled() \
             and hull_ok_now(latest())
     backend.set_delivery_contract(allowed)
 
@@ -917,6 +921,32 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                             fill(idle, got[1])
             publish("mining", lasers=sorted(lit), rocks=len(rocks))
 
+    def look_at_galaxy():
+        """The field ran dry: the user resets it with a beacon jump from the galaxy map. The jump
+        is not built yet, so the map (N) is opened, kept as galaxy-map.png to measure it from, and
+        closed again (N, else Escape)."""
+        if not galaxy_look:
+            return
+        press("N")
+        time.sleep(map_settle)
+        image = capture()
+        shown = map_shown(image)
+        try:
+            if image is not None:
+                image.save(diagnostic.directory / "galaxy-map.png")
+        except OSError:
+            pass  # evidence only
+        if shown:
+            press("N")
+            time.sleep(map_settle)
+            if map_shown(capture()):
+                press("Escape")
+                time.sleep(map_settle)
+        closed = not map_shown(capture())
+        decide("galaxy_map", shown=shown, closed=closed)
+        if not closed:
+            raise RuntimeError("galaxy_map_left_open")
+
     def scan_pass(stop_when, skip=()):
         """One visible scan pass from here; `stop_when(row)` ends it on a rock to mine now."""
         wait_focus()
@@ -1084,6 +1114,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                             continue
                         spot["turning"] = False  # all around, or turning does not change the view here
                     if empty_moves >= roam_moves:
+                        look_at_galaxy()
                         result.update(state="recorded", reason="no_targets_in_reach")
                         break
                     if not regenerate():
@@ -1099,6 +1130,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                             decide("pitched", up=spot["pitches"] == 1)
                             rescanned = False
                             continue
+                        look_at_galaxy()
                         result.update(state="recorded", reason="no_rocks_in_view")
                         break
                     empty_moves += 1

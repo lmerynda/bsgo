@@ -1179,11 +1179,18 @@ it (`start auto_mine --resources ...` sets it too). API: `GET`/`POST
   (`weapon_slots.slot_states`, `reach`). Idle lasers go on further scanned rocks in
   view, up to three rocks at once. A rock counts as mined when its lasers go off by
   themselves; one not breaking in 180 s has its lasers switched off. Lasers are
-  always switched off by their keys, never G. Energy is not waited for.
+  always switched off by their keys, never G. Energy is not waited for. With lasers
+  idle and no scanned rock in view for them, a scan pass runs while the others burn
+  (at most every 20 s) and the idle lasers go on a wanted rock it finds in range.
 - **Approach.** A farther rock is right-clicked where its brackets are (the ship
   turns to it); the ship throttles up and presses PageDown at 1 km, whatever the
   coast estimate says: the line ship's inertia carries it in (live, braking at
   650-710 m rammed rocks for 2500-2800 hull). Re-aims when the range grows.
+  No flight (approach or move) starts before the hull is full; rocks in range are
+  mined meanwhile, and with nothing in reach the run waits in place for the hull.
+- **Rams.** A hull drop whose newest combat log line is red "Asteroid deals N
+  damage to you" (`combat_log.rammed`) is a collision, not an attack: the flight
+  under way stops and mining goes on.
 - **Yield.** After a kill the yield is read off the chat's Combat Log tab (switch
   the chat to it): "+ 7873 X Tylium (Faction bonus: +715)" (`combat_log.py`).
 - **Nothing in reach.** It runs a scan pass: rocks it can mine or fly to get Z
@@ -1193,6 +1200,9 @@ it (`start auto_mine --resources ...` sets it too). API: `GET`/`POST
   debris are not proposed. Still nothing: it turns in place to the next view (up
   to 8, or a full circle), then flies up to 1 km toward a rock cluster, at most
   five empty moves in a row; with no cluster in view it pitches up, then down.
+  When the run ends with nothing found, it opens the galaxy map (N), keeps it as
+  `mining/galaxy-map.png` and closes it again (`galaxy_map.py`): the beacon jump
+  that resets every asteroid to unscanned is to be built from that picture.
 - **Safety.** Half the hull or less, a hull drop of 200 in 4 s or of 400 in 30 s (live, a Phantom Maul's 12-40 per hit never made 200 in 4 s), or an enemy's
   distance label in range ends the run, the ship stopped and the lasers off.
   Enemies go by marker colour (`factions.py`): we are Cylon, drawn red, so red

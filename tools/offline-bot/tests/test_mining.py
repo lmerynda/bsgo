@@ -316,6 +316,25 @@ class MiningTests(unittest.TestCase):
             self.assertIsNotNone(thrust_at[0])
             self.assertGreaterEqual(thrust_at[0], full_at[0], "thrust only once the hull was full")
 
+    def test_a_field_run_dry_opens_the_galaxy_map_keeps_it_and_closes_it(self):
+        # The user resets a mined-out field by a beacon jump from the galaxy map (N).
+        from pathlib import Path
+        fixtures = Path(__file__).parent / "fixtures" / "galaxy_map"
+        with Image.open(fixtures / "map-open-4k.png") as image:
+            galaxy = image.convert("RGB")
+        with scratch_directory() as directory:
+            field = Field({})
+            def frame():
+                keys = field.dispatcher.keys if field.dispatcher else []
+                return galaxy.copy() if keys.count("N") % 2 == 1 else Image.new("RGB", (2560, 1440))
+            result, _ = self.run_mining(directory, field, frame=frame, roam_moves=0, map_settle=.05)
+            self.assertEqual(result["reason"], "no_targets_in_reach")
+            self.assertEqual(field.dispatcher.keys.count("N"), 2, "opened, then closed")
+            self.assertTrue((directory / "run" / "mining" / "galaxy-map.png").exists())
+            last = [row for row in result["loop"]["decisions"] if row["kind"] == "galaxy_map"]
+            self.assertEqual(last[-1]["shown"], True)
+            self.assertEqual(last[-1]["closed"], True)
+
     def test_a_hull_drop_with_no_ram_line_is_still_an_attack(self):
         with scratch_directory() as directory:
             field = Field({(900, 500): {"identity": "asteroid:hp:4000", "distance": 240, "hp": 900, "resource": "Tylium"}})
@@ -353,7 +372,7 @@ class MiningTests(unittest.TestCase):
                 configuration={}, profile="test", cancel_file=directory / "cancel",
                 scope="synthetic", fire_from=120, fire_on=100, stop_at=70, max_target_distance=250,
                 stall_seconds=1, turn_seconds=.05, deceleration=10, roam_distance=170,
-                **{"frame_size": (2560, 1440), "yield_delay": 0, "turn_settle": .4, "retreat_seconds": 2,
+                **{"frame_size": (2560, 1440), "yield_delay": 0, "turn_settle": .4, "retreat_seconds": 2, "map_settle": .05,
                    "retreat_calm": .5, **kwargs})
         return result, passes
 
@@ -411,7 +430,7 @@ class MiningTests(unittest.TestCase):
                                         "resource": "Tylium"}})
             result, passes = self.run_mining(directory, field, roam_moves=0)
             keys = [key for key in field.dispatcher.keys if key != "click"]
-            self.assertEqual(keys, ["G", "G"])  # no thrust: within 1.2 km (scaled) it just fires
+            self.assertEqual(keys, ["G", "G", "N"])  # no thrust: within 1.2 km (scaled) it just fires; N: the galaxy map once dry
             self.assertEqual(result["mined"], {"Tylium": 1})
             self.assertEqual(result["reason"], "no_targets_in_reach")
             self.assertIsNone(result["targets"][0]["yield"], "no combat log line in a blank frame")
@@ -835,7 +854,8 @@ class MiningRoamTests(unittest.TestCase):
             self.assertEqual((button, x), ("right", 1280))
             self.assertLess(y, 400)
             kinds = [row["kind"] for row in result["loop"]["decisions"]]
-            self.assertEqual(kinds[-3:], ["none_after_scan", "turn_failed", "ended"])
+            self.assertEqual(kinds[-3:], ["turn_failed", "galaxy_map", "ended"])
+            self.assertIn("none_after_scan", kinds)
 
     def test_pitch_point_is_empty_space_above_or_below_the_ship(self):
         from bsgo_offline.visible_scan_vision import pitch_point
@@ -920,7 +940,7 @@ class MiningRoamTests(unittest.TestCase):
             result, passes = self.run_mining(directory, field, frame=frame, scans=lambda: scanned, roam_moves=0,
                                              turn_settle=2.)
             self.assertEqual([row["kind"] for row in result["loop"]["decisions"]],
-                             ["no_scanned_rock", "scanned", "turned"] * 3 + ["ended"])
+                             ["no_scanned_rock", "scanned", "turned"] * 3 + ["galaxy_map", "ended"])
             turns = [row for row in result["loop"]["decisions"] if row["kind"] == "turned"]
             self.assertEqual([row["around"] for row in turns], [False, False, True], "the first view came back")
             self.assertEqual(result["loop"]["spot"], {"turns": 3, "scanned": 6}, "two scanned rocks in each view")
