@@ -85,7 +85,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                focused=None, focus_wait=300., delivery_timeout=1.5, weapons_state=None, moving_state=None,
                choose=None, hull_drop=200, hull_window=4., hull_drain=400, drain_window=30., threat_every=2., player_range=3000,
                retreat_seconds=150., retreat_calm=8., close_range=800, platform_range=3500, turn_clicks=10,
-               laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None):
+               laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None, scan_while_mining=True,
+               scan_every=20.):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns).
 
@@ -93,6 +94,10 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     at a rock it can reach, and the idle ones on further scanned rocks in view (volley): G puts
     every laser on one rock, and live in Hatir only the 2 of 6 whose arc held it fired.
     `read_slots(image, scale)` reads the slots (weapon_slots.slot_states).
+
+    `scan_while_mining`: with lasers idle and no scanned rock in view for them, a volley runs a
+    scan pass while the busy lasers burn, at most every `scan_every` s, and puts the idle lasers
+    on a wanted rock it finds in range.
 
     `brake_at`: PageDown on an approach once the rock is this near, whatever the coast estimate
     says. The user: brake at 1 km and the line ship comes to rest about 300 m out; live in Hatir,
@@ -148,6 +153,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     g_on = {"on": False}  # G pressed on (all weapons; never in the per-laser mode)
     retreating = {"on": False}  # a threat's retreat: its turn and thrust pass the hull gate
     bumped = {"on": False}  # a ram (watch): the flight under way stops
+    next_scan = [0.]  # when a volley may run its next scan pass (scan_while_mining)
     limits = {"resources": list(resources), "fire_on": fire_on, "stop_at": stop_at,
               "max_target_distance": max_target_distance, "roam_distance": roam_distance,
               "turn_views": turn_views, "laser_slots": list(laser_slots),
@@ -805,6 +811,12 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         taken = [rock["point"] for rock in rocks if rock.get("point")]
         rows = [row for row in scanned_rocks(image, resources)
                 if not any((row["x"] - x) ** 2 + (row["y"] - y) ** 2 < (60 * unit) ** 2 for x, y in taken)]
+        if prefer[0]:
+            # The rock a pass during the volley just scanned, where the pass read it.
+            px, py = prefer[0]["point"]
+            if not any((px - x) ** 2 + (py - y) ** 2 < (60 * unit) ** 2 for x, y in taken):
+                rows.insert(0, {"x": px, "y": py, "resource": prefer[0]["resource"]})
+            prefer[0] = None
         for row in rows[:6]:
             if not idle or canceled():
                 return
@@ -841,6 +853,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             return
         aim(first, entry, reach)
         next_fill = time.monotonic()
+        next_scan[0] = time.monotonic() + 2  # the first lasers settle on their rock first
         broken = []  # (due, rock): the yield is read off a frame taken yield_delay after the kill
         def collect(image, taken):
             for due, rock in [row for row in broken if row[0] <= taken]:
@@ -885,7 +898,53 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             if idle and time.monotonic() >= next_fill:
                 fill(idle, image)
                 next_fill = time.monotonic() + 3
+                if rocks and scan_while_mining and time.monotonic() >= next_scan[0] \
+                        and [slot for slot in laser_slots if slot not in lit] and not canceled():
+                    # Nothing scanned for the idle lasers: scan while the others burn (a laser keeps
+                    # firing at its rock whatever is selected). Live in Hatir, passes between rocks
+                    # took 262 of 820 s while every laser sat idle.
+                    next_scan[0] = time.monotonic() + scan_every
+                    taken = [tuple(rock["point"]) for rock in rocks if rock.get("point")]
+                    publish("scanning_while_mining", lasers=sorted(lit), rocks=len(rocks))
+                    outcome = scan_pass(lambda row: row.get("status") == "scan_color_observed"
+                                        and row.get("resource") in resources
+                                        and (row.get("distance") or 1e9) <= fire_from, skip=taken)
+                    learn(outcome)
+                    got = slot_view()
+                    if got is not None:
+                        idle = [slot for slot in laser_slots if slot not in lit and not got[0][slot]["active"]]
+                        if idle:
+                            fill(idle, got[1])
             publish("mining", lasers=sorted(lit), rocks=len(rocks))
+
+    def scan_pass(stop_when, skip=()):
+        """One visible scan pass from here; `stop_when(row)` ends it on a rock to mine now."""
+        wait_focus()
+        outcome = pass_runner(output / f"scan-{result['scans'] + 1:03d}", colour_within=fire_from,
+                              skip=list(spot["skip"]) + list(skip), scan_within=max_target_distance,
+                              stop_when=stop_when)
+        result["scans"] += 1
+        return outcome
+
+    def learn(outcome):
+        """What a pass found: the nearest wanted rock to try first (prefer), and the points to
+        leave from this spot."""
+        rows = (outcome.get("visible_scan") or {}).get("rows", ())
+        near = [row for row in rows if row.get("status") in ("scan_color_observed", "already_scanned")
+                and row.get("point")
+                and row.get("resource") in resources and type(row.get("distance")) in (int, float)]
+        prefer[0] = min(near, key=lambda row: row["distance"]) if near else None
+        # Learnt here: points with nothing on them, rocks not wanted, out of reach, or empty
+        # (no colour after the Z presses). Live, each pass re-clicked the same ones.
+        spot["skip"] += [tuple(row["point"]) for row in rows if row.get("point") and (
+            row.get("status") in ("selection_unverified", "scan_sent_result_unverified", "beyond_reach",
+                                  "outside_scanner_range")
+            or row.get("status") in ("already_scanned", "scan_color_observed")
+            and row.get("resource") not in resources)]
+        far = [row for row in rows if row.get("status") == "outside_scanner_range" and row.get("distance")]
+        spot["scanned"] += sum(row.get("status") in ("scan_color_observed", "already_scanned") for row in rows)
+        decide("scanned", found=sum(row.get("status") == "scan_color_observed" for row in rows),
+               far=len(far))
 
     def turn(toward=turn_point, released=False):
         """Turn the stopped ship to the next view: a click on empty space at the edge
@@ -1054,13 +1113,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     if turn(toward=darkest_turn_point):
                         continue
                 publish("scanning")
-                wait_focus()
                 # A wanted rock scanned in firing range ends the pass: mine it now, scan the rest later.
-                outcome = pass_runner(output / f"scan-{result['scans'] + 1:03d}", colour_within=fire_from,
-                                      skip=list(spot["skip"]), scan_within=max_target_distance,
-                                      stop_when=lambda row: row.get("resource") in resources
-                                      and (row.get("distance") or 1e9) <= fire_from)
-                result["scans"] += 1
+                outcome = scan_pass(lambda row: row.get("resource") in resources
+                                    and (row.get("distance") or 1e9) <= fire_from)
                 if "not foreground" in str(outcome.get("reason")) and not canceled():
                     decide("scan_again", reason="game_not_in_front")
                     continue  # the pass lost the game's focus: wait for it and scan again
@@ -1074,22 +1129,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     time.sleep(1.)
                     continue
                 restarts = 0
-                rows = (outcome.get("visible_scan") or {}).get("rows", ())
-                near = [row for row in rows if row.get("status") in ("scan_color_observed", "already_scanned")
-                        and row.get("point")
-                        and row.get("resource") in resources and type(row.get("distance")) in (int, float)]
-                prefer[0] = min(near, key=lambda row: row["distance"]) if near else None
-                # Learnt here: points with nothing on them, rocks not wanted, out of reach, or empty
-                # (no colour after the Z presses). Live, each pass re-clicked the same ones.
-                spot["skip"] += [tuple(row["point"]) for row in rows if row.get("point") and (
-                    row.get("status") in ("selection_unverified", "scan_sent_result_unverified", "beyond_reach",
-                                          "outside_scanner_range")
-                    or row.get("status") in ("already_scanned", "scan_color_observed")
-                    and row.get("resource") not in resources)]
-                far = [row for row in rows if row.get("status") == "outside_scanner_range" and row.get("distance")]
-                spot["scanned"] += sum(row.get("status") in ("scan_color_observed", "already_scanned") for row in rows)
-                decide("scanned", found=sum(row.get("status") == "scan_color_observed" for row in rows),
-                       far=len(far))
+                learn(outcome)
                 rescanned = True
                 if outcome.get("reason") == "cancel_requested":
                     break

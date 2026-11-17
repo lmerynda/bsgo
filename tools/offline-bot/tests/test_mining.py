@@ -102,6 +102,42 @@ class LaserField(Field):
 
 
 class MiningTests(unittest.TestCase):
+    def test_idle_lasers_get_a_rock_a_scan_finds_while_the_others_burn(self):
+        # Live in Hatir: passes between rocks took 262 of 820 s while every laser sat idle.
+        with scratch_directory() as directory:
+            field = LaserField({(500, 500): {"identity": "asteroid:hp:5000", "distance": 100, "hp": 4000,
+                                             "resource": "Water", "reach": {2, 3}},
+                                (900, 300): {"identity": "asteroid:hp:4000", "distance": 90, "hp": 900,
+                                             "resource": "Water", "reach": {4, 5, 6, 7}}})
+            scanned, lit_when_scanned = {(500, 500)}, []
+            def tinted(image, wanted):
+                return [row for row in rows(field, wanted) if (row["x"], row["y"]) in scanned]
+            def scan(path, stop_when=None, skip=(), **options):
+                # The pass finds the second rock; the first, under fire, is left to the lasers.
+                lit_when_scanned.append(sorted(slot for slot, rock in field.lasers.items() if rock))
+                self.assertIn((500, 500), [tuple(point) for point in skip])
+                scanned.add((900, 300))
+                row = {"point": [900, 300], "status": "scan_color_observed", "resource": "Water", "distance": 90}
+                self.assertTrue(stop_when(row))
+                return {"reason": "wanted_rock_scanned", "visible_scan": {"rows": [row]}}
+            def dispatcher(backend, journal):
+                field.dispatcher = KeyDispatcher(backend, on_click=field.on_click)
+                return field.dispatcher
+            with patch("bsgo_offline.mining.scanned_rocks", side_effect=tinted):
+                result = run_mining(directory / "run", resources=("Water",), dispatcher_factory=dispatcher,
+                    observe=field.observe, frame=lambda: Image.new("RGB", (2560, 1440)), pass_runner=scan,
+                    configuration={}, profile="test", frame_size=(2560, 1440), cancel_file=directory / "cancel",
+                    scope="synthetic", fire_from=120, fire_on=100, stop_at=70, max_target_distance=250,
+                    stall_seconds=1, turn_seconds=.05, deceleration=10, roam_distance=170, yield_delay=0,
+                    turn_settle=.4, targets=2, laser_slots=(2, 3, 4, 5, 6, 7), read_slots=field.read_slots,
+                    scan_every=.5)
+            self.assertEqual(result["mined"], {"Water": 2})
+            self.assertEqual(lit_when_scanned[0], [2, 3], "the scan ran while the first rock's lasers burned")
+            on = [row["slots"] for row in result["loop"]["decisions"] if row["kind"] == "lasers_on"]
+            self.assertEqual(on, [[2, 3], [4, 5, 6, 7]])
+            mined_at = [row.get("mined_at") for row in result["targets"]]
+            self.assertTrue(all(mined_at))
+
     def test_each_laser_goes_on_a_rock_it_reaches_and_two_rocks_break_together(self):
         # Live in Hatir: G put all six lasers on one rock and only the 2 whose arc held it fired.
         with scratch_directory() as directory:
