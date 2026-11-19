@@ -170,6 +170,19 @@ class RewardLogTests(unittest.TestCase):
             self.assertEqual(log_.totals, {"Cubits": 118, "Titanium": 8826, "Water": 2 * 2834},
                              "the second 2834, under the first, is a new rock")
 
+    def test_a_line_read_at_a_slightly_different_hud_factor_is_not_a_new_rock(self):
+        # Live in Hatir: the factor is measured again every minute; a slightly larger one put the
+        # same "+ 1526 X Water" a pixel lower, and it counted six times.
+        factors = iter([(1.2972, None), (1.2972, None), (1.2990, None), (1.2950, None), (1.2990, None)])
+        with scratch_directory() as directory, \
+                unittest.mock.patch("bsgo_offline.combat_log.REMEASURE", 0.), \
+                unittest.mock.patch("bsgo_offline.combat_log.detect_scale", side_effect=lambda image: next(factors)):
+            log = RewardLog(directory)
+            log.see(Image.new("RGB", (3840, 2160)))
+            for _ in range(4):
+                log.see(frame("line-water-2834.png", top=1600))
+            self.assertEqual(log.lines, 1)
+
     def test_what_the_log_showed_before_the_run_is_not_counted(self):
         with scratch_directory() as directory:
             log = RewardLog(directory)

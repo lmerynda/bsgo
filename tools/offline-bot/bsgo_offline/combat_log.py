@@ -356,9 +356,13 @@ class RewardLog:
         found in it, each scrolled up or still. Lines above that run do not matter: live in
         Hatir, a top line that read differently on one frame made every line under it count
         again (one 3311 six times). An item name that did not read on one of the two frames
-        matches any: live at 2560, one "Water" read as unknown for a frame and counted twice."""
+        matches any: live at 2560, one "Water" read as unknown for a frame and counted twice.
+        Still means less than half a line lower: the HUD factor is measured again every minute,
+        and live in Hatir a factor 0.1% larger put the same "+ 1526 X Water" a pixel lower, and it
+        counted six times. A new line comes a whole line lower."""
         def same(old, line):
-            return (old["amount"] == line["amount"] and line["top"] <= old["top"]
+            slack = (old["bottom"] - old["top"]) / 2
+            return (old["amount"] == line["amount"] and line["top"] <= old["top"] + slack
                     and (old["item"] == line["item"] or None in (old["item"], line["item"])))
         best = (0, 0)  # (lines matched, where the new ones start)
         for end in range(len(now), 0, -1):
