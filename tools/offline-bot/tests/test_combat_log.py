@@ -152,6 +152,24 @@ class RewardLogTests(unittest.TestCase):
             self.assertEqual(log.lines, 1)
             self.assertEqual(log.totals, {"Water": 2834})
 
+    def test_a_top_line_that_reads_differently_does_not_count_the_lines_under_it_again(self):
+        # Live in Hatir: the same 3311 counted six times while mining in one place; whatever the
+        # top line reads as, the lines under it are the ones seen before.
+        def log(names, top=1528):
+            canvas = Image.new("RGB", (3840, 2160))
+            for index, name in enumerate(names):
+                with Image.open(DATA / name) as line:
+                    canvas.paste(line.convert("RGB"), (105, top + 36 * index))
+            return canvas
+        with scratch_directory() as directory:
+            log_ = RewardLog(directory)
+            log_.see(Image.new("RGB", (3840, 2160)))
+            log_.see(log(["line-cubits-118.png", "line-titanium-8826.png", "line-water-2834.png"]))
+            log_.see(log(["line-cubits-144.png", "line-titanium-8826.png", "line-water-2834.png"]))
+            log_.see(log(["line-titanium-8826.png", "line-water-2834.png", "line-water-2834.png"], top=1492))
+            self.assertEqual(log_.totals, {"Cubits": 118, "Titanium": 8826, "Water": 2 * 2834},
+                             "the second 2834, under the first, is a new rock")
+
     def test_what_the_log_showed_before_the_run_is_not_counted(self):
         with scratch_directory() as directory:
             log = RewardLog(directory)

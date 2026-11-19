@@ -276,6 +276,7 @@ class RewardLog:
         self.lines = 0
         self.status = {"tab_at_start": None, "switched": False, "tab_left": 0, "hud_scale": None}
         self.kept = 0
+        self.mismatches = 0
         self.measured = 0.
 
     def _write(self, row):
@@ -329,7 +330,19 @@ class RewardLog:
             # Live in Hatir, the galaxy map of a beacon jump hid it, and every line in view when
             # it came back counted again (one 2742 three times).
             return []
-        new = lines[self._overlap(self.previous, lines):]
+        start = self._overlap(self.previous, lines)
+        if start == 0 and self.previous and self.mismatches < KEEP_LINES:
+            # Nothing in view lines up with the frame before: all of it counts. Kept to check.
+            self.mismatches += 1
+            self._write({"at": round(time.time(), 1), "note": "no_overlap",
+                         "before": [l["amount"] for l in self.previous], "now": [l["amount"] for l in lines]})
+            try:
+                folder = self.directory / "reward-lines"
+                folder.mkdir(parents=True, exist_ok=True)
+                image.crop(_log_origin(image, scale)).save(folder / f"no-overlap-{self.mismatches:02d}.png")
+            except OSError:
+                pass
+        new = lines[start:]
         self.previous = lines
         for line in new:
             self._record(line, image, scale)
@@ -337,15 +350,21 @@ class RewardLog:
 
     @staticmethod
     def _overlap(before, now):
-        """How many lines at the top of `now` are the last ones of `before`, scrolled up or still.
-        An item name that did not read on one of the two frames matches any: live at 2560, one
-        "Water" read as unknown for a frame and the line counted as new twice."""
-        for count in range(min(len(before), len(now)), 0, -1):
-            if all(old["amount"] == line["amount"] and line["top"] <= old["top"]
-                   and (old["item"] == line["item"] or None in (old["item"], line["item"]))
-                   for old, line in zip(before[-count:], now[:count])):
-                return count
-        return 0
+        """Where the new lines start in `now`: after the longest run of `before`'s last lines
+        found in it, each scrolled up or still. Lines above that run do not matter: live in
+        Hatir, a top line that read differently on one frame made every line under it count
+        again (one 3311 six times). An item name that did not read on one of the two frames
+        matches any: live at 2560, one "Water" read as unknown for a frame and counted twice."""
+        def same(old, line):
+            return (old["amount"] == line["amount"] and line["top"] <= old["top"]
+                    and (old["item"] == line["item"] or None in (old["item"], line["item"])))
+        best = (0, 0)  # (lines matched, where the new ones start)
+        for end in range(len(now), 0, -1):
+            for count in range(min(len(before), end), best[0], -1):
+                if all(same(old, line) for old, line in zip(before[-count:], now[end - count:end])):
+                    best = (count, end)
+                    break
+        return best[1]
 
     def _record(self, line, image, scale):
         self.totals[line["item"]] += line["amount"]
