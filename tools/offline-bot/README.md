@@ -1214,7 +1214,7 @@ it (`start auto_mine --resources ...` sets it too). API: `GET`/`POST
   (live, the Hatir beacon later sat in open space 7 km from the belt). With nothing in
   reach it also **flies to a far rock** a scan pass saw beyond the scanner (up to 10 km,
   at cruise speed): from the pass's own view once no rock has come for 2.5 min, else when
-  the run would end; not twice without a rock between, at most 10 a run. Live: 2345 m
+  the run would end, before any beacon jump; not twice without a rock between, at most 10 a run. Live: 2345 m
   flown, settled 1235 m from the rock.
   N, Escape and clicks pass the hull gate while the map hides
   the HUD; a run that starts with the map up closes it first, and `wingman closemap`

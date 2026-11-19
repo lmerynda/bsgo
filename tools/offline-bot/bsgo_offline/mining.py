@@ -1076,9 +1076,10 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         return True
 
     def transit():
-        """Nothing in reach here, and no jump that helps: fly to the nearest rock a scan pass saw
-        beyond the scanner (up to `transit_range`), at cruise speed, and mine on there. Live in
-        Hatir, the beacon sat in open space 7 km from the belt. Not twice without a rock between."""
+        """Nothing in reach here: fly to the nearest rock this view's scan pass saw beyond the
+        scanner (up to `transit_range`), at cruise speed, and mine on there; tried before a beacon
+        jump. Live in Hatir, the beacon sat in open space 7 km from the belt, and a dry field beside
+        scanned rocks 1.5-2.5 km off jumped there. Not twice without a rock between."""
         if not transit_range or transits[0] >= max_transits or transits[0] and sum(mined.values()) == transited_with[0]:
             return False
         rows = sorted((row for row in spot.get("far", ()) if max_target_distance < row["distance"] <= transit_range),
@@ -1331,7 +1332,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                         # The user: when we run out of asteroids, jump to the beacon (they reset).
                         # Live in Hatir, a spot mined for 75 min gave 0.5 rocks a minute, never quite none.
                         decide("field_dry", minutes=round((now - last_rock[0]) / 60, 1), recent=recent)
-                        if beacon_jump() or transit():
+                        if transit() or beacon_jump():
                             rescanned, empty_moves = False, 0
                             continue
                         look_at_galaxy()
@@ -1345,7 +1346,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                                 continue
                             spot["turning"] = False  # all around, or turning does not change the view here
                         if empty_moves >= roam_moves:
-                            if beacon_jump() or transit():
+                            if transit() or beacon_jump():
                                 rescanned, empty_moves = False, 0
                                 continue
                             look_at_galaxy()
@@ -1364,7 +1365,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                                 decide("pitched", up=spot["pitches"] == 1)
                                 rescanned = False
                                 continue
-                            if beacon_jump() or transit():
+                            if transit() or beacon_jump():
                                 rescanned, empty_moves = False, 0
                                 continue
                             look_at_galaxy()
