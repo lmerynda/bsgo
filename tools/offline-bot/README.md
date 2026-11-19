@@ -1226,12 +1226,12 @@ it (`start auto_mine --resources ...` sets it too). API: `GET`/`POST
   enemies) are enemies. A label against a HUD panel or the radar and throttle controls
   is not read: its digits may run on underneath (a "4392" read as "392"); so is one at
   the screen's edge (live, "3637" read as 363 m). The stop
-  needs the same enemy (its colour, within 500 m) on two looks in a row. A yellow one stops the run within 3.5 km as it is: it may
-  be a platform, a powerful stationary NPC with a 2.5 km reach, and the user keeps
-  the ship 3.5 km off them. A blue one within 3 km stops it only when near (800 m)
+  needs the same enemy (its colour, within 500 m) on two looks in a row. A yellow one stops the run within 2 km as it is: it may
+  be a platform, a stationary NPC that attacks nearer than that, and the user keeps
+  the ship 2 km off them (3.5 km before; Hatir's platforms at 2.8-3.5 km never fired). A blue one within 3 km stops it only when near (800 m)
   or closing in (50 m nearer than the look before) while the ship is stopped, so its
   own flight does not count (damage, the hull's fall, ends a run anyway). No flight
-  to a rock and no move heads for a place within 3.5 km of a yellow label: the
+  to a rock and no move heads for a place within 2 km of a yellow label: the
   distance there is estimated from the two labels' spacing on screen (a 60° view,
   not measured) and both distances; such a rock is skipped (`by_platform`), and a
   move tries one other cluster, then pitches instead. A distance label with scenery
@@ -1243,14 +1243,15 @@ it (`start auto_mine --resources ...` sets it too). API: `GET`/`POST
   away from the enemy's label, 4 s apart, until no enemy label in range is in view,
   then as many clicks again so it ends up behind (at most 10). Then full throttle
   until no enemy is in range and the hull has held for 8 s, and, from a yellow enemy,
-  until the flight has put 3.5 km plus 500 m between them (its label is out of view
+  until the flight has put 2 km plus 500 m between them (its label is out of view
   behind the ship); at most 150 s, then it brakes. Live, a ship left stopped after a
   threat stop was destroyed by an NPC in 2 minutes, and retreats toward a point
   mirrored through the view's centre (still in front of the ship) closed on a
   platform from 3183 m to 1416 m, where it fired.
   After a retreat from a yellow label the run stops the ship and mines on from there,
-  up to three times a run (a planetoid's own distance label is the same yellow as an
-  NPC's); a blue label or a fast hull loss still ends it.
+  up to three times a run (Hatir's yellow labels sit under the split-triangle icon of
+  interdiction platforms, stationary, so a retreat leaves them behind); a blue
+  label or a fast hull loss still ends it.
   The frame a threat stop was judged on is kept as
   `mining/threat.png` with the labels found in `threat.json`, the only frame a run
   keeps. When the game is not in front it waits for it, up to 5 minutes.

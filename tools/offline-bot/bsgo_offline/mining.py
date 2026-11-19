@@ -86,7 +86,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                turn_seconds=4., deceleration=2.75, roam_distance=1000., roam_moves=5, turn_views=8, turn_settle=8., lost_seconds=1.5, yield_delay=1.5,
                focused=None, focus_wait=300., delivery_timeout=1.5, weapons_state=None, moving_state=None,
                choose=None, hull_drop=200, hull_window=4., hull_drain=400, drain_window=30., threat_every=2., player_range=3000,
-               retreat_seconds=150., retreat_calm=8., close_range=800, platform_range=3500, turn_clicks=10,
+               retreat_seconds=150., retreat_calm=8., close_range=800, platform_range=2000, turn_clicks=10,
                laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None, scan_while_mining=True,
                scan_every=20., galaxy_look=True, map_settle=2.5, max_reaims=2, dry_seconds=300.,
                mend_seconds=600., dry_window=600., dry_rocks=5, yellow_resumes=3, cruise_speed=None,
@@ -121,9 +121,10 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     says. The user: brake at 1 km and the line ship comes to rest about 300 m out; live in Hatir,
     braking at 650-710 m by the estimate rammed rocks for 2500-2800 hull.
 
-    `platform_range`: the user, of yellow (NPC) enemies: "If that yellow enemy is a platform then it
-    is a powerful stationary NPC with huge range - 2,5k. We should not be closer than 3,5k to it".
-    One this near ends the run in a retreat, and no flight heads within this of one."""
+    `platform_range`: the user, of yellow (NPC) platforms: "We should not move closer than 2k to
+    the platform or we will be attacked" (2026-11-19; 3.5 km before, which fled Hatir's platforms
+    at 2.8-3.5 km once a run). One this near ends the run in a retreat, and no flight heads
+    within this of one."""
     resources = tuple(name for name in RESOURCES if name in (resources or ()))
     if scope not in ("native", "synthetic"):
         raise ValueError("scope")
@@ -265,7 +266,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 # The same enemy (its colour, within 500 m of where it was) on two looks in a row:
                 # one misread label stopped a run (a yellow "3915" read as 391 m).
                 # A yellow one within `platform_range` counts as it is: platforms sit still and
-                # reach 2.5 km. A blue one only near (`close_range`) or closing in (50 m nearer than
+                # attack nearer than 2 km. A blue one only near (`close_range`) or closing in (50 m nearer than
                 # the look before) while this ship is stopped, so its own flight does not count.
                 # Damage (the hull's fall) ends a run anyway.
                 stopped = field(snapshot, "speed") == 0
@@ -1465,8 +1466,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 current[0] = None
             except Threat as exc:
                 # A yellow label far enough off: retreat, then mine on where the flight ended. Live in
-                # Hatir, a planetoid's own distance label reads as a yellow NPC (166, 132, 40) and
-                # ended runs at 1 rock a minute; a real platform is left behind all the same.
+                # Hatir, interdiction platforms (the split-triangle icon) sit still; a retreat
+                # leaves them behind.
                 if not (exc.marker and exc.marker.get("colour") == "yellow") or resumed[0] >= yellow_resumes \
                         or canceled():
                     raise
