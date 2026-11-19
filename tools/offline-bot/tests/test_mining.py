@@ -596,6 +596,18 @@ class MiningTests(unittest.TestCase):
             self.assertLess(kinds.index("transit"), kinds.index("lasers_on"))
             self.assertEqual(len(passes), 1, "flown to from the view that saw it")
 
+    def test_a_window_briefly_over_the_game_is_waited_out(self):
+        # Live: RustDesk's window over the game's corner made a capture fail and ended the run.
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 60, "hp": 900, "resource": "Tylium"}})
+            started = time.monotonic()
+            def frame():
+                if time.monotonic() - started < 1.:
+                    raise RuntimeError("Target client rectangle is occluded at a sampled point (2559, 0)")
+                return Image.new("RGB", (2560, 1440))
+            result, _ = self.run_mining(directory, field, frame=frame, targets=1, clear_wait=5.)
+            self.assertEqual(result["mined"], {"Tylium": 1}, result["reason"])
+
     def test_a_hull_drop_with_no_ram_line_is_still_an_attack(self):
         with scratch_directory() as directory:
             field = Field({(900, 500): {"identity": "asteroid:hp:4000", "distance": 240, "hp": 900, "resource": "Tylium"}})

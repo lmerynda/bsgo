@@ -90,7 +90,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None, scan_while_mining=True,
                scan_every=20., galaxy_look=True, map_settle=2.5, max_reaims=2, dry_seconds=300.,
                mend_seconds=600., dry_window=600., dry_rocks=5, yellow_resumes=3, cruise_speed=None,
-               beacon_jumps=20, jump_seconds=45., dialog_seconds=600., transit_range=10000., max_transits=10):
+               beacon_jumps=20, jump_seconds=45., dialog_seconds=600., transit_range=10000., max_transits=10,
+               clear_wait=60.):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns).
 
@@ -622,12 +623,19 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 "track": field(snapshot, "selection_track_id")}
 
     def capture():
-        wait_focus()
-        try:
-            return frame()
-        except Exception:
-            wait_focus()  # focus left during the capture: once more when it is back
-            return frame()
+        """A fresh image, tried again every 0.5 s for `clear_wait` s when it fails: focus may have
+        left, or another window covers part of the game (live: RustDesk's window over the corner
+        ended a run; Ship.capture does the same for the farms)."""
+        until = time.monotonic() + clear_wait
+        while True:
+            wait_focus()
+            try:
+                return frame()
+            except Exception:
+                if time.monotonic() >= until or canceled():
+                    raise
+                publish("waiting_for_clear_game_window")
+                time.sleep(.5)
 
     def pick_target():
         """Click scanned rocks of enabled resources until one verifies; None when none does.
