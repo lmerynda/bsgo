@@ -324,6 +324,11 @@ class RewardLog:
         if self.previous is None:
             self.previous = lines
             return []
+        if not lines and self.previous:
+            # Reward lines only scroll: a log that showed some and now none is hidden, not empty.
+            # Live in Hatir, the galaxy map of a beacon jump hid it, and every line in view when
+            # it came back counted again (one 2742 three times).
+            return []
         new = lines[self._overlap(self.previous, lines):]
         self.previous = lines
         for line in new:

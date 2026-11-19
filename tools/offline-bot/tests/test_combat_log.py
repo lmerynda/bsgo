@@ -140,6 +140,18 @@ class RewardLogTests(unittest.TestCase):
             self.assertEqual(log.lines, 1)
             self.assertEqual(log.totals, {"Water": 2834})
 
+    def test_a_line_hidden_for_a_while_is_not_a_new_rock_when_it_shows_again(self):
+        # Live in Hatir: the galaxy map of a beacon jump hid the log, and the line in view when it
+        # came back counted again (one 2742 three times over two jumps).
+        with scratch_directory() as directory:
+            log = RewardLog(directory)
+            log.see(Image.new("RGB", (3840, 2160)))
+            log.see(frame("line-water-2834.png", top=1600))
+            log.see(Image.new("RGB", (3840, 2160)))
+            log.see(frame("line-water-2834.png", top=1600))
+            self.assertEqual(log.lines, 1)
+            self.assertEqual(log.totals, {"Water": 2834})
+
     def test_what_the_log_showed_before_the_run_is_not_counted(self):
         with scratch_directory() as directory:
             log = RewardLog(directory)
