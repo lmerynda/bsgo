@@ -331,8 +331,10 @@ class RewardLog:
             # it came back counted again (one 2742 three times).
             return []
         start = self._overlap(self.previous, lines)
-        if start == 0 and self.previous and self.mismatches < KEEP_LINES:
+        if start == 0 and len(self.previous) > 1 and len(lines) > 1 and self.mismatches < KEEP_LINES:
             # Nothing in view lines up with the frame before: all of it counts. Kept to check.
+            # One line before and after is the usual case while mining: a rock's damage lines
+            # push the last reward out of view.
             self.mismatches += 1
             self._write({"at": round(time.time(), 1), "note": "no_overlap",
                          "before": [l["amount"] for l in self.previous], "now": [l["amount"] for l in lines]})
