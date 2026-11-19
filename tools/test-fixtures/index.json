@@ -8582,6 +8582,52 @@
     680,
     320
    ]
+  },
+  "tools/offline-bot/tests/fixtures/dialogs/exit-prompt-2560-at-1080-200.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      400,
+      145
+     ],
+     "box": [
+      0,
+      0,
+      400,
+      145
+     ],
+     "sheet": "sheet-16.png"
+    }
+   ],
+   "size": [
+    400,
+    145
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/dialogs/no-exit-prompt-2560-at-1080-200.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      145,
+      400,
+      145
+     ],
+     "box": [
+      0,
+      0,
+      400,
+      145
+     ],
+     "sheet": "sheet-16.png"
+    }
+   ],
+   "size": [
+    400,
+    145
+   ]
   }
  }
 }
