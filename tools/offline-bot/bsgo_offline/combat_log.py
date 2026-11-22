@@ -33,8 +33,11 @@ MEASURED_AT = 1.2975
 # The chat text column: right of the chat buttons, left of the two round icons at the chat's right
 # edge (inside the box they merged the last lines into one) and above the news ticker.
 LOG_BOX = (105, 680, 800, 170)  # left, top above the bottom edge, right, bottom above it
-# The damage values of the template image's lines, top to bottom.
-TEMPLATE_VALUES = (231, 244, 315, 193, 182, 506, 256, 276, 218, 222, 213, 135, 137)
+# Digit template images and the damage values of their lines, top to bottom ("You deal <value> ...").
+# The glyphs rasterize differently per HUD size: the second set was cut from a HUD of 1.01 at
+# 2560 x 1440 (live 2026-11-22: the first set read "247" as "24?" and nothing at all at 1.0165).
+TEMPLATE_SETS = (("damage-digits.png", (231, 244, 315, 193, 182, 506, 256, 276, 218, 222, 213, 135, 137)),
+                 ("damage-digits-hud101.png", (58, 274, 260, 142, 143, 62, 101, 69, 40, 52, 150, 200, 134, 62)))
 # The chat's tabs: the tab shown is filled salmon, the others near black.
 TABS = {"system": (100, 265), "squadron": (265, 468), "wing": (468, 685), "combat_log": (685, 890)}
 TAB_ROW = (130, 89)  # top and bottom above the frame's bottom edge
@@ -97,23 +100,29 @@ def _shape(mask):
 
 @lru_cache(maxsize=1)
 def _templates():
-    with Image.open(Path(__file__).parent / "data" / "combat-log" / "damage-digits.png") as image:
-        ink, _ = _ink(image)
-    samples = {}
-    lines = _lines(ink, 12)
-    if len(lines) != len(TEMPLATE_VALUES):
-        raise RuntimeError("combat log digit templates do not match their values")
-    for (top, bottom), value in zip(lines, TEMPLATE_VALUES):
-        number = _words(ink, top, bottom)[2]  # "You deal <value> damage ..."
-        for digit, (left, right) in zip(str(value), number):
-            samples.setdefault(digit, []).append(_shape(ink[top:bottom, left:right]))
-    return {digit: np.mean(shapes, axis=0) for digit, shapes in samples.items()}
+    """digit -> its mean shape in each template set."""
+    templates = {}
+    for name, values in TEMPLATE_SETS:
+        with Image.open(Path(__file__).parent / "data" / "combat-log" / name) as image:
+            ink, _ = _ink(image)
+        samples = {}
+        lines = _lines(ink, 12)
+        if len(lines) != len(values):
+            raise RuntimeError("combat log digit templates do not match their values: " + name)
+        for (top, bottom), value in zip(lines, values):
+            number = _words(ink, top, bottom)[2]  # "You deal <value> damage ..."
+            for digit, (left, right) in zip(str(value), number):
+                samples.setdefault(digit, []).append(_shape(ink[top:bottom, left:right]))
+        for digit, shapes in samples.items():
+            templates.setdefault(digit, []).append(np.mean(shapes, axis=0))
+    return templates
 
 
 def _digit(shape, templates):
     if shape is None:
         return None
-    errors = {digit: float(np.abs(template - shape).mean()) for digit, template in templates.items()}
+    errors = {digit: min(float(np.abs(template - shape).mean()) for template in shapes)
+              for digit, shapes in templates.items()}
     best = min(errors, key=errors.get)
     return best if errors[best] <= MATCH else None
 
@@ -135,10 +144,12 @@ def _plus(shape):
 
 @lru_cache(maxsize=1)
 def _known_words():
+    """item name -> its word shapes. "Titanium-hud101.png" is Titanium as a HUD of 1.01 draws it:
+    there the T's thin bar is too faint to count as ink."""
     words = {}
     for path in sorted((Path(__file__).parent / "data" / "combat-log" / "reward-words").glob("*.png")):
         with Image.open(path) as image:
-            words[path.stem] = np.asarray(image.convert("L"), dtype=np.float32) / 255
+            words.setdefault(path.stem.split("-")[0], []).append(np.asarray(image.convert("L"), dtype=np.float32) / 255)
     return words
 
 
@@ -168,9 +179,18 @@ def _amount(ink, top, bottom, words, templates):
     return None
 
 
-def _item(ink, top, bottom, word):
-    shape = word_shape(ink[top:bottom, word[0][0]:word[-1][1]])
-    known = {name: float(np.abs(word - shape).mean()) for name, word in _known_words().items()} if shape is not None else {}
+def _item(ink, top, bottom, glyphs, left):
+    """The known item name the glyphs from the item's first one spell, or None. Word gaps follow
+    the HUD size (live 2026-11-22: at 1.01 the T of "Titanium" stood apart, at 1.0165 the word ran
+    into "(Booster"), so each run of 1 to 12 glyphs from the first is tried and the best fit wins.
+    Each run starts at `left`, just past the "X": a thin T bar can fall outside its glyph's columns."""
+    known = {}
+    for end in glyphs[:12]:
+        shape = word_shape(ink[top:bottom, left:end[1]])
+        if shape is None:
+            continue
+        for name, shapes in _known_words().items():
+            known[name] = min([known.get(name, 1.)] + [float(np.abs(word - shape).mean()) for word in shapes])
     best = min(known, key=known.get) if known else None
     return best if best and known[best] <= WORD_MATCH else None
 
@@ -228,7 +248,8 @@ def read_rewards(image, scale=None):
             continue
         read = _amount(ink, line_top, line_bottom, words, templates)
         if read:
-            found.append({"amount": read[0], "item": _item(ink, line_top, line_bottom, words[read[1]]),
+            found.append({"amount": read[0], "item": _item(ink, line_top, line_bottom, [glyph for word in words[read[1]:] for glyph in word],
+                                                 words[read[1] - 1][-1][1] + 1),
                           "top": line_top, "bottom": line_bottom})
     return found
 

@@ -97,6 +97,16 @@ class OtherSizesTests(unittest.TestCase):
             self.assertAlmostEqual(x, round(787.5 * k), delta=2)
 
 
+    def test_a_real_log_at_a_hud_of_1_01_reads_both_reward_lines_at_either_measured_factor(self):
+        # Live 2026-11-22: the HUD measured 1.0099 or 1.0165 frame to frame; the run recorded
+        # 102 of "None" and missed the Titanium line ("247" read "24?", its T bar too faint).
+        canvas = Image.new("RGB", (2560, 1440))
+        with Image.open(DATA / "log-2560-hud101-cubits-102-titanium-247.png") as log:
+            canvas.paste(log.convert("RGB"), (82, 911))
+        for scale in (1.0099, 1.0165):
+            self.assertEqual([(r["item"], r["amount"]) for r in read_rewards(canvas, scale)],
+                             [("Cubits", 102), ("Titanium", 247)], scale)
+
     def test_the_tab_row_of_a_real_2560_frame_reads_at_its_measured_factor(self):
         # Cut from a real 2560 x 1440 capture: tab row only, the chat text above it left out.
         canvas = Image.new("RGB", (2560, 1440))
