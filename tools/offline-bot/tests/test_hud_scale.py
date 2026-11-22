@@ -266,6 +266,14 @@ class WindowedHudTests(unittest.TestCase):
         self.assertEqual((card["current_hp"], card["max_hp"], card["shield_current"], card["shield_max"],
                           card["distance"]), (825, 825, 150, 150, 2377))
 
+    def test_a_damaged_hull_at_a_hud_of_1_01_reads_its_3_and_6(self):
+        # Live 2026-11-22: 6835/7147 read nothing; the 1.01 set had no 3 or 6. Its factor measured
+        # 1.0099 or 1.0165 frame to frame (only the hull region is kept: no card to measure it by).
+        frame = image("nov22-2560-hud-101-hull-6835.png")
+        for scale in (1.0099, 1.0165):
+            read = ScaledHudReader().read(frame, scale)
+            self.assertEqual((read["hull_current"], read["hull_max"]), (6835, 7147), scale)
+
     def test_native_size_switches_to_the_scaled_readers_for_a_smaller_hud(self):
         reader, fields = self.native_frames(image("oct26-windowed-npc-card.png"))
         self.assertEqual(fields["hud_scale"].value["status"], "confirmed")
