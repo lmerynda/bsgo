@@ -253,6 +253,19 @@ class WindowedHudTests(unittest.TestCase):
         self.assertEqual((raw["asteroid_selected"], raw["target_current_hp"], raw["target_max_hp"], raw["distance"]),
                          (True, 4717, 4717, 2322))
 
+    def test_a_hud_scaled_up_in_game_reads_hull_card_and_speed(self):
+        # Live 2026-11-22: the HUD set larger in game (factor 1.01 on a 2560 x 1440 client) read no
+        # hull, so the Spectris farm's clicks were all refused; its 1 and / draw wider than before,
+        # the slash drops out of the brightness masks and the speed digits are thin outlines.
+        frame = image("nov22-2560-hud-101-drone-card.png")
+        scale = detect_scale(frame)[0]
+        self.assertAlmostEqual(scale, 1.0099, delta=.002)
+        read = ScaledHudReader().read(frame, scale)
+        card = read["card"]
+        self.assertEqual((read["hull_current"], read["hull_max"], read["speed"]), (7147, 7147, 0.))
+        self.assertEqual((card["current_hp"], card["max_hp"], card["shield_current"], card["shield_max"],
+                          card["distance"]), (825, 825, 150, 150, 2377))
+
     def test_native_size_switches_to_the_scaled_readers_for_a_smaller_hud(self):
         reader, fields = self.native_frames(image("oct26-windowed-npc-card.png"))
         self.assertEqual(fields["hud_scale"].value["status"], "confirmed")

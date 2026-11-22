@@ -313,6 +313,12 @@ class ScaledFont:
             chars = [self.classify(glyph, scale, alphabet) for _, glyph in found]
             if None not in chars:
                 readings.append("".join(chars))
+        # A thin slash drops out of the brightness masks first: those read "150150" for the
+        # "150/150" another mask saw whole (HUD scale 1.01, 2026-11-22). The same digits
+        # without it back the reading with it.
+        for reading in readings:
+            if "/" in reading and readings.count(reading) + readings.count(reading.replace("/", "")) >= 2:
+                return reading
         for reading in readings:
             if readings.count(reading) >= 2:
                 return reading
@@ -613,7 +619,9 @@ def read_speed(image, scale):
     # Stars behind the readout are specks; live, over a bright nebula they stretched the digits'
     # height at two of the three thresholds and the speed read as unreadable while stopped.
     rgb = np.asarray(image.crop(box).convert("RGB")).astype(np.int16)
-    masks = [white(image, box, threshold) for threshold in THRESHOLDS] + [
+    # 120 as well: at HUD scale 1.01 (2026-11-22) the digits draw as thin outlines, and only 140
+    # kept their strokes whole of the shared thresholds, short of the two reads that must agree.
+    masks = [white(image, box, threshold) for threshold in (120,) + THRESHOLDS] + [
         (rgb.min(2) > 210) & (rgb.max(2) - rgb.min(2) < 12),
         (rgb.min(2) > 175) & (rgb.max(2) - rgb.min(2) < 18)]
     readings = []

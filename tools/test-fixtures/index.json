@@ -8628,6 +8628,29 @@
     400,
     145
    ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/nov22-2560-hud-101-drone-card.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      2560,
+      1440
+     ],
+     "box": [
+      0,
+      0,
+      2560,
+      1440
+     ],
+     "sheet": "sheet-17.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
   }
  }
 }
