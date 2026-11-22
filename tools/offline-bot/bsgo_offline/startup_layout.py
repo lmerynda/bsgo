@@ -24,6 +24,7 @@ from .squad_targets import read_squad_targets
 
 PROFILE = "largehud-20261003"
 CALIBRATED_SIZE = (2560, 1440)
+NATIVE_BAND = .005   # a measured HUD factor this near 1 is the native large HUD (the card pins it to ~0.1%)
 # Routines whose readings all have scaled readers (hud_scale.py), so they may
 # run at any client size once the startup calibration confirms the HUD factor.
 SCALED_ROUTINES = ("npc_fight", "scan_selected", "auto_scan_selected", "scan_nearby_unscanned", "scan_field", "auto_mine",
@@ -132,7 +133,9 @@ class StartupHudRecognizer:
             # Keyed by window, not capture session: routine captures share it.
             status = self.hud_scale.update(source_image, context=(sample.layout, source_size, geometry))
             scale = status['scale']
-            if self.layout.control_supported and (scale is None or abs(scale - 1) <= HudScaleTracker.CHANGE):
+            # Native only within NATIVE_BAND: live 2026-11-22, a HUD set to 1.0099 counted as native
+            # under the 2% change band, and the fixed boxes, 3 px off, read no hull or speed.
+            if self.layout.control_supported and (scale is None or abs(scale - 1) <= NATIVE_BAND):
                 scale = None
                 status = {**status, 'scale': 1., 'status': 'native', 'reason': None}
             scale_field = FieldValue(status, sample.acquired_at)

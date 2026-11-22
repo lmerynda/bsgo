@@ -277,6 +277,14 @@ class WindowedHudTests(unittest.TestCase):
         self.assertEqual(fields["hud_layout"].reason, "measured_hud_scale")
         self.assertTrue(reader.layout.control_supported)
 
+    def test_a_hud_one_percent_over_native_uses_the_scaled_readers(self):
+        # Live 2026-11-22: a HUD at 1.0099 counted as native under a 2% band, and the fixed
+        # boxes, 3 px off there, read no hull; the Spectris farm then refused every click.
+        reader, fields = self.native_frames(image("nov22-2560-hud-101-drone-card.png"))
+        self.assertEqual((fields["hud_scale"].value["status"], fields["hud_scale"].value["scale"]),
+                         ("confirmed", 1.0099))
+        self.assertEqual(fields["ship_telemetry"].value["hull_current"], 7147)
+
     def test_native_size_keeps_the_profile_boxes_for_the_native_hud(self):
         _, fields = self.native_frames(image("oct12-native-squad.png"))
         self.assertEqual(fields["hud_scale"].value["status"], "native")
