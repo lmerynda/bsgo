@@ -821,6 +821,24 @@ class MiningTests(unittest.TestCase):
             result, _ = self.run_mining(directory, field, roam_moves=0)
             self.assertEqual(result["mined"], {"Tylium": 1}, result["reason"])
 
+    def test_a_run_started_before_the_hull_reads_waits_for_it(self):
+        # Live 2026-11-22: right after a game restart the hull read nothing until the new
+        # window's HUD factor was confirmed, longer than three quick retries.
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 900,
+                                        "resource": "Tylium"}})
+            original, until = field.observe, time.monotonic() + 1.5
+            def unread_hull_at_start():
+                snapshot = original()
+                if time.monotonic() < until:
+                    now = snapshot.acquired_at
+                    return Snapshot(snapshot.sequence, 1, snapshot.sequence, now, now, "test", (2560, 1440),
+                                    {**snapshot.fields, "hull_current": FieldValue(None, now)}, window_id="42:17")
+                return snapshot
+            field.observe = unread_hull_at_start
+            result, _ = self.run_mining(directory, field, roam_moves=0)
+            self.assertEqual(result["mined"], {"Tylium": 1}, result["reason"])
+
     def test_one_unreadable_frame_does_not_lose_the_target(self):
         with scratch_directory() as directory:
             field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 200, "hp": 1500,
