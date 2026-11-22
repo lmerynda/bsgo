@@ -652,12 +652,23 @@ class SpectrisFarmTests(unittest.TestCase):
             self.assertEqual(result["reason"], "stopped")
             self.assertEqual(result["stopped_by"], "stop", "the stop request's own words")
 
-    def test_a_hull_below_half_ends_the_run_without_pressing_anything(self):
+    def test_a_hull_below_half_with_nothing_hitting_it_starts_nothing_and_waits(self):
         with scratch_directory() as directory:
             scene = Scene({(900, 1300): {"max_hp": 1250, "side": "left"}}, hull=2000)
-            result = self.farm(directory, scene)
-            self.assertEqual(result["reason"], "hull_below_half")
+            result = self.farm(directory, scene, timeout=1., repair_at=5005)  # no repair here
             self.assertEqual(scene.dispatcher.keys, [])
+            self.assertIn("hull_recovering", [d["kind"] for d in result["loop"]["decisions"]])
+            self.assertEqual(result["reason"], "stopped")
+
+    def test_a_hull_below_half_under_fire_keeps_fighting(self):
+        # Live 2026-11-22: a drone at 23 m shot the hull under half; the half-hull gate refused
+        # every input, the run ended, and the drone went on shooting. Stopping is certain death.
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 430}}, hull=2400)
+            scene.hull_loss = 150.
+            self.farm(directory, scene, platforms=False, timeout=5.,
+                      stop_when=lambda s: s.targets[(1500, 1100)]["hp"] <= 0)
+            self.assertEqual(scene.targets[(1500, 1100)]["hp"], 0)
 
 
 

@@ -10,20 +10,21 @@ One `Ship` per run. Programs (program.py) decide; the ship only does and reads:
   `scale`, own `hull_ok` and `energy`, and `capture` for a fresh image.
 
 The gate for everything else: not canceled, and a fresh image with at least
-half the hull (`hull_floor`), or the program's own `guard` when it gives one.
+`hull_floor` of the hull (half unless the program sets its own), or the program's own
+`guard` when it gives one.
 """
 from collections.abc import Mapping
 from pathlib import Path
 import time
 
-from .manual_assist import hull_ok
+from .manual_assist import HULL_FLOOR
 
 
 class Ship:
     def __init__(self, backend, *, observe, frame, cancel_file, focused=None, focus_wait=300.,
-                 delivery_timeout=1.5, on_wait=None, guard=None, hull_wait=30.):
+                 delivery_timeout=1.5, on_wait=None, guard=None, hull_wait=30., hull_floor=HULL_FLOOR):
         self.backend, self.observe, self.frame = backend, observe, frame
-        self.hull_wait = hull_wait
+        self.hull_wait, self.hull_floor = hull_wait, hull_floor
         self.cancel_path = Path(cancel_file).resolve()
         self.focused, self.focus_wait, self.delivery_timeout = focused, focus_wait, delivery_timeout
         self.on_wait = on_wait or (lambda reason: None)
@@ -72,9 +73,10 @@ class Ship:
         return value.get("scale") if isinstance(value, Mapping) else None
 
     def hull_ok(self, snapshot):
-        """At least half the hull, as a share of the maximum."""
+        """A live hull of at least `hull_floor` of the maximum."""
         hull, maximum = self.field(snapshot, "hull_current"), self.field(snapshot, "hull_max")
-        return type(hull) in (int, float) and type(maximum) in (int, float) and hull_ok(hull, maximum)
+        return (type(hull) in (int, float) and type(maximum) in (int, float)
+                and 0 < hull <= maximum and hull >= self.hull_floor * maximum)
 
     def hull_lost(self, snapshot):
         return self.field(snapshot, "hull_current") is not None and not self.hull_ok(snapshot)

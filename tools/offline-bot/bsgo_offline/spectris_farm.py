@@ -75,6 +75,9 @@ PLATFORM_LAUNCHERS = {"left": 4, "right": 5}
 class SpectrisFarm(Program):
     name = "spectris_farm"
     initial = "look"
+    # Fight on at any live hull (user, 2026-11-22: "If we stop fighting we will definitely die.
+    # We should at most stop looking for new targets"): state_look rests unless under fire.
+    hull_floor = 0.
 
     def __init__(self, *, platform_hp=PLATFORM_HP, drone_max_hp=1000, platforms=True, drones=True, clicks_per_look=8,
                  look_interval=5., relook=8., poll=2., stall_seconds=120., settle=.4, follow=40, same_platform=80,
@@ -177,7 +180,7 @@ class SpectrisFarm(Program):
 
     def hull_check(self, ship):
         if ship.hull_lost(ship.latest()):
-            self.result.update(state="recorded", reason="hull_below_half")
+            self.result.update(state="recorded", reason="hull_lost")
             return False
         hull, now = ship.field(ship.latest(), "hull_current"), time.monotonic()
         if type(hull) in (int, float):

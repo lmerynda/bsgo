@@ -21,12 +21,14 @@ from .artifacts import plain
 from .combat_log import RewardLog
 from .diagnostics import DiagnosticRun, _write_json
 from .input import RecordingInputBackend
+from .manual_assist import HULL_FLOOR
 from .ship import Ship
 
 
 class Program:
     name = "program"
     initial = "start"
+    hull_floor = HULL_FLOOR  # inputs need this share of the hull (Ship gate)
 
     def __init__(self):
         self.result = {"state": "blocked", "reason": "not_started", "loop": None}
@@ -93,7 +95,7 @@ def run_program(program, output, *, dispatcher_factory, observe, frame, configur
     program.trace = diagnostic.submit
     ship = Ship(backend, observe=observe, frame=frame, cancel_file=cancel_path, focused=focused,
                 focus_wait=focus_wait, delivery_timeout=delivery_timeout,
-                on_wait=lambda reason: program.publish(reason), guard=guard)
+                on_wait=lambda reason: program.publish(reason), guard=guard, hull_floor=program.hull_floor)
     shutdown, error, result = {}, None, program.result
     try:
         diagnostic.attach(worker=None, store=None, coordinator=None, backend=backend)
