@@ -21,8 +21,9 @@ from .manual_assist import hull_ok
 
 class Ship:
     def __init__(self, backend, *, observe, frame, cancel_file, focused=None, focus_wait=300.,
-                 delivery_timeout=1.5, on_wait=None, guard=None):
+                 delivery_timeout=1.5, on_wait=None, guard=None, hull_wait=30.):
         self.backend, self.observe, self.frame = backend, observe, frame
+        self.hull_wait = hull_wait
         self.cancel_path = Path(cancel_file).resolve()
         self.focused, self.focus_wait, self.delivery_timeout = focused, focus_wait, delivery_timeout
         self.on_wait = on_wait or (lambda reason: None)
@@ -149,9 +150,27 @@ class Ship:
             except RuntimeError as exc:
                 if "skipped_dependency" not in str(exc) or self.canceled() or attempt == 2:
                     raise
-                snapshot = self.fresh(time.monotonic())
+                # An unread hull is waited for first (live 2026-11-22: a run started right after
+                # the game restarted read no hull until the new window's HUD factor was confirmed).
+                snapshot = self.hull_read(time.monotonic())
                 if snapshot is not None and self.hull_lost(snapshot):
                     raise
+
+    def hull_read(self, after):
+        """The first fresh snapshot after `after` whose hull reads, waiting up to `hull_wait` s;
+        else the last fresh one, or None."""
+        deadline = time.monotonic() + self.hull_wait
+        snapshot = None
+        while not self.canceled():
+            latest = self.fresh(after)
+            if latest is not None:
+                snapshot, after = latest, latest.acquired_at
+                if self.field(latest, "hull_current") is not None:
+                    return latest
+            if time.monotonic() >= deadline:
+                break
+            self.on_wait("waiting_for_hull_reading")
+        return snapshot
 
     def press(self, key, reason=None):
         """Press and release `key`; the delivery time. Cleanup keys are never retried or refused."""

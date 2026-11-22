@@ -109,7 +109,10 @@ class Scene:
             card = ({"present": True, "kind": None, "current_hp": round(target["hp"]), "max_hp": target["max_hp"],
                      "distance": None if target.get("range_unread") else target.get("distance", 2500)}
                     if target else {"present": None})
-            values = {"hull_current": self.hull, "hull_max": 5005, "selected_target": card,
+            # Before `hull_unread_until` (monotonic) the hull reads nothing, as before the HUD factor is confirmed.
+            unread = now < getattr(self, "hull_unread_until", 0)
+            values = {"hull_current": None if unread else self.hull, "hull_max": None if unread else 5005,
+                      "selected_target": card,
                       "hud_scale": {"scale": self.hud_scale}}
             sequence = next(self.sequence)
             return Snapshot(sequence, 1, sequence, now, now, "test", (2650, 1883),
@@ -320,6 +323,17 @@ class SpectrisFarmTests(unittest.TestCase):
             result = self.farm(directory, scene, platforms=False, timeout=1., repair_at=5005)  # no repair here
             self.assertEqual(scene.dispatcher.keys, [])
             self.assertIn("hull_recovering", [d["kind"] for d in result["loop"]["decisions"]])
+
+    def test_a_run_started_before_the_hull_reads_waits_for_it_and_then_fights(self):
+        # Live 2026-11-22: started right after the game restarted, the first click was refused
+        # (no hull reading until the new window's HUD factor was confirmed) and ended the run.
+        with scratch_directory() as directory:
+            scene = Scene({(1500, 1100): {"max_hp": 800, "side": "right", "distance": 2400}})
+            scene.hull_unread_until = time.monotonic() + 1.5
+            result = self.farm(directory, scene, platforms=False, timeout=6.,
+                               stop_when=lambda s: s.targets[(1500, 1100)]["hp"] <= 0)
+            self.assertEqual(scene.targets[(1500, 1100)]["hp"], 0)
+            self.assertNotIn("not_delivered", str(result.get("reason")))
 
     def test_lasers_join_only_once_the_target_fires_back_and_stop_when_it_dies(self):
         # A launch does not aggro an NPC, only a hit does: the volley first, G once it shoots us.
