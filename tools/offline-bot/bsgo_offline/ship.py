@@ -20,6 +20,38 @@ import time
 from . import event_log
 from .manual_assist import HULL_FLOOR
 
+HUD_LOST_SECONDS = 60.
+
+
+class HudWatch:
+    """Whether the game is still there: a run's own-ship hull, once read, must read again
+    within `seconds` (live 2026-11-24: the server dropped the connection, the game showed
+    "CONNECTION LOST", and a farm waited 15 minutes on a screen with no HUD). Fog and
+    explosions hide it for seconds, not a minute.
+
+    `check(snapshot, frame)` is None while all is well, else why the run should end:
+    "game_disconnected" when the frame shows the connection-lost screen, else "hud_lost"."""
+    def __init__(self, seconds=None, clock=time.monotonic):
+        self.seconds, self.clock = HUD_LOST_SECONDS if seconds is None else seconds, clock
+        self.seen = None
+
+    def check(self, snapshot, frame=None):
+        now = self.clock()
+        hull = snapshot.fields.get("hull_current") if snapshot is not None and snapshot.healthy else None
+        if (hull is not None and hull.valid and hull.value is not None and hull.observed_at == snapshot.acquired_at
+                and 0 <= now - snapshot.acquired_at < 2):
+            self.seen = now
+            return None
+        if self.seen is None or now - self.seen < self.seconds:
+            return None
+        from .dialogs import connection_lost
+        try:
+            image = frame() if frame is not None else None
+        except Exception:
+            image = None  # a capture refused (the game not in front) says nothing either way
+        reason = "game_disconnected" if connection_lost(image) else "hud_lost"
+        return f"{reason}: own-ship hull unread for {round(now - self.seen)} s"
+
 
 class Ship:
     def __init__(self, backend, *, observe, frame, cancel_file, focused=None, focus_wait=300.,
@@ -32,6 +64,7 @@ class Ship:
         self.guard = guard
         self.dispatcher = None
         self.cleanup_keys = set()
+        self.hud = HudWatch()
         backend.set_delivery_contract(self._allowed)
 
     # Readings.
@@ -41,6 +74,13 @@ class Ship:
         except OSError:
             return True
 
+    def game_lost(self):
+        """Why the game is gone (HudWatch: "game_disconnected: ...", "hud_lost: ..."), or None."""
+        try:
+            snapshot = self.observe()
+        except Exception:
+            snapshot = None
+        return self.hud.check(snapshot, self.frame)
 
     def latest(self):
         try:

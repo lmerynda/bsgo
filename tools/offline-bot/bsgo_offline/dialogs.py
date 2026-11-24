@@ -58,3 +58,19 @@ def dialog_shown(image, scale=None):
         r, g, b = part[..., 0], part[..., 1], part[..., 2]
         return float(((r > 90) & (r > g + 50) & (r > b + 50)).mean())
     return any(red(box) >= RED for box in BUTTONS)
+
+
+def connection_lost(image):
+    """The game's "CONNECTION LOST" screen (live 2026-11-24 03:00: a server restart or kick):
+    a black screen with only a block of white text and a Close button around its centre, and
+    no HUD. Live nearly all of it is under 40 and every bright pixel sits in the middle."""
+    if image is None:
+        return False
+    grey = np.asarray(image.convert("L"), dtype=np.uint8)
+    height, width = grey.shape
+    if not height or not width or float((grey < 40).mean()) < .97:
+        return False
+    bright = grey > 150
+    top, bottom, left, right = height * 3 // 10, height * 7 // 10, width * 3 // 10, width * 7 // 10
+    inside = int(bright[top:bottom, left:right].sum())
+    return inside >= .0005 * height * width and int(bright.sum()) - inside <= .0001 * height * width

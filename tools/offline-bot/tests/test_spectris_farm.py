@@ -110,7 +110,8 @@ class Scene:
                      "distance": None if target.get("range_unread") else target.get("distance", 2500)}
                     if target else {"present": None})
             # Before `hull_unread_until` (monotonic) the hull reads nothing, as before the HUD factor is confirmed.
-            unread = now < getattr(self, "hull_unread_until", 0)
+            # From `hull_gone_at` on the HUD is gone (the game lost its server, say).
+            unread = now < getattr(self, "hull_unread_until", 0) or now >= getattr(self, "hull_gone_at", float("inf"))
             values = {"hull_current": None if unread else self.hull, "hull_max": None if unread else 5005,
                       "selected_target": card,
                       "hud_scale": {"scale": self.hud_scale}}
@@ -698,6 +699,51 @@ class SpectrisFarmTests(unittest.TestCase):
             self.farm(directory, scene, platforms=False, timeout=5.,
                       stop_when=lambda s: s.targets[(1500, 1100)]["hp"] <= 0)
             self.assertEqual(scene.targets[(1500, 1100)]["hp"], 0)
+
+    @staticmethod
+    def connection_lost_screen(size=(2650, 1883)):
+        """The game's CONNECTION LOST screen, drawn: black, a block of white text lines and a
+        Close button around the centre (live 2026-11-24, 1920 x 1080)."""
+        from PIL import ImageDraw
+        screen = Image.new("RGB", size)
+        draw = ImageDraw.Draw(screen)
+        x, y = size[0] // 2, size[1] // 2
+        draw.rectangle((x - 150, y - 160, x + 150, y - 130), fill=(235, 235, 235))      # CONNECTION LOST
+        for row in range(3):
+            draw.rectangle((x - 380, y - 100 + 30 * row, x + 340, y - 92 + 30 * row), fill=(220, 220, 220))
+        draw.rectangle((x - 110, y + 150, x + 110, y + 185), fill=(25, 25, 25))         # the Close button
+        draw.rectangle((x - 20, y + 162, x + 20, y + 172), fill=(220, 220, 220))
+        return screen
+
+    def test_a_game_that_lost_its_server_ends_the_farm_as_game_disconnected(self):
+        # Live 2026-11-24 03:00: CONNECTION LOST, and the farm waited 15 minutes with no HUD.
+        with scratch_directory() as directory, patch("bsgo_offline.ship.HUD_LOST_SECONDS", 1.):
+            scene = Scene({})
+            scene.hull_gone_at = time.monotonic() + .3
+            result = self.farm(directory, scene, view=self.connection_lost_screen(), timeout=6.)
+            self.assertTrue(result["reason"].startswith("game_disconnected: own-ship hull unread for"), result["reason"])
+            self.assertIn("game_lost", [d["kind"] for d in result["loop"]["decisions"]])
+
+    def test_a_hud_gone_for_good_on_another_screen_ends_the_farm_as_hud_lost(self):
+        with scratch_directory() as directory, patch("bsgo_offline.ship.HUD_LOST_SECONDS", 1.):
+            scene = Scene({})
+            scene.hull_gone_at = time.monotonic() + .3
+            result = self.farm(directory, scene, timeout=6.)
+            self.assertTrue(result["reason"].startswith("hud_lost: "), result["reason"])
+
+    def test_a_hud_hidden_for_a_moment_does_not_end_the_farm(self):
+        # Fog or an explosion hides the hull for seconds; only a minute without it ends a run.
+        with scratch_directory() as directory, patch("bsgo_offline.ship.HUD_LOST_SECONDS", 1.5):
+            scene = Scene({})
+            scene.hull_gone_at = time.monotonic() + .3
+            observe = scene.observe
+            def back_after_a_moment():
+                if time.monotonic() > scene.hull_gone_at + .8:
+                    scene.hull_gone_at = float("inf")
+                return observe()
+            scene.observe = back_after_a_moment
+            result = self.farm(directory, scene, timeout=3.)
+            self.assertEqual(result["reason"], "stopped")
 
 
 

@@ -118,6 +118,12 @@ def run_program(program, output, *, dispatcher_factory, observe, frame, configur
         rewards.switch(ship.capture, lambda x, y: ship.click(x, y, "combat_log_tab"))
         state = program.initial
         while state is not None and not ship.canceled():
+            lost = ship.game_lost()
+            if lost:
+                # The game is gone (disconnected, or no HUD for a minute): an auto stop with its cause.
+                program.decide("game_lost", reason=lost)
+                result.update(state="recorded", reason=lost)
+                break
             program.publish(state)
             state = getattr(program, "state_" + state)(ship)
         if result["reason"] == "not_started":

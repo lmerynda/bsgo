@@ -774,6 +774,9 @@ panel's last result carries the same `stop` and `cause`; each run folder gets a
 `wingman log --why` starts with that line and then shows the events from the run's arming
 to its end and what followed (a closed controller, a pause).
 
+The game is watched too: a run whose own hull, once read, stays unread for 60 s ends as
+`game_disconnected` when the screen shows the game's CONNECTION LOST message, else as
+`hud_lost` (Program farms and Auto-fight; fog hides the hull for seconds, not a minute).
 A stalled window capture no longer ends the dashboard session: the capture is rebuilt
 every second for up to 60 s (`capture_stalled`, `capture_recovered` in the log) while
 routines wait for a fresh image.
