@@ -121,5 +121,6 @@ Every step has a timeout and a concrete failure cause (auto stop): `jump_out_of_
 ## Remaining unknowns
 
 - The active ship before docking (today the change always docks, even for the ship flown now).
-- Sectors not in galaxy_map.SECTORS (measured from one map screenshot) cannot be routed through.
+- All 47 named sectors are measured from one 2026-11-24 map; X-marked sectors are not. Only the
+  Bonamist → Muninn → Hatir route has been flown.
 - The Hel's loadout at Hatir (Auto-mine expects it as before).
