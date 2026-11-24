@@ -34,20 +34,28 @@ One state machine (a Program, so it gets run_program's decisions, timeline, even
 observability log's manual/auto stop classification). From what it reads, never from what it
 assumes:
 
-1. **where** — sector (sector.py ✅), docked or in space (hangar screen vs flight HUD: new), ship
+1. **where** — sector (sector.py ✅), docked or in space (station bar vs flight HUD: new), ship
    (hangar ship name, or the HUD portrait: new).
 2. **stop** the running routine (dashboard API ✅).
-3. **dock** if the ship must change: select the outpost, dock (new: measure live).
-4. **ship** — hangar: pick the activity's ship (new: measure live). Any outpost works.
-5. **jump**, hop by hop: galaxy map (N ✅), click the destination; if its distance is red, pick
-   the in-range sector nearest the destination by map distance, jump, repeat. Each sector's map
-   position is measured once and kept (galaxy_map.SECTORS has Hatir ✅). Jumps can start from the
-   hangar (N works docked, memory bsgo-jumping), so dock → swap → jump → arrive at the beacon
-   avoids an extra undock. ~40 s per jump; Tylium paid as shown.
-6. **undock** (Launch) if still docked (new: measure live).
-7. **arrive** — Hatir: at the beacon, Auto-mine's own transit finds rocks ✅. Platform spots: stop
+3. **ship first, where we are** (user, 2026-11-24): if the current sector has an outpost and the
+   ship must change, change it here before any long jump:
+   a. **beacon jump in the own sector** — galaxy map (N), click the own sector, "Beacon 0
+      Tylium" (Auto-mine's beacon_jump ✅). It lands at the jump beacon, next to the outpost and
+      inside dock range: no flying to the outpost.
+   b. **dock** — select the outpost, the DOCK button at the top centre (within ~700 m).
+   c. **ship** — Hangar, the activity's ship, COMMAND, Ok.
+   d. **undock** once the ~29 s countdown ends; wait out "Perform any action to enter".
+4. **jump**, hop by hop, in space only: galaxy map (N), click the destination; if it has no jump
+   rows (red distance), pick the in-range sector nearest the destination by map distance, jump,
+   repeat. The last hop takes the destination's Beacon row. Each sector's map position is
+   measured once and kept (galaxy_map.SECTORS has Hatir ✅). ~40 s per jump; Tylium paid as shown.
+5. **arrive** — Hatir: at the beacon, Auto-mine's own transit finds rocks ✅. Platform spots: stop
    with "fly to the spot, then press F9" and wait.
-8. **start** the routine with the activity's request ✅.
+6. **start** the routine with the activity's request ✅.
+
+If the current sector has no outpost, the chain jumps first (step 4) to the nearest sector with
+one, or straight to the destination when its outpost will do, and changes ship there (step 3
+b-d after its beacon arrival).
 
 Every step has a timeout and a concrete failure cause (auto stop): `jump_out_of_range`,
 `tylium_short`, `dock_failed`, `ship_not_in_hangar`, `game_disconnected`, ...
