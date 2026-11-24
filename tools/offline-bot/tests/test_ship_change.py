@@ -32,9 +32,10 @@ def near(point, target, reach):
 
 class Game:
     """Screens change on the clicks and keys the live game answered; anywhere else nothing happens."""
-    def __init__(self, start="flight", hangar_open=False):
+    def __init__(self, start="flight", hangar_open=False, flying=7147):
         self.state, self.slot, self.commanded, self.captures = start, (14 if hangar_open else None), None, 0
         self.clicks, self.dispatcher, self.keys_seen = [], None, 0
+        self.flying = flying  # the hull maximum of the ship flown (Jormung 7147, Hel 5005)
         with Image.open(FIXTURES / "galaxy_map" / "map-bonamist-2560.png") as image:
             self.map = image.convert("RGB")
         self.card = self.map.copy()
@@ -91,8 +92,8 @@ class Game:
 
     def observe(self):
         # The flight HUD's hull reads in space only.
-        return snapshot(hull=7147 if self.state in ("flight", "map", "card", "arrival", "selected", "space")
-                        else None)
+        space = self.state in ("flight", "map", "card", "arrival", "selected", "space")
+        return snapshot(hull=self.flying if space else None, hull_max=self.flying if space else None)
 
 
 class ShipChangeTests(unittest.TestCase):
@@ -123,6 +124,13 @@ class ShipChangeTests(unittest.TestCase):
                              ["beacon_jump", "outpost_selected", "dock", "ship_found", "undocked"])
             self.assertEqual(game.commanded, 11, "the Advanced Hel's thumbnail, not the Advanced Spectre's")
             self.assertEqual(result["steps"], ["beacon_jump", "dock", "ship", "undock"])
+
+    def test_flying_the_wanted_ship_already_it_does_not_dock(self):
+        with scratch_directory() as directory:
+            game = Game(flying=5005)
+            result = self.run_change(directory, game, "Hel")
+            self.assertEqual(result["reason"], "ship_already")
+            self.assertEqual(game.clicks, [], "no outpost, no dock, no hangar")
 
     def test_docked_with_the_hangar_open_it_does_not_shut_it(self):
         # Live: the Hangar button is a toggle; a click on it with the hangar open shut it, and all

@@ -72,9 +72,12 @@ def beacon_point(image, point, scale):
 
 
 def same_sector(read, name):
-    """Whether a top-bar read ("M?NINN": "?" for a letter not learnt yet) is sector `name`."""
+    """Whether a top-bar read is sector `name`: "?" stands for one letter not learnt yet, or two
+    that touch (live at 1440 Hatir read "H?IR": its A and T made one glyph)."""
+    import re
     read, name = (read or "").strip().upper(), (name or "").strip().upper()
-    return bool(read) and len(read) == len(name) and all(a in ("?", b) for a, b in zip(read, name))
+    pattern = "".join(".{1,2}" if char == "?" else re.escape(char) for char in read)
+    return bool(read) and re.fullmatch(pattern, name) is not None
 
 
 def nearest_hops(here, target):

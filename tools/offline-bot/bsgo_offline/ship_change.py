@@ -22,6 +22,8 @@ from .galaxy_map import beacon_point, card_shown, map_shown, sector_point
 from .program import Program, run_program
 
 SHIPS = ("Hel", "Jormung")
+# Each ship's hull maximum on the flight HUD (live 2026-11-24): the ship flown now, without docking.
+SHIP_HULL = {"Hel": 5005, "Jormung": 7147}
 
 
 class ShipChange(Program):
@@ -71,6 +73,11 @@ class ShipChange(Program):
         if station.docked(image):
             self.decide("where", docked=True)
             return "hangar"
+        hull_max = ship.field(ship.latest(), "hull_max")
+        if hull_max == SHIP_HULL[self.ship_name]:
+            self.decide("where", docked=False, hull_max=hull_max, already=True)
+            self.result.update(state="recorded", reason="ship_already")
+            return None
         if station.dock_offered(image) or self.select_outpost(ship, image) is not None:
             self.decide("where", docked=False, dock_offered=True)
             return "dock"  # already beside the outpost: no jump needed

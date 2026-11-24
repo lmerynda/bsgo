@@ -49,6 +49,16 @@ class GalaxyMapTests(unittest.TestCase):
             else:
                 self.assertIsNone(row, "no card, no row: nothing clicked")
 
+    def test_a_top_bar_read_names_its_sector_with_unlearnt_or_touching_letters(self):
+        from bsgo_offline.galaxy_map import same_sector
+        self.assertTrue(same_sector("HATIR", "HATIR"))
+        self.assertTrue(same_sector("H?IR", "HATIR"), "live at 1440: A and T made one glyph")
+        self.assertTrue(same_sector("m?ninn ", "MUNINN"))
+        self.assertFalse(same_sector("H?IR", "51 BONAMIST"))
+        self.assertFalse(same_sector("?", "HATIR"), "one glyph is not a five-letter name")
+        self.assertFalse(same_sector("", "HATIR"))
+        self.assertFalse(same_sector(None, "HATIR"))
+
     def test_an_outpost_sectors_card_has_its_beacon_row_lower(self):
         # Live 2026-11-24 in 51 Bonamist: its card's Beacon row sat 152 px under the click, not 131;
         # a click at the fixed offset hit "JUMP TO" and nothing jumped.

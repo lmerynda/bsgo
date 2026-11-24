@@ -59,7 +59,10 @@ class Travel(Program):
         if station.docked(image):
             return self.fail("docked")  # jumps start in space only
         read = read_sector(image)
-        self.here = next((name for name in SECTORS if same_sector(read, name)), read)
+        if self.result["hops"]:
+            self.here = self.result["hops"][-1]["to"]  # where the last jump went: its top bar read changed
+        else:
+            self.here = next((name for name in SECTORS if same_sector(read, name)), read)
         self.decide("where", sector=self.here, read=read, target=self.target)
         if not self.here:
             return self.fail("sector_unread")
