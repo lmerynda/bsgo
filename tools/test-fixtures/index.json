@@ -8674,6 +8674,29 @@
     2560,
     1440
    ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/nov24-1920-hud-076-hull-and-platform-card.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      900,
+      140
+     ],
+     "box": [
+      0,
+      0,
+      900,
+      140
+     ],
+     "sheet": "sheet-19.png"
+    }
+   ],
+   "size": [
+    1920,
+    1080
+   ]
   }
  }
 }

@@ -188,17 +188,25 @@ def white(image, box, threshold):
     return (rgb.min(2) >= threshold) & (rgb.max(2).astype(np.int16) - rgb.min(2) < 65)
 
 
-def despeckle(mask, limit):
+def despeckle(mask, limit, gap=0):
     """`mask` without 8-connected blobs of `limit` pixels or fewer (stars).
+
+    With `gap`, pixels up to that many empty pixels apart count as one blob: at a HUD of
+    0.76 (1920 x 1080, 2026-11-24) the hull's thin slash broke into dots a row apart, each
+    small enough to be taken for a star, and the hull read "71477147".
 
     OpenCV labels the blobs: the flood fill in Python it replaces took a third of
     each HUD read (60 masks a 4K frame, 1.5 ms each)."""
-    count, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
+    grouped = mask.astype(np.uint8)
+    if gap:
+        grouped = cv2.dilate(grouped, np.ones((2 * gap + 1,) * 2, np.uint8))
+    count, labels = cv2.connectedComponents(grouped, connectivity=8)
     if count <= 1:
         return mask.copy()
-    keep = stats[:, cv2.CC_STAT_AREA] > limit
+    area = np.bincount(labels[mask], minlength=count)  # the blob's own pixels, not the dilation
+    keep = area > limit
     keep[0] = False
-    return keep[labels]
+    return keep[labels] & mask
 
 
 def clear_edges(mask):
@@ -241,13 +249,15 @@ def text_masks(image, box, scale):
     yield ((rgb.min(2) > 210) & (rgb.max(2) - rgb.min(2) < 12))[inner]
 
 
-def mask_pieces(mask, scale):
+def mask_pieces(mask, scale, gap=0):
     """Column-separated glyphs [(left, raster)] of a text mask, or None if text touches its edge.
 
     Stars are removed first: blobs of up to 5 native pixels (8 at 4K); the thin
-    slash can break into pieces of about a dozen.
+    slash can break into pieces of about a dozen. With `gap` 1, for "current/max" text, a
+    one-pixel gap does not split a glyph: the 0.76 slash (see despeckle). Not for other text:
+    noise before a nebula joined into a digit and read as a range.
     """
-    mask = despeckle(mask, round(5 * scale * scale))
+    mask = despeckle(mask, round(5 * scale * scale), gap)
     if mask[:1].any() or mask[-1:].any() or mask[:, :1].any() or mask[:, -1:].any():
         return None
     edges = np.flatnonzero(np.diff(np.r_[False, mask.any(0), False]))
@@ -255,7 +265,7 @@ def mask_pieces(mask, scale):
     for left, right in zip(edges[::2], edges[1::2]):
         # A star above or below a letter is a separate block of rows: keep the tallest.
         rows = np.flatnonzero(mask[:, left:right].any(1))
-        blocks = np.split(rows, np.flatnonzero(np.diff(rows) > 1) + 1)
+        blocks = np.split(rows, np.flatnonzero(np.diff(rows) > 1 + gap) + 1)
         block = max(blocks, key=len)
         glyph = mask[block[0]:block[-1] + 1, left:right]
         # Stars beside the text are specks, far shorter than any glyph (9 native rows).
@@ -303,11 +313,12 @@ class ScaledFont:
             return None
         return ranked[0][1]
 
-    def text(self, image, box, scale, alphabet=DIGITS):
-        """Text in `box` read the same by two or more strategies (text_masks), or None."""
+    def text(self, image, box, scale, alphabet=DIGITS, gap=0):
+        """Text in `box` read the same by two or more strategies (text_masks), or None.
+        `gap` 1 for "current/max" text (mask_pieces)."""
         readings = []
         for mask in text_masks(image, box, scale):
-            found = mask_pieces(mask, scale)
+            found = mask_pieces(mask, scale, gap)
             if not found:
                 continue
             chars = [self.classify(glyph, scale, alphabet) for _, glyph in found]
@@ -429,7 +440,8 @@ class ScaledCardReader:
         """Text on a card bar: in the box narrowed to the bar first (bright scenery
         beside the bar), else in the box as measured."""
         narrowed = inside_bar(image, box)
-        return (self.font.text(image, narrowed, scale) if narrowed != box else None) or self.font.text(image, box, scale)
+        return ((self.font.text(image, narrowed, scale, gap=1) if narrowed != box else None)
+                or self.font.text(image, box, scale, gap=1))
 
     def read(self, image, scale):
         result = dict(present=None, kind=None, current_hp=None, max_hp=None, shield_current=None,
@@ -652,8 +664,8 @@ class ScaledHudReader:
     def read(self, image, scale):
         card = self.card.read(image, scale)
         asteroid = card["present"] is True and card["kind"] == "asteroid"
-        hull = ratio(self.font.text(image, scaled(OWN_HULL_TEXT, scale), scale))
-        energy = ratio(self.font.text(image, scaled(OWN_ENERGY_TEXT, scale), scale))
+        hull = ratio(self.font.text(image, scaled(OWN_HULL_TEXT, scale), scale, gap=1))
+        energy = ratio(self.font.text(image, scaled(OWN_ENERGY_TEXT, scale), scale, gap=1))
         points = asteroid and card["hp_unit"] == "points"
         portrait = None
         if asteroid:

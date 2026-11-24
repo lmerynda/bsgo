@@ -274,6 +274,17 @@ class WindowedHudTests(unittest.TestCase):
             read = ScaledHudReader().read(frame, scale)
             self.assertEqual((read["hull_current"], read["hull_max"]), (6835, 7147), scale)
 
+    def test_a_hud_of_0_76_reads_the_hull_and_a_platform_card_past_their_thin_slash(self):
+        # Live 2026-11-24, a 1920 x 1080 window in Bonamist: the slash broke into dots a row apart,
+        # taken for stars, and hull and card read nothing. Bonamist's platform: 4250 HP, 500 shield.
+        frame = image("nov24-1920-hud-076-hull-and-platform-card.png")
+        for scale in (0.7571, 0.7603):
+            read = ScaledHudReader().read(frame, scale)
+            card = read["card"]
+            self.assertEqual((read["hull_current"], read["hull_max"], read["energy_current"], read["energy_max"],
+                              card["current_hp"], card["max_hp"], card["shield_current"], card["shield_max"]),
+                             (7147, 7147, 750, 750, 4250, 4250, 500, 500), scale)
+
     def test_native_size_switches_to_the_scaled_readers_for_a_smaller_hud(self):
         reader, fields = self.native_frames(image("oct26-windowed-npc-card.png"))
         self.assertEqual(fields["hud_scale"].value["status"], "confirmed")
