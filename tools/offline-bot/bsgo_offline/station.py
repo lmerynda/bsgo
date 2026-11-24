@@ -66,12 +66,32 @@ def docked(image, scale=None):
 
 
 def dock_offered(image, scale=None):
-    """Whether the in-flight DOCK button shows at the top centre: its light icon and word on a
-    dark box (live: open space there is near black)."""
+    """Whether the in-flight DOCK button shows at the top centre: its white icon and word (live:
+    0.146 of the box over 170 grey; 0.0 on every flight and map frame without it)."""
     if image is None or docked(image, scale) or map_shown(image):
         return False
     grey = crop(image, DOCK_BOX, "TOP", scale).mean(axis=2)
-    return grey.size > 0 and float((grey > 170).mean()) >= .03 and float((grey > 50).mean()) >= .25
+    return grey.size > 0 and float((grey > 170).mean()) >= .04
+
+
+def friendly_names(image, scale=1.):
+    """Long red name labels ("UPGRADED CYLON OUTPOST") in flight, widest first, as click points.
+
+    Live after a beacon jump the outpost sat ~450 m off, unselected, and DOCK showed only once it
+    was: a click on its name selected it; a click on its distance label did not. Red letters joined
+    sideways (a word gap) make one label; the quest list, the top bar and the chat tabs are left out."""
+    import cv2
+    from .spectris_vision import _red
+    mask = _red(np.asarray(image.convert("RGB"), dtype=int)).astype(np.uint8)
+    height, width = mask.shape
+    mask[:, int(.78 * width):] = 0
+    mask[:int(.06 * height)] = 0
+    mask[int(.92 * height):] = 0
+    joined = cv2.dilate(mask, np.ones((1, max(3, int(15 * scale))), np.uint8))
+    count, _, stats, _ = cv2.connectedComponentsWithStats(joined, connectivity=4)
+    found = [(int(w), int(x + w / 2), int(y + h / 2)) for x, y, w, h, _ in stats[1:]
+             if w >= 150 * scale and 8 * scale <= h <= 22 * scale]
+    return [(x, y) for _, x, y in sorted(found, reverse=True)]
 
 
 def name_crop(image, scale=None):

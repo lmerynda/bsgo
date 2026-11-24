@@ -129,16 +129,21 @@ class ShipChange(Program):
         labels nearest first, within `outpost_range`, until DOCK shows: the frame, or None."""
         from .spectris_vision import all_labels
         scale = ship.scale(ship.latest()) or 1.
+        # Names first (a click on the outpost's name selects it), then near distance labels.
+        points = station.friendly_names(image, scale)[:6] + [
+            (label["x"], label["y"]) for label in all_labels(image, scale, "red")
+            if label["distance"] <= self.outpost_range][:3]
         tried = []
-        for label in all_labels(image, scale, "red"):
-            if label["distance"] > self.outpost_range or len(tried) >= 6 or ship.canceled():
+        for x, y in points:
+            if ship.canceled():
                 break
-            ship.click(label["x"], label["y"], "select_outpost")
+            ship.click(x, y, "select_outpost")
             self.sleep(self.settle)
             image = ship.capture()
-            tried.append(label["distance"])
+            tried.append((x, y))
             if station.dock_offered(image):
-                self.decide("outpost_selected", distance=label["distance"], tried=tried)
+                self.keep(image, "outpost-selected")
+                self.decide("outpost_selected", point=(x, y), tried=len(tried))
                 return image
         self.decide("outpost_not_found", tried=tried)
         return None
