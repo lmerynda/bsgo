@@ -1,6 +1,7 @@
 # Activity switcher: pick what Wingman does, it gets there
 
-Status: design, 2026-11-24. Nothing built yet beyond the pieces marked ✅.
+Status: 2026-11-24. Steps 1-2 of the build order are built and ran live in 51 Bonamist (Jormung →
+Hel → Jormung, the second from the panel's Switch); travel to other sectors (step 3) is next.
 
 ## What the user wants
 
@@ -62,9 +63,10 @@ Every step has a timeout and a concrete failure cause (auto stop): `jump_out_of_
 
 ## Build order (each verified live before the next)
 
-1. Activities + panel card (switch only between routines in the current sector; shows sector,
-   ship, docked/in space). Location reads: docked vs in space, ship name.
-2. Dock, hangar ship change, undock — measured live at the Bonamist outpost.
+1. ✅ Activities (activities.py) + the panel's Switch card (/api/activity). Reads: docked (the
+   station's red button bar), DOCK offered, hangar open, the hangar ship's name (station.py).
+2. ✅ Ship change (ship_change.py): select the outpost by its name label, or beacon-jump first;
+   dock, Hangar, the ship by its learnt name crop, COMMAND, Ok, undock until the hull reads.
 3. Galaxy-map jumps to a named sector; multi-hop routing; sector positions learnt per hop.
 4. The full chain Bonamist farm → Hatir asteroid farm and back, with the event log.
 
@@ -96,8 +98,23 @@ Every step has a timeout and a concrete failure cause (auto stop): `jump_out_of_
   gear menu) and galaxy-map sector clicks needed a slow press (move, down, 0.15 s, up). Wingman's
   own input backend already clicks the map (Auto-mine's beacon jump).
 
+## Learnt building it (2026-11-24, live)
+
+- The galaxy map panel is not always drawn in the same place (Hatir 51 px higher than on
+  11-17): sector points are fractions of the map's red area, found in each frame.
+- The own sector's card differs by sector (Bonamist's Beacon row 21 px lower than Hatir's): the
+  row is found as the mid-grey button inside the light card, not placed.
+- After the beacon jump the outpost is ~450 m off but not selected, so DOCK does not show. A click
+  on its name label selects it; a click on its distance label does not.
+- The top bar's sector name is tinted pink in Bonamist's red nebula: letters are told by a
+  spread under a quarter of their brightness.
+- Hovering a hangar thumbnail opens a stats tooltip over the name under the picture and over the
+  station bar; the name atop the description panel stays clear. "Advanced Spectre" scores 0.77
+  against the Hel's crop, so a match needs 0.92.
+- The Hangar button toggles the panel; after Ok, UNDOCK goes to a loading screen first.
+
 ## Remaining unknowns
 
-- Docked vs in space and the active ship as reads Wingman can make (station bar / HUD).
+- The active ship before docking (today the change always docks, even for the ship flown now).
 - The jump's charge-up to another sector and the arrival point (beacon vs sector entry).
 - The Hel's loadout at Hatir (Auto-mine expects it as before).

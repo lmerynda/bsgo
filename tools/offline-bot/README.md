@@ -593,6 +593,18 @@ its drones (live 2026-11-24: High-Efficiency Hunter Drones) have 1650 HP, over t
 default 1000. It also sends `all_rockets`: every target, the platform first, gets every
 rocket with F, watched until it dies, then the next (no launcher 4/5 split). A panel opened
 during a run with that limit comes up in it.
+
+**Switch activity** (the card under the mode tabs; CLI `wingman switch <activity>`, design in
+docs/architecture/activity-switcher.md) stops what runs, changes to the activity's ship at this
+sector's outpost, then starts the activity or says to fly to the farm spot and press F9. The
+ship change is its own routine (`wingman start ship_change --ship Hel|Jormung`, ship_change.py):
+beside the outpost it clicks the long red name labels until DOCK shows; otherwise it first jumps to
+the own sector's beacon (galaxy map, 0 Tylium) and does that there; DOCK; Hangar (only while shut:
+it is a toggle); each thumbnail until the name atop its description matches the learnt crop
+(data/ship-names); COMMAND, Ok; UNDOCK until the flight HUD's hull reads. Each step that fails
+ends it as an auto stop with its cause (beacon_jump_failed, dock_not_offered, hangar_not_opened,
+ship_not_in_hangar, undock_failed, ...) and keeps every step's frame in the run's frames/ folder.
+Activities in another sector stop with `travel_to_other_sector_not_built` until the jump leg exists.
 Lasers (G, one per side at the rear) join only once the watched target fires back:
 a rocket's launch does not aggro an NPC, only its hit does, so a full volley is in
 flight before the first lands. G goes on when the hull drops more than 20 within
