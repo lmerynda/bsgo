@@ -17,6 +17,7 @@ from collections.abc import Mapping
 from pathlib import Path
 import time
 
+from . import event_log
 from .manual_assist import HULL_FLOOR
 
 
@@ -39,6 +40,7 @@ class Ship:
             return self.cancel_path.exists()
         except OSError:
             return True
+
 
     def latest(self):
         try:
@@ -93,15 +95,26 @@ class Ship:
         focus may have left, or a topmost window covers the game without taking focus
         (live: "Copilot Quick View" ended a Gemino farm)."""
         until = time.monotonic() + retry_for
+        failed = None
         while True:
             self.wait_focus()
             try:
-                return self.frame()
-            except Exception:
+                frame = self.frame()
+            except Exception as exc:
+                if failed is None:
+                    failed = time.monotonic()
+                    event_log.emit("ship", "capture_failed", error=f"{type(exc).__name__}: {exc}",
+                                   retry_for=retry_for, canceled=self.canceled())
                 if time.monotonic() >= until or self.canceled():
+                    event_log.emit("ship", "capture_given_up", error=f"{type(exc).__name__}: {exc}",
+                                   seconds=round(time.monotonic() - failed, 1), canceled=self.canceled())
                     raise
                 self.on_wait("waiting_for_clear_game_window")
                 time.sleep(.5)
+                continue
+            if failed is not None:
+                event_log.emit("ship", "capture_recovered", seconds=round(time.monotonic() - failed, 1))
+            return frame
 
     # Input.
     def _allowed(self, record):
@@ -119,13 +132,18 @@ class Ship:
         """
         if self.focused is None or self.focused():
             return
-        until = time.monotonic() + self.focus_wait
+        lost = time.monotonic()
+        event_log.emit("ship", "focus_lost", cleanup=cleanup)
+        until = lost + self.focus_wait
         while time.monotonic() < until and (cleanup or not self.canceled()):
             self.on_wait("waiting_for_game_focus")
             time.sleep(.5)
             if self.focused():
+                event_log.emit("ship", "focus_regained", seconds=round(time.monotonic() - lost, 1))
                 time.sleep(.5)  # let the window settle in front before capturing
                 return
+        event_log.emit("ship", "focus_wait_ended", seconds=round(time.monotonic() - lost, 1),
+                       canceled=self.canceled(), cleanup=cleanup)
         if not self.canceled() and not cleanup:
             raise RuntimeError("game_window_not_in_front")
 
@@ -156,6 +174,8 @@ class Ship:
                 # the game restarted read no hull until the new window's HUD factor was confirmed).
                 snapshot = self.hull_read(time.monotonic())
                 if snapshot is not None and self.hull_lost(snapshot):
+                    event_log.emit("ship", "hull_guard", hull=self.field(snapshot, "hull_current"),
+                                   maximum=self.field(snapshot, "hull_max"), floor=self.hull_floor)
                     raise
 
     def hull_read(self, after):

@@ -652,7 +652,7 @@ class ObserverUiTests(unittest.TestCase):
                 self.enabled = True
                 return {"accepted":True,"reason":"manual_actions_enabled"}
 
-            def pause_actions(self):
+            def pause_actions(self, source="pause"):
                 self.enabled = False
                 return {"accepted":True,"reason":"manual_actions_paused"}
 
@@ -753,7 +753,7 @@ class ObserverUiTests(unittest.TestCase):
                 self.enabled = True
                 return {"accepted":True,"reason":"enabled"}
 
-            def pause_actions(self):
+            def pause_actions(self, source="pause"):
                 self.enabled = False
                 return {"accepted":True,"reason":"paused"}
 

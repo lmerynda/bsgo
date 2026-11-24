@@ -10,6 +10,7 @@ from threading import Event, Lock, Thread
 import time
 from uuid import uuid4
 
+from . import event_log
 from .artifacts import plain
 from .selected_scan_toggle import SelectedScanToggle, ScanToggleDecision
 
@@ -126,6 +127,16 @@ def target_reading(snapshot, now, *, require_stopped=True, require_hull=True, fo
             else None for name in ("view_revision", "selection_revision", "selection_track_id")}}, None
 
 
+def request_stop(cancel, text):
+    """Write a run's stop request once: the first stopper's text is the run's cause (a later
+    "dashboard closing" does not hide the user's own stop, nor the reverse)."""
+    try:
+        with open(cancel, "x", encoding="utf-8") as out:
+            out.write(text)
+    except FileExistsError:
+        pass
+
+
 def same_target(first, current):
     return bool(first and current and first["context"] == current["context"]
         and first["target_identity"] == current["target_identity"]
@@ -236,6 +247,8 @@ class ManualAssistController:
     def resume_actions(self, *, acknowledgment_token=None):
         current = self.action_control_snapshot()
         if acknowledgment_token != current["acknowledgment_token"] or acknowledgment_token is None:
+            event_log.emit("controller", "enable_refused", reason="current_pause_acknowledgment_token_required",
+                           pause_reason=current["pause_reason"])
             return {"accepted":False,"reason":"current_pause_acknowledgment_token_required","state":current}
         marker, error = self._pause_marker()
         with self._lock:
@@ -251,19 +264,29 @@ class ManualAssistController:
                 self._acknowledged_pause = marker
                 self.paused = False
                 self._pause_revision += 1
+        event_log.emit("controller", "actions_enabled" if reason is None else "enable_refused",
+                       reason=reason, pause_reason=current["pause_reason"])
         return {"accepted":reason is None,"reason":reason or "manual_actions_enabled",
                 "state":self.action_control_snapshot()}
 
-    def pause_actions(self):
+    def pause_actions(self, source="pause"):
+        """The user's pause (F8, the panel, `wingman pause`); `source` says which."""
         with self._lock:
+            if self._job:
+                # Before the pause watch sees the pause: the run's cause is who paused, not "paused".
+                try:
+                    request_stop(self._job["cancel"], event_log.USER_STOP + source)
+                except OSError:
+                    pass
             self.paused = True
             self._pause_revision += 1
             self._tokens.clear()
             self._toggle.stop()
             self._toggle_stop.set()
             owner = self._job["name"] if self._job else None
+        event_log.emit("controller", "actions_paused", owner=owner, source=source)
         if owner:
-            self.stop_action(owner,focus_requested=False,source="pause")
+            self.stop_action(owner,focus_requested=False,source=source)
         return {"accepted":True,"reason":"manual_actions_paused","state":self.action_control_snapshot()}
 
     def focus_handover_snapshot(self):
@@ -539,6 +562,7 @@ class ManualAssistController:
         else:
             rejection = rejection or "nearby_target_discovery_not_available"
         if rejection:
+            event_log.emit("controller", "start_refused", routine=name, reason=rejection)
             return {"accepted": False, "reason": rejection, "state": self.actions_snapshot()}
         if name == "auto_scan_selected":
             with self._lock:
@@ -554,7 +578,9 @@ class ManualAssistController:
                         daemon=True,name="manual-selected-scan-toggle")
                     self._toggle_thread.start()
             if busy:
+                event_log.emit("controller", "start_refused", routine=name, reason="input_owner_conflict")
                 return {"accepted":False,"reason":"input_owner_conflict","state":self.actions_snapshot()}
+            event_log.emit("controller", "toggle_on", routine=name)
             return {"accepted":True,"reason":"selected_scan_toggle_enabled","state":self.actions_snapshot()}
         with self._lock:
             # Recheck inside the reservation lock: concurrent API requests have
@@ -575,6 +601,7 @@ class ManualAssistController:
                                        name="manual-assist-" + name)
                 job["thread"].start()
         if busy:
+            event_log.emit("controller", "start_refused", routine=name, reason="input_owner_conflict")
             return {"accepted": False, "reason": "input_owner_conflict", "state": self.actions_snapshot()}
         return {"accepted": True, "reason": "arming", "state": self.actions_snapshot()}
 
@@ -617,20 +644,31 @@ class ManualAssistController:
                 job["thread"] = Thread(target=self._run, args=(job,), daemon=True, name="manual-assist-" + name)
                 job["thread"].start()
         if rejection:
+            event_log.emit("controller", "start_refused", routine=name, reason=rejection)
             return {"accepted": False, "reason": rejection, "state": self.actions_snapshot()}
         return {"accepted": True, "reason": "arming", "state": self.actions_snapshot()}
 
     def _run(self, job):
+        with event_log.run(job["id"]):
+            self._run_job(job)
+
+    def _run_job(self, job):
         result = None
         error = None
         ran = False
         monitor_stop = Event()
+        event_log.emit("controller", "run_arming", job["id"], routine=job.get("runner_name", job["name"]),
+                       assessment=job["assessment"], owner=job["name"])
         def monitor():
             while not monitor_stop.wait(.05):
-                if self._pause_reason():
+                pause = self._pause_reason()
+                if pause:
+                    if not job["stop"].is_set():
+                        event_log.emit("controller", "stop_requested", job["id"], routine=job["name"],
+                                       source="pause: " + pause)
                     job["stop"].set()
                     try:
-                        job["cancel"].write_text("paused", encoding="utf-8")
+                        request_stop(job["cancel"], event_log.PAUSED + pause)
                     except OSError:
                         pass
         monitor_thread = Thread(target=monitor, daemon=True, name="manual-assist-pause-watch")
@@ -667,10 +705,13 @@ class ManualAssistController:
                 if waiting is None:
                     break
                 with self._lock:
+                    if job.get("waiting_for") != waiting:
+                        event_log.emit("controller", "arming_waits", job["id"], waiting_for=waiting)
                     job["waiting_for"] = waiting
                 job["stop"].wait(.05)
             with self._lock:
                 job["state"] = "active"
+            event_log.emit("controller", "run_active", job["id"], routine=job["name"])
             monitor_thread.start()
             def progress(path):
                 with self._lock:
@@ -690,6 +731,7 @@ class ManualAssistController:
                     and (job["input_acknowledged"] or job["name"] in TOKENLESS or self.clock() < job["deadline"]))
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
+            event_log.error("controller", "run_error", exc, job["id"], routine=job["name"], ran=ran)
         finally:
             monitor_stop.set()
             if monitor_thread.ident is not None:
@@ -714,10 +756,26 @@ class ManualAssistController:
                     self._last_status_path = job["status_path"]
                 canceled = (job["stop"].is_set() or result.get("cancel_requested") is True) and not driver_error
                 terminal = "faulted" if not clean else "blocked" if driver_error else "canceled" if canceled else result.get("state", "blocked")
+                try:
+                    cancel_text = job["cancel"].read_text(encoding="utf-8").strip() or None
+                except OSError:
+                    cancel_text = None
+                # Manual (the user stopped it) or auto (Wingman did, or the run ended itself), with the
+                # concrete cause: live, a dashboard whose capture failed stopped a farm as "explicit_stop".
+                stop, cause = event_log.classify(cancel_text if canceled else None,
+                                                 driver_error or error or result.get("reason"))
+                reason = driver_error or (("explicit_stop" if stop == "manual" else cause) if canceled and clean
+                                          else result.get("reason"))
                 self._last[job["name"]] = {"state": terminal,
                     "phase": terminal if terminal in ("blocked", "canceled", "faulted") else "completed",
-                    "result": {"state": terminal, "reason": driver_error or ("explicit_stop" if canceled and clean
-                        else result.get("reason")), "probe_evidence": plain(result)}, "error": driver_error or error}
+                    "result": {"state": terminal, "reason": reason, "stop": stop, "stopped_by": cancel_text,
+                               "cause": cause, "probe_evidence": plain(result)}, "error": driver_error or error}
+                ended = self._last[job["name"]]
+                event_log.emit("controller", event_log.RUN_END, job["id"], stop=stop, cause=cause,
+                    routine=job["name"], state=terminal, reason=reason, error=ended["error"],
+                    stopped_by=cancel_text, routine_state=result.get("state"), routine_reason=result.get("reason"),
+                    input_acknowledged=job["input_acknowledged"], clean=clean, shutdown=result.get("shutdown"),
+                    ownership="released" if clean else "kept: cleanup unresolved")
                 if clean:
                     if job.get("toggle_request_id"):
                         self._toggle.record_result(job["toggle_request_id"],delivered=job["input_acknowledged"])
@@ -742,7 +800,7 @@ class ManualAssistController:
                 if own:
                     self._job["driver_error"] = reason
             if own:
-                self.stop_action("auto_scan_selected",focus_requested=False)
+                self.stop_action("auto_scan_selected",focus_requested=False,auto=reason)
 
     def _toggle_loop(self, context, assessment, stop_event):
         """Intention observation owns no input; each guarded Z takes a lease."""
@@ -831,7 +889,8 @@ class ManualAssistController:
         return {"accepted": result["accepted"],
                 "reason": "stopping_navigation" if result["accepted"] else result["reason"]}
 
-    def stop_action(self, name, *, focus_requested=True, source=None):
+    def stop_action(self, name, *, focus_requested=True, source=None, auto=None):
+        """The user's stop (`source`: panel switch, F9, cli, ...), or Wingman's own with its cause (`auto`)."""
         if name not in ROUTINES:
             return {"accepted": False, "reason": "unknown_routine", "state": self.actions_snapshot()}
         with self._lock:
@@ -849,6 +908,10 @@ class ManualAssistController:
                     if job["state"] != "faulted":
                         job["state"] = "stopping"
                     job["stop"].set()
+        text = event_log.AUTO_STOP + auto if auto else event_log.USER_STOP + (source or "unknown")
+        event_log.emit("controller", "stop_requested", job["id"] if job else None, routine=name,
+                       stop="auto" if auto else "manual", source=text, owner=job["name"] if job else None,
+                       accepted=not rejected, state=job["state"] if job else None)
         if rejected:
             return {"accepted": False, "reason": "different_input_owner_active", "state": self.actions_snapshot()}
         if job:
@@ -860,7 +923,7 @@ class ManualAssistController:
             if self.activation_ready() is not None:
                 job["waiting_for"] = "waiting_for_game_focus_and_image_verified_stop"
             try:
-                job["cancel"].write_text("explicit stop: " + (source or "unknown"), encoding="utf-8")
+                request_stop(job["cancel"], text)
             except OSError as exc:
                 return {"accepted": False, "reason": "cancel_file_write_failed: " + str(exc),
                         "state": self.actions_snapshot()}
@@ -868,14 +931,17 @@ class ManualAssistController:
         return {"accepted": True, "reason": "stopping" if job or draining else "already_idle",
                 "state": self.actions_snapshot()}
 
-    def close(self, timeout=2.):
+    def close(self, timeout=2., reason=None):
         with self._lock:
             self._closed = True
             self._toggle.stop()
             self._toggle_stop.set()
             job = self._job
+        event_log.emit("controller", "controller_closed", job["id"] if job else None, reason=reason,
+                       owner=job["name"] if job else None)
         if job:
-            self.stop_action(job["name"], focus_requested=False, source="dashboard closing")
+            self.stop_action(job["name"], focus_requested=False,
+                             auto="dashboard closing" + (f": {reason}" if reason else ""))
             job["thread"].join(timeout)
         if self._toggle_thread:
             self._toggle_thread.join(min(timeout,2.))

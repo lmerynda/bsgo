@@ -11,6 +11,7 @@ from pathlib import Path
 from threading import Thread, Lock
 import time
 
+from . import event_log
 from .artifacts import plain
 from .diagnostics import DiagnosticRun, recognition_failures
 from .manual_assist import ManualAssistController
@@ -188,10 +189,18 @@ def run_manual_assist_session(output, *, source_factory, recognizer_factory, run
                 server_thread.start()
             if on_ready:
                 on_ready(controller, server)
+            event_log.emit("session", "session_started", output=str(Path(output)),
+                           window=configuration.get("hwnd"), pid=configuration.get("expected_pid"),
+                           client_size=configuration.get("client_size"))
             sequence = 0
             while True:
                 if cancel and cancel.exists():
                     result.update(state="canceled", reason="session_cancel_requested")
+                    try:
+                        why = cancel.read_text(encoding="utf-8").strip()
+                    except OSError:
+                        why = None
+                    event_log.emit("session", "session_cancel_requested", requested_by=why)
                     break
                 snapshot = store.wait_for_sequence(sequence, .1)
                 state = controller.actions_snapshot()
@@ -212,6 +221,8 @@ def run_manual_assist_session(output, *, source_factory, recognizer_factory, run
                 if worker.end_reason:
                     error = worker.error
                     result.update(state="blocked" if error else "recorded",reason=error or worker.end_reason)
+                    event_log.emit("session", "observation_ended", end_reason=worker.end_reason, error=error,
+                                   frames=worker.processed)
                     break
                 time.sleep(.1)
     except KeyboardInterrupt:
@@ -219,11 +230,12 @@ def run_manual_assist_session(output, *, source_factory, recognizer_factory, run
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
         result.update(state="blocked",reason=error)
+        event_log.error("session", "session_error", exc)
     finally:
         live_frames.disconnect(error or result["reason"])
         # Keep recognition available while the canceled action verifies its
         # actual stop. Shutdown never automatically takes game focus.
-        shutdown["manual_actions"] = controller.close(shutdown_timeout)
+        shutdown["manual_actions"] = controller.close(shutdown_timeout, reason="session ended: " + str(result["reason"]))
         observation_feed.connected = False
         result["manual_actions"] = controller.actions_snapshot()
         if not shutdown["manual_actions"]:
@@ -246,6 +258,8 @@ def run_manual_assist_session(output, *, source_factory, recognizer_factory, run
             except Exception as exc:
                 shutdown["source"] = False
                 error = error or str(exc)
+        event_log.emit("session", "session_ended", state=result["state"], reason=result["reason"],
+                       error=error, shutdown=shutdown)
         final = controller.snapshot()
         diagnostic.set_control_status({**final,"mission_decisions_owner":"human",
             "routine_ownership":controller.actions_snapshot()["ownership"]})

@@ -33,6 +33,7 @@ from pathlib import Path
 import random
 import time
 
+from . import event_log
 from .artifacts import plain
 from .auto_repair import AutoRepair
 from .combat_log import RewardLog
@@ -350,8 +351,18 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
             engaged.update(best=hp, drop_at=now)
         return "no_damage" if now - engaged["drop_at"] > stall_seconds else "keep"
 
+    logged = {"step": None, "reason": None}
+
     def publish(step, verdict=None):
         """One status update per step, so no field is wiped by a later one."""
+        if step != logged["step"]:
+            event_log.emit("npc_fight", "state", state=step, previous=logged["step"])
+            logged["step"] = step
+        if verdict is not None and (verdict.get("fire") or verdict.get("reason") != logged["reason"]):
+            # Each target fired at, and each change of why nothing was: not every empty pass.
+            event_log.emit("npc_fight", "decision", decision="fire" if verdict.get("fire") else verdict.get("reason"),
+                           distance=verdict.get("distance"), hp=verdict.get("hp"), slot=verdict.get("slot"))
+            logged["reason"] = verdict.get("reason")
         if verdict is not None:
             result["last_target"] = verdict
         last = result["last_target"]
@@ -447,6 +458,7 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
         result.update(state="blocked", reason=error)
+        event_log.error("npc_fight", "error", exc, state=logged["step"])
     finally:
         if dispatcher and weapons_on:
             try:

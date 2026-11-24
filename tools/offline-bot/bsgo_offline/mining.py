@@ -34,6 +34,7 @@ import math
 import random
 import time
 
+from . import event_log
 from .artifacts import plain
 from .diagnostics import DiagnosticRun, _write_json
 from .input import RecordingInputBackend
@@ -487,9 +488,11 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     def decide(kind, **detail):
         decisions.append({"at": round(time.time(), 1), "kind": kind, **detail})
         record({"at": round(time.time(), 2), "decision": kind, **detail})
+        event_log.emit("auto_mine", "decision", decision=kind, **detail)
 
     def publish(step, **extra):
         if step != shown[0]:
+            event_log.emit("auto_mine", "state", state=step, previous=shown[0], **extra)
             shown[0] = step
             record({"at": round(time.time(), 2), "step": step})
         result["loop"] = {"step": step, "mined": dict(mined), "yield": dict(yields), "targets": len(result["targets"]),
@@ -522,13 +525,18 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         """
         if focused is None or focused():
             return
-        until = time.monotonic() + focus_wait
+        lost = time.monotonic()
+        event_log.emit("auto_mine", "focus_lost", cleanup=cleanup)
+        until = lost + focus_wait
         while time.monotonic() < until and (cleanup or not canceled()):
             publish("waiting_for_game_focus")
             time.sleep(.5)
             if focused():
+                event_log.emit("auto_mine", "focus_regained", seconds=round(time.monotonic() - lost, 1))
                 time.sleep(.5)  # let the window settle in front before capturing
                 return
+        event_log.emit("auto_mine", "focus_wait_ended", seconds=round(time.monotonic() - lost, 1),
+                       canceled=canceled(), cleanup=cleanup)
         if not canceled() and not cleanup:
             raise RuntimeError("game_window_not_in_front")
 
@@ -1495,6 +1503,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
         result.update(state="blocked", reason=error)
+        event_log.error("auto_mine", "error", exc, state=shown[0])
     finally:
         guard["on"] = False  # cleanup stops the ship and the lasers whatever it sees
         if dispatcher:

@@ -517,7 +517,7 @@ const scenarios={
   },
   async pause_button(){
     await boot(connected(),readyActions());tick('c-safe');await click('k-pause');
-    assert.deepEqual(posts,[{url:'/api/startup',body:{action:'pause_manual_actions'}}]);
+    assert.deepEqual(posts,[{url:'/api/startup',body:{action:'pause_manual_actions',source:'panel'}}]);
     assert.equal(el('c-safe').checked,false);assert.match(status().notice,/^Paused/);
   },
   async readings_unknown_show_dash(){

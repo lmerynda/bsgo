@@ -211,9 +211,9 @@ class CockpitContractTests(unittest.TestCase):
                     release.wait(2)
                     return {"accepted": True}
             original_pause = fixture.controller.pause_actions
-            def pause():
+            def pause(source="pause"):
                 paused.set()
-                return original_pause()
+                return original_pause(source)
             fixture.controller.pause_actions = pause
             fixture.server = make_server(directory, 0, action_adapter=fixture.controller,
                 mode_controller=Mode())

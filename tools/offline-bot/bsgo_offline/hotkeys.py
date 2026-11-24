@@ -4,6 +4,8 @@ from ctypes import wintypes
 from threading import Event, Lock, Thread
 import time
 
+from . import event_log
+
 
 MOD_NOREPEAT = 0x4000
 WM_HOTKEY = 0x0312
@@ -29,7 +31,10 @@ class HotkeyEvents:
             self._sequence += 1
             self._last = {"sequence": self._sequence, "key": key, "action": KEY_ACTIONS[key],
                           "at": self.clock(), "outcome": outcome}
-            return dict(self._last)
+            last = dict(self._last)
+        event_log.emit("hotkeys", "hotkey_pressed", key=key, action=KEY_ACTIONS[key], outcome=outcome,
+                       sequence=last["sequence"])
+        return last
 
     def claim(self, sequence, max_age=3.):
         """Hand the latest press to exactly one panel; every other panel is refused.
@@ -47,7 +52,8 @@ class HotkeyEvents:
             if not 0 <= self.clock() - last["at"] <= max_age:
                 return {"accepted": False, "reason": "hotkey_press_expired"}
             self._claimed = sequence
-            return {"accepted": True, "reason": "hotkey_press_claimed", "action": last["action"]}
+        event_log.emit("hotkeys", "hotkey_claimed", key=last["key"], action=last["action"], sequence=sequence)
+        return {"accepted": True, "reason": "hotkey_press_claimed", "action": last["action"]}
 
     def set_registered(self, key, value):
         with self._lock:

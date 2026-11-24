@@ -306,7 +306,7 @@ class ObservationHttpTests(unittest.TestCase):
             class Startup:
                 def startup_snapshot(self):
                     return {"phase": "connected", "action_control": {"enabled": True}}
-                def pause_actions(self):
+                def pause_actions(self, source="pause"):
                     done.set()
                     return {"accepted": True}
             server = make_server(directory, 0, startup_adapter=Startup(), mode_controller=Mode())

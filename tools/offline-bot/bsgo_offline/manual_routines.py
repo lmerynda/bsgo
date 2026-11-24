@@ -1,4 +1,5 @@
 """Existing guarded probes composed as Manual building blocks, not a mission."""
+import json
 import time
 from pathlib import Path
 
@@ -127,15 +128,39 @@ class GuardedManualRoutines:
         self.stats_db = stats_db  # SQLite history (stats.py) each finished run is loaded into
 
     def __call__(self, name, **kwargs):
+        result, error = None, None
         try:
-            return self._run(name, **kwargs)
+            result = self._run(name, **kwargs)
+            return result
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            raise
         finally:
+            self._record_stop(kwargs["output"], kwargs["cancel_file"], result, error)
             if self.stats_db:
                 try:
                     from .stats import ingest
                     ingest(kwargs["output"], self.stats_db)
                 except Exception:
                     pass  # the history is a reading only: never fails a run
+
+    @staticmethod
+    def _record_stop(output, cancel_file, result, error):
+        """stop.json in the run folder: manual or auto, who stopped it and the concrete cause
+        (event_log.classify), for the history's runs (stats.py)."""
+        from . import event_log
+        try:
+            text = Path(cancel_file).read_text(encoding="utf-8").strip() or None
+        except OSError:
+            text = None
+        reason = error or (result or {}).get("reason")
+        stop, cause = event_log.classify(text, reason)
+        try:
+            Path(output).mkdir(parents=True, exist_ok=True)
+            (Path(output) / "stop.json").write_text(json.dumps(
+                {"stop": stop, "stopped_by": text, "cause": cause, "reason": reason}), encoding="utf-8")
+        except OSError:
+            pass  # a reading only: never fails a run
 
     def _run(self, name, *, output, cancel_file, expected_target, assessment,
              on_progress, on_delivery, may_deliver):
