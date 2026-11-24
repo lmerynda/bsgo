@@ -11,6 +11,7 @@ from urllib.request import urlopen
 from uuid import uuid4
 import webbrowser
 
+from . import event_log
 from .artifacts import plain
 from .live_frame import LiveImageError
 from .manual_assist_session import (native_binding,run_manual_assist_session,
@@ -191,9 +192,10 @@ class EasyLauncher:
                         'state': self.features_snapshot()}
             # Enabling a feature only makes its UI/recognition available. Every
             # change clears assessments and leaves input explicitly paused.
-            controller.pause_actions()
+            controller.pause_actions("pause (feature switch)")
         with self._lock:
             self._mining_enabled = enabled
+        event_log.emit("launcher", "feature_set", feature=name, enabled=enabled)
         return {'accepted': True, 'reason': 'feature_enabled_actions_paused' if enabled else 'feature_disabled',
                 'state': self.features_snapshot()}
 
@@ -344,10 +346,10 @@ class EasyLauncher:
         outcome=controller.resume_actions(acknowledgment_token=acknowledgment_token)
         return {**outcome,"state":self.startup_snapshot()}
 
-    def pause_actions(self):
+    def pause_actions(self,source="pause"):
         controller=self._current_controller()
         if controller:
-            outcome=controller.pause_actions()
+            outcome=controller.pause_actions(source)
         else:
             outcome={"accepted":True,"reason":"manual_actions_already_paused"}
         return {**outcome,"state":self.startup_snapshot()}
@@ -372,6 +374,7 @@ class EasyLauncher:
                 self._phase,self._reason="connecting","Discovering the unique supported game window; no focus or input."
                 self._thread=Thread(target=self._connect,daemon=True,name="manual-dashboard-session")
                 self._thread.start()
+        event_log.emit("launcher","connect_requested",accepted=reason is None,reason=reason)
         return {"accepted":reason is None,"reason":reason or "connection_retry_started",
                 "state":self.startup_snapshot()}
 
@@ -408,6 +411,7 @@ class EasyLauncher:
             return {"accepted":True,"reason":"game_window_already_validated_size","state":self.startup_snapshot()}
         # The resize invalidates the pinned capture session; end it and reconnect
         # at the new size off the request thread.
+        event_log.emit("launcher","game_window_fitted",size=CALIBRATED_SIZE)
         if thread and thread.is_alive() and cancel:
             cancel.write_text("game window fitted to validated size",encoding="utf-8")
         with self._lock:
@@ -468,6 +472,8 @@ class EasyLauncher:
                     self._game={**plain(geometry),"connection_id":connection_id,"output":str(output),
                         "cancel_file":str(cancel),"profile":PROFILE,"startup_layout":layout.metadata()}
                     self._phase="connected"
+                    event_log.emit("launcher","game_attached",hwnd=geometry.hwnd,pid=geometry.pid,
+                        client_size=geometry.client_size,connection_id=connection_id,output=str(output))
                     self._reason=("Manual observation connected. Enable actions explicitly when ready."
                         if layout.control_supported else
                         f"Detected {geometry.client_size[0]}x{geometry.client_size[1]} client. "
@@ -495,13 +501,20 @@ class EasyLauncher:
                 self._reason=("Previous session workers did not stop. Retry is blocked until cleanup is resolved."
                     if self._cleanup_unresolved else report.get("error") or
                     "Observation session ended. Retry connection when the game is ready.")
+                phase,why=self._phase,self._reason
+            # Until Retry connection the closed controller stays attached: control reads controller_closed.
+            event_log.emit("launcher","game_detached",phase=phase,reason=why,
+                result=(report.get("result") or {}).get("reason"),error=report.get("error"),
+                cleanup_unresolved=self._cleanup_unresolved)
         except Exception as exc:
             with self._lock:
                 if session_entered:
                     self._cleanup_unresolved=True
                 self._phase,self._reason="blocked",str(exc)
+            event_log.error("launcher","connect_failed",exc,session_entered=session_entered)
 
     def close(self,timeout=45.):
+        event_log.emit("launcher","launcher_closing")
         with self._lock:
             self._closed=True
             cancel,thread=self._cancel,self._thread
@@ -630,6 +643,10 @@ def main():
     Thread(target=lambda:prune_images(runs_root),daemon=True,name="log-retention").start()
     launcher=EasyLauncher(workspace,runs_root,
         pause_file=workspace/"logs/mining/live-20261003/continuous-stop.request")
+    # One event log per dashboard start (event_log.py; read with `wingman log`).
+    event_log.start(local/"events"/(datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-")+launcher.instance_id[:8]+".jsonl"))
+    event_log.emit("launcher","launcher_started",pid=os.getpid(),workspace=str(workspace),
+                   runs_root=str(runs_root),no_browser=args.no_browser)
     server=thread=None
     panel=SidePanel(local/"side-panel-profile")
     try:
@@ -649,11 +666,13 @@ def main():
         thread=Thread(target=lambda:server.serve_forever(poll_interval=.2),daemon=True,name="manual-dashboard-http")
         thread.start()
         print(f"Mining dashboard: {url}",flush=True)
+        event_log.emit("launcher","dashboard_listening",url=url)
         # Hotkeys never send game input: F8 pauses, F9-F11 are requests the panel checks.
         registered=panel.start_hotkeys(server.hotkey_pause)
         # Snap any Wingman window to the game's screen, even one opened by a repeat launch.
         panel.follower.start()
         print("Hotkeys: "+", ".join(f"{key} {'ready' if ok else 'unavailable'}" for key,ok in registered.items()),flush=True)
+        event_log.emit("launcher","hotkeys_registered",registered=registered)
         if not args.no_browser:
             opened=panel.open(url)
             if args.dashboard or not opened:
@@ -662,10 +681,14 @@ def main():
         while thread.is_alive():
             thread.join(.5)
     except KeyboardInterrupt:
-        pass
+        event_log.emit("launcher","launcher_interrupted")
+    except BaseException as exc:
+        event_log.error("launcher","launcher_error",exc)
+        raise
     finally:
         panel.close()
         clean=launcher.close()
+        event_log.emit("launcher","launcher_exited",clean=clean)
         if server:
             if thread and thread.ident is not None:
                 server.shutdown()

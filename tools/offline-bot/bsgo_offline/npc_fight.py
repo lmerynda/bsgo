@@ -33,6 +33,7 @@ from pathlib import Path
 import random
 import time
 
+from . import event_log
 from .artifacts import plain
 from .auto_repair import AutoRepair
 from .combat_log import RewardLog
@@ -350,8 +351,18 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
             engaged.update(best=hp, drop_at=now)
         return "no_damage" if now - engaged["drop_at"] > stall_seconds else "keep"
 
+    logged = {"step": None, "reason": None}
+
     def publish(step, verdict=None):
         """One status update per step, so no field is wiped by a later one."""
+        if step != logged["step"]:
+            event_log.emit("npc_fight", "state", state=step, previous=logged["step"])
+            logged["step"] = step
+        if verdict is not None and (verdict.get("fire") or verdict.get("reason") != logged["reason"]):
+            # Each target fired at, and each change of why nothing was: not every empty pass.
+            event_log.emit("npc_fight", "decision", decision="fire" if verdict.get("fire") else verdict.get("reason"),
+                           distance=verdict.get("distance"), hp=verdict.get("hp"), slot=verdict.get("slot"))
+            logged["reason"] = verdict.get("reason")
         if verdict is not None:
             result["last_target"] = verdict
         last = result["last_target"]
@@ -384,9 +395,17 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
         if frame is not None:
             rewards.switch(frame, lambda x, y: click((x, y), "combat_log_tab"))
         resume_after = None
+        from .ship import HudWatch
+        hud = HudWatch()
         while not canceled():
             publish("select")
             snapshot = fresh(max(last_input[0], time.monotonic() - 1.))
+            lost = hud.check(snapshot if snapshot is not None else observe(), frame)
+            if lost:
+                # The game is gone (disconnected, or no HUD for a minute): an auto stop with its cause.
+                event_log.emit("npc_fight", "decision", decision="game_lost", reason=lost)
+                result.update(state="recorded", reason=lost)
+                break
             repair_check(snapshot)
             verdict, judged = pick_squad_target(snapshot, resume_after)
             if verdict["reason"] == "stopped":
@@ -443,10 +462,12 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
                 break
         if dispatcher.error:
             raise RuntimeError(dispatcher.error)
-        result.update(state="recorded", reason="stopped" if canceled() else "finished")
+        if not str(result["reason"]).startswith(("hud_lost", "game_disconnected")):
+            result.update(state="recorded", reason="stopped" if canceled() else "finished")
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
         result.update(state="blocked", reason=error)
+        event_log.error("npc_fight", "error", exc, state=logged["step"])
     finally:
         if dispatcher and weapons_on:
             try:

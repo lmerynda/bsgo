@@ -17,6 +17,7 @@ import json
 from pathlib import Path
 import time
 
+from . import event_log
 from .artifacts import plain
 from .combat_log import RewardLog
 from .diagnostics import DiagnosticRun, _write_json
@@ -40,6 +41,7 @@ class Program:
 
     def decide(self, kind, **detail):
         self.decisions.append({"at": round(time.time(), 1), "kind": kind, **detail})
+        event_log.emit(self.name, "decision", decision=kind, **detail)
         if self._journal is not None:
             # The panel keeps the latest 12; the history (stats.py) needs them all.
             with open(self._journal, "a", encoding="utf-8") as journal:
@@ -50,6 +52,9 @@ class Program:
         return {}
 
     def publish(self, step=None, **extra):
+        if step and step != self.step:
+            # State machine transitions and waits (waiting_for_game_focus), once per change.
+            event_log.emit(self.name, "state", state=step, previous=self.step, **extra)
         self.step = step or self.step
         self.result["loop"] = {"step": self.step, "decisions": list(self.decisions), **self.loop(), **extra}
         self._publish(self.step, self.result["loop"])
@@ -113,6 +118,12 @@ def run_program(program, output, *, dispatcher_factory, observe, frame, configur
         rewards.switch(ship.capture, lambda x, y: ship.click(x, y, "combat_log_tab"))
         state = program.initial
         while state is not None and not ship.canceled():
+            lost = ship.game_lost()
+            if lost:
+                # The game is gone (disconnected, or no HUD for a minute): an auto stop with its cause.
+                program.decide("game_lost", reason=lost)
+                result.update(state="recorded", reason=lost)
+                break
             program.publish(state)
             state = getattr(program, "state_" + state)(ship)
         if result["reason"] == "not_started":
@@ -120,12 +131,14 @@ def run_program(program, output, *, dispatcher_factory, observe, frame, configur
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
         result.update(state="blocked", reason=error)
+        event_log.error(program.name, "error", exc, state=program.step)
     finally:
         if ship.dispatcher:
             try:
                 program.cleanup(ship)
             except Exception as exc:
                 error = error or f"cleanup_failure: {type(exc).__name__}: {exc}"
+                event_log.error(program.name, "cleanup_error", exc)
             try:
                 shutdown["dispatcher"] = ship.dispatcher.stop(2)
             except Exception as exc:

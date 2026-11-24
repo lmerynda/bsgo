@@ -494,7 +494,7 @@ class HudScaleTracker:
 
     def reset(self):
         with self._lock:
-            self._context, self._history = None, []
+            self._context, self._history, self._shown = None, [], None
 
     def update(self, image, *, context):
         scale, evidence = detect_scale(image)
@@ -511,7 +511,18 @@ class HudScaleTracker:
         confirmed = len(self._history) >= self.REQUIRED
         reach = max((r for _, r in self._history), default=None)
         best = [s for s, r in self._history if r == reach]
-        return {"scale": round(float(np.median(best)), 4) if confirmed else None,
+        published = round(float(np.median(best)), 4) if confirmed else None
+        shown = self._shown
+        if (confirmed or shown) and (shown is None or confirmed != shown[0]
+                                     or confirmed and abs(published - shown[1]) > .005):
+            # Confirmed, changed or lost: once per change (event_log), never per frame.
+            from . import event_log
+            event_log.emit("observation", "hud_scale", scale=published, previous=shown and shown[1],
+                           status="confirmed" if confirmed else "confirming" if self._history else "unverified")
+            self._shown = (confirmed, published)
+        elif shown is None:
+            self._shown = (confirmed, published)
+        return {"scale": published,
                 "status": "confirmed" if confirmed else "confirming" if self._history else "unverified",
                 "reason": None if confirmed else evidence.get("reason") or "hud_scale_confirming",
                 "frame_scale": scale, "detections": len(self._history), "reach": reach,

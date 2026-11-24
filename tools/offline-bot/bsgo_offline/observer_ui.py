@@ -112,7 +112,7 @@ class UnattachedStartup:
     def resume_actions(self, *, acknowledgment_token):
         return {"accepted": False, "reason": "launcher_not_attached"}
 
-    def pause_actions(self):
+    def pause_actions(self, source="pause"):
         return {"accepted": False, "reason": "launcher_not_attached"}
 
     def set_focus_handover(self, enabled):
@@ -145,8 +145,8 @@ class AttachedSessionStartup:
     def resume_actions(self, *, acknowledgment_token):
         return self.actions.resume_actions(acknowledgment_token=acknowledgment_token)
 
-    def pause_actions(self):
-        return self.actions.pause_actions()
+    def pause_actions(self, source="pause"):
+        return self.actions.pause_actions(source)
 
     def set_focus_handover(self, enabled):
         if not hasattr(self.actions, "set_focus_handover"):
@@ -849,7 +849,10 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                         elif action == "set_focus_handover":
                             decision = startup.set_focus_handover(data["enabled"])
                         else:
-                            decision = startup.pause_actions()
+                            # Who paused ("pause (panel)", "pause (cli)") goes into a stopped run.
+                            source = data.get("source")
+                            decision = startup.pause_actions("pause (" + source[:40] + ")"
+                                                             if isinstance(source, str) and source else "pause")
                         decision["state"] = startup_status()
                 else:
                     if (not isinstance(data, dict) or data.get("action") not in ("start", "stop")
@@ -912,7 +915,7 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
     def hotkey_pause():
         # Same mutation boundary as the dashboard's Pause request.
         with actions_lock:
-            return startup.pause_actions()
+            return startup.pause_actions("pause (F8)")
 
     server = _DashboardHTTPServer(("127.0.0.1", port), Handler)
     server.hotkey_pause = hotkey_pause

@@ -13,10 +13,14 @@ panel applies (pause, ownership, still-scene tokens, delivery gates) still hold.
   python -m bsgo_offline.wingman start gemino_farm      # Spectris farm on blue NPCs of any HP
   python -m bsgo_offline.wingman start bonamist_farm    # Spectris farm on Bonamist's one platform and its drones
   python -m bsgo_offline.wingman stop auto_scan_selected
+  python -m bsgo_offline.wingman log [--last 50] [--run RUN_ID] [--why] [--file PATH]
+      # the event log (event_log.py); --why: how the last run ended (manual or auto, and the
+      # cause) and the events leading up to it. Reads the files only: works with the dashboard down.
 """
 import argparse, json, sys, time, urllib.error, urllib.request
 from pathlib import Path
 
+from . import event_log
 from .manual_assist import TOKENLESS
 
 PORT = 8765
@@ -169,6 +173,30 @@ def _value(field):
     return field
 
 
+def log(last=50, run=None, why=False, path=None, events=None):
+    """The event log as terminal lines: the newest dashboard start's file, or `path`."""
+    files = [Path(path)] if path else event_log.files(events or LISTENER.parent / "events")
+    if not files:
+        return ["no event log yet: the dashboard writes one per start"]
+    rows = event_log.read(files[-1])
+    if run:
+        rows = [row for row in rows if (row.get("run_id") or "").endswith(run)]
+    lines = [f"log: {files[-1]}"]
+    if why:
+        ends = [row for row in rows if row.get("kind") == event_log.RUN_END]
+        if ends:
+            end = ends[-1]["detail"]
+            lines.append(f"last run {ends[-1].get('run_id')} ({end.get('routine')}): {str(end.get('stop')).upper()} stop"
+                         f" - {end.get('cause')}" + (f" (stopped by: {end['stopped_by']})" if end.get("stopped_by") and end.get("cause") not in end["stopped_by"] else "")
+                         + (f"; the routine reported: {end['routine_reason']}" if end.get("routine_reason") else ""))
+        else:
+            lines.append("no run has ended in this log")
+        rows = event_log.why(rows, before=last)
+    else:
+        rows = rows[-last:]
+    return lines + [event_log.line(row) for row in rows]
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--port", type=int, default=None, help="default: the launcher's recorded URL, else 8765")
@@ -197,12 +225,20 @@ def main(argv=None):
                                            "blue labels then never stop the run)")
     sub.choices["start"].add_argument("--max-hp", type=int,
                                       help="spectris_farm: fire only at targets under this max HP (default 1000)")
+    history = sub.add_parser("log")
+    history.add_argument("--last", type=int, default=50, help="events to show (default 50)")
+    history.add_argument("--run", help="only this run's events (its id or the id's end)")
+    history.add_argument("--why", action="store_true", help="how the last run ended, and what led to it")
+    history.add_argument("--file", help="another event log than the newest")
     args = p.parse_args(argv)
+    if args.command == "log":
+        print("\n".join(log(args.last, args.run, args.why, args.file)))
+        return 0
     w = Wingman(args.port)
     if args.command == "status": out = w.status()
     elif args.command == "fit": out = w.post("/api/startup", {"action": "fit_game_window"})
     elif args.command == "retry": out = w.post("/api/startup", {"action": "retry_connection"})
-    elif args.command == "pause": out = w.post("/api/startup", {"action": "pause_manual_actions"})
+    elif args.command == "pause": out = w.post("/api/startup", {"action": "pause_manual_actions", "source": "cli"})
     elif args.command == "closemap": out = w.post("/api/startup", {"action": "close_map"})
     elif args.command == "enable": out = w.enable()
     elif args.command == "shot": out = w.shot(args.path, args.crop)

@@ -8,6 +8,7 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
+from bsgo_offline import event_log
 from bsgo_offline.manual_assist import ManualAssistController
 from bsgo_offline.manual_routines import GuardedManualRoutines
 from bsgo_offline.observer_ui import TailnetAccess, make_server
@@ -57,6 +58,9 @@ class WingmanTests(unittest.TestCase):
         self._scratch = scratch_directory()
         directory = self._scratch.__enter__()
         self.addCleanup(self._scratch.__exit__, None, None, None)
+        self.events = directory / "events"
+        event_log.start(self.events / "20261124-085935-test.jsonl")
+        self.addCleanup(event_log.stop)
         self.game = Game()
         self.controller = ManualAssistController(directory / "session", snapshot_provider=scene, runner=self.game)
         self.addCleanup(self.controller.close)
@@ -284,6 +288,76 @@ class WingmanTests(unittest.TestCase):
         self.assertFalse(reply["accepted"])
         self.assertEqual(reply["reason"], "waiting_for_game_focus")
         self.game.stop_movement.assert_not_called()
+
+    def logged(self):
+        return event_log.read(next(self.events.glob("*.jsonl")))
+
+    def ended(self):
+        return [row for row in self.logged() if row["kind"] == "run_ended"]
+
+    def test_the_event_log_shows_a_run_start_its_stop_and_a_pause_in_order(self):
+        self.start_farm("bonamist_farm")
+        self.assertTrue(self.wingman.stop("spectris_farm")["accepted"])
+        self.wait_for_idle()
+        self.wingman.post("/api/startup", {"action": "pause_manual_actions", "source": "cli"})
+        rows = self.logged()
+        kinds = [row["kind"] for row in rows]
+        order = ["run_arming", "run_active", "stop_requested", "run_ended", "actions_paused"]
+        self.assertEqual([kind for kind in kinds if kind in order], order, kinds)
+        run = next(row for row in rows if row["kind"] == "run_arming")
+        self.assertTrue(run["run_id"].startswith("manual-assist-"))
+        self.assertEqual(run["detail"]["routine"], "spectris_farm")
+        self.assertEqual(run["detail"]["assessment"]["platform_hp"], 4250)
+        for row in rows:
+            self.assertRegex(row["utc"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
+            self.assertIsInstance(row["mono"], float)
+        self.assertEqual([row["mono"] for row in rows], sorted(row["mono"] for row in rows))
+        self.assertEqual(self.ended()[0]["run_id"], run["run_id"])
+        self.assertEqual(next(row for row in rows if row["kind"] == "actions_paused")["detail"]["source"],
+                         "pause (cli)")
+
+    def test_a_user_stop_is_manual_and_a_closing_dashboard_is_auto_with_its_real_cause(self):
+        # Live 2026-11-24 02:49: the dashboard's capture timed out, its session closed the controller,
+        # and the farm it stopped read "canceled: explicit_stop" as if the user had stopped it.
+        self.start_farm()
+        self.wingman.stop("spectris_farm")
+        self.wait_for_idle()
+        manual = self.wingman.status()["routines"]["spectris_farm"]["result"]
+        self.game.started.clear()
+        self.start_farm()
+        cause = "session ended: source_failure: NativeCaptureError: Window capture timed out"
+        self.controller.close(reason=cause)
+        auto = self.wingman.status()["routines"]["spectris_farm"]["result"]
+        self.assertEqual((manual["stop"], manual["cause"], manual["reason"]), ("manual", "cli", "explicit_stop"))
+        self.assertEqual((auto["stop"], auto["cause"]), ("auto", "dashboard closing: " + cause))
+        self.assertEqual(auto["reason"], "dashboard closing: " + cause)
+        self.assertEqual([(row["detail"]["stop"], row["detail"]["cause"]) for row in self.ended()],
+                         [("manual", "cli"), ("auto", "dashboard closing: " + cause)])
+
+    def test_a_run_that_fails_on_its_own_is_an_auto_stop_with_the_failure(self):
+        self.start_farm()
+        self.game.end(state="blocked", reason="NativeCaptureError: Target window is not foreground")
+        self.wait_for_idle()
+        result = self.wingman.status()["routines"]["spectris_farm"]["result"]
+        self.assertEqual((result["stop"], result["cause"]),
+                         ("auto", "NativeCaptureError: Target window is not foreground"))
+
+    def test_an_f8_pause_stops_the_run_as_a_manual_stop(self):
+        self.start_farm()
+        self.server.hotkey_pause()
+        self.wait_for_idle()
+        result = self.wingman.status()["routines"]["spectris_farm"]["result"]
+        self.assertEqual((result["stop"], result["cause"]), ("manual", "pause (F8)"))
+
+    def test_log_why_leads_with_how_the_last_run_ended(self):
+        from bsgo_offline.wingman import log
+        self.start_farm()
+        self.controller.close(reason="session ended: source_failure: NativeCaptureError: capture timed out")
+        lines = log(why=True, events=self.events)
+        self.assertIn("AUTO stop - dashboard closing: session ended: source_failure", lines[1])
+        self.assertTrue(any("run_arming" in line for line in lines[2:]))
+        self.assertTrue(any("controller_closed" in line for line in lines[2:]))
+        self.assertIn("run_ended", "\n".join(lines[2:]))
 
     def test_the_chosen_resources_are_kept(self):
         self.assertEqual(self.wingman.resources(["Water", "Titanium"])["resources"], ["Water", "Titanium"])

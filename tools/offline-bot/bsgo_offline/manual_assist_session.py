@@ -11,6 +11,7 @@ from pathlib import Path
 from threading import Thread, Lock
 import time
 
+from . import event_log
 from .artifacts import plain
 from .diagnostics import DiagnosticRun, recognition_failures
 from .manual_assist import ManualAssistController
@@ -91,6 +92,53 @@ class SelectionEvidenceRecognizer:
         return RecognitionResult(result.frame_size, fields, result.healthy, result.reason)
 
 
+class RecoveringSource:
+    """The passive game feed, rebuilt after a failed capture instead of ending the session.
+
+    Live 2026-11-24 02:49: the window capture saw no fresh game frame for 4 s, the session
+    ended on that one failure, its closing stopped a running farm, and every control then read
+    controller_closed until the dashboard was restarted. A failure now closes the capture and
+    builds a new one every `retry` s; only `grace` s of nothing but failures end the session
+    (a closed or resized window still does). Meanwhile the feed simply has no fresh image, so
+    routines wait as for any stale observation."""
+    def __init__(self, factory, *, grace=60., retry=1., clock=time.monotonic):
+        self.factory, self.grace, self.retry, self.clock = factory, grace, retry, clock
+        self.source = factory()
+
+    def next_sample(self, stop_event):
+        failed_at = None
+        while True:
+            try:
+                if self.source is None:
+                    self.source = self.factory()
+                sample = self.source.next_sample(stop_event)
+                if failed_at is not None:
+                    event_log.emit("session", "capture_recovered", seconds=round(self.clock() - failed_at, 1))
+                return sample
+            except Exception as exc:
+                now = self.clock()
+                if failed_at is None:
+                    failed_at = now
+                    event_log.emit("session", "capture_stalled", error=f"{type(exc).__name__}: {exc}",
+                                   grace_seconds=self.grace)
+                self.close()
+                if now - failed_at >= self.grace:
+                    event_log.emit("session", "capture_given_up", error=f"{type(exc).__name__}: {exc}",
+                                   seconds=round(now - failed_at, 1))
+                    raise
+                if stop_event.wait(self.retry):
+                    return None
+
+    def close(self):
+        source, self.source = self.source, None
+        close = getattr(source, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:
+                pass
+
+
 class ExactWindowHandover:
     """Opt-in focus requests are exact-window actions with before/after guards."""
     def __init__(self, geometry, *, inspect, foreground, focus, unoccluded=lambda geometry:None):
@@ -135,7 +183,7 @@ def run_manual_assist_session(output, *, source_factory, recognizer_factory, run
                              actions_paused=True, focus_handover_capability=None,
                              wheel_point_description=None,
                              server_factory=None, on_ready=None, synthetic=False,
-                             shutdown_timeout=40.):
+                             shutdown_timeout=40., capture_grace=60.):
     """Observation has no time cap. Controls start only from explicit actions."""
     if not 0 < shutdown_timeout <= 45:
         raise ValueError("shutdown_timeout")
@@ -173,7 +221,7 @@ def run_manual_assist_session(output, *, source_factory, recognizer_factory, run
         if cancel and cancel.exists():
             result.update(state="canceled", reason="session_cancel_requested")
         else:
-            source = LiveFrameSource(source_factory(), live_frames)
+            source = LiveFrameSource(RecoveringSource(source_factory, grace=capture_grace), live_frames)
             worker = RecognitionWorker(source, recognizer_factory(), store,
                 diagnostics=LiveFrameDiagnostics(diagnostic, live_frames))
             diagnostic.attach(worker=worker, store=store, coordinator=None, backend=None)
@@ -188,10 +236,18 @@ def run_manual_assist_session(output, *, source_factory, recognizer_factory, run
                 server_thread.start()
             if on_ready:
                 on_ready(controller, server)
+            event_log.emit("session", "session_started", output=str(Path(output)),
+                           window=configuration.get("hwnd"), pid=configuration.get("expected_pid"),
+                           client_size=configuration.get("client_size"))
             sequence = 0
             while True:
                 if cancel and cancel.exists():
                     result.update(state="canceled", reason="session_cancel_requested")
+                    try:
+                        why = cancel.read_text(encoding="utf-8").strip()
+                    except OSError:
+                        why = None
+                    event_log.emit("session", "session_cancel_requested", requested_by=why)
                     break
                 snapshot = store.wait_for_sequence(sequence, .1)
                 state = controller.actions_snapshot()
@@ -212,6 +268,8 @@ def run_manual_assist_session(output, *, source_factory, recognizer_factory, run
                 if worker.end_reason:
                     error = worker.error
                     result.update(state="blocked" if error else "recorded",reason=error or worker.end_reason)
+                    event_log.emit("session", "observation_ended", end_reason=worker.end_reason, error=error,
+                                   frames=worker.processed)
                     break
                 time.sleep(.1)
     except KeyboardInterrupt:
@@ -219,11 +277,12 @@ def run_manual_assist_session(output, *, source_factory, recognizer_factory, run
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
         result.update(state="blocked",reason=error)
+        event_log.error("session", "session_error", exc)
     finally:
         live_frames.disconnect(error or result["reason"])
         # Keep recognition available while the canceled action verifies its
         # actual stop. Shutdown never automatically takes game focus.
-        shutdown["manual_actions"] = controller.close(shutdown_timeout)
+        shutdown["manual_actions"] = controller.close(shutdown_timeout, reason="session ended: " + str(result["reason"]))
         observation_feed.connected = False
         result["manual_actions"] = controller.actions_snapshot()
         if not shutdown["manual_actions"]:
@@ -246,6 +305,8 @@ def run_manual_assist_session(output, *, source_factory, recognizer_factory, run
             except Exception as exc:
                 shutdown["source"] = False
                 error = error or str(exc)
+        event_log.emit("session", "session_ended", state=result["state"], reason=result["reason"],
+                       error=error, shutdown=shutdown)
         final = controller.snapshot()
         diagnostic.set_control_status({**final,"mission_decisions_owner":"human",
             "routine_ownership":controller.actions_snapshot()["ownership"]})

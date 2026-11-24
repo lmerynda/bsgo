@@ -743,6 +743,43 @@ dashboard URL from `logs/mining/dashboard-launcher/listener.json`.
 | `closemap` | Close the galaxy map when it shows (N, else Escape), while Wingman is idle; nothing is pressed when it does not |
 | `start ROUTINE [--wait S]` | Bring the game to the front, enable actions, take the current still-scene token and start the routine, as an F9-F11 press does; `--wait` waits for it to finish |
 | `stop ROUTINE` | Stop it |
+| `log [--last N] [--run ID] [--why] [--file PATH]` | The event log (below); reads the files, so it works with the dashboard down |
+
+### Event log: why Wingman stopped
+
+Every dashboard start appends one JSON line per event to
+`logs/mining/dashboard-launcher/events/<UTC start>-<launcher id>.jsonl`
+([event_log.py](bsgo_offline/event_log.py)):
+
+```json
+{"utc": "2026-11-24T08:49:45.327Z", "mono": 83998.093, "source": "controller", "kind": "run_ended",
+ "run_id": "manual-assist-21139b3e...", "detail": {"stop": "auto", "cause": "dashboard closing: ..."}}
+```
+
+`source` is the launcher, `session`, `controller`, `hotkeys`, `observation`, `ship` or the
+routine (`spectris_farm`, `auto_mine`, `npc_fight`); `run_id` the run's `manual-assist-*`
+folder. Logged: launcher start and exit, game window attach and detach, connection retries,
+the session's start, capture stalls and end, enable and pause (with who paused), hotkey
+presses and claims, start refusals, each run's arming, activation, stop requests (who sent
+them) and end, the routine's state changes and decisions, focus lost and regained, capture
+retries, the hull guard, HUD scale changes, and exceptions with their tracebacks. Only
+changes are written, never a line per frame, and a failed write is ignored.
+
+Every run end says how it stopped: `stop: "manual"` when the user stopped it (panel switch,
+F8/F9, `wingman stop`/`pause`, the pause switch), with what they used as the cause, or
+`stop: "auto"` when Wingman did or the run ended by itself, with the concrete cause (a
+closing dashboard and why it closed, "game_disconnected: ...", the routine's error). The
+panel's last result carries the same `stop` and `cause`; each run folder gets a
+`stop.json`, and `python -m bsgo_offline.stats stops [--auto]` lists and counts them.
+`wingman log --why` starts with that line and then shows the events from the run's arming
+to its end and what followed (a closed controller, a pause).
+
+The game is watched too: a run whose own hull, once read, stays unread for 60 s ends as
+`game_disconnected` when the screen shows the game's CONNECTION LOST message, else as
+`hud_lost` (Program farms and Auto-fight; fog hides the hull for seconds, not a minute).
+A stalled window capture no longer ends the dashboard session: the capture is rebuilt
+every second for up to 60 s (`capture_stalled`, `capture_recovered` in the log) while
+routines wait for a fresh image.
 
 After a code change, `restart-dashboard.ps1` restarts the dashboard and panel
 like the desktop shortcut and reports the phase. It refuses while a routine owns

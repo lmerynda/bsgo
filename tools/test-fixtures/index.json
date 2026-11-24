@@ -8697,6 +8697,30 @@
     1920,
     1080
    ]
+  },
+  "tools/offline-bot/tests/fixtures/dialogs/connection-lost-1920.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      576,
+      360
+     ],
+     "box": [
+      672,
+      360,
+      1248,
+      720
+     ],
+     "sheet": "sheet-20.png"
+    }
+   ],
+   "size": [
+    1920,
+    1080
+   ]
   }
  }
 }

@@ -7,10 +7,13 @@
   python -m bsgo_offline.stats periods [--hours 4]               # sums per window of local time
   python -m bsgo_offline.stats farm [--days 7] [--last 10]        # farm runs per sector: drones per minute
   python -m bsgo_offline.stats rewards [--days 7]                # what the combat log paid, per day, mode and item
+  python -m bsgo_offline.stats stops [--days 7] [--last 20] [--auto]  # how runs ended: manual or auto, and why
 
 A run is a mode's report.json (Auto-mine's mining/, Spectris farm's, and so on) under the
 logs folder. Loaded per run:
-- runs: mode, sector, folder, start and end (UTC), state and reason;
+- runs: mode, sector, folder, start and end (UTC), state and reason; how it was stopped (stop:
+  manual by the user, or auto by Wingman or the run itself), stopped_by and cause, from the
+  stop.json the dashboard writes beside the mode's folder (none for runs outside the dashboard);
 - rocks: each rock Auto-mine took on: resource, distance, outcome, yield, when it broke;
 - steps: seconds spent per step (mining/timeline.jsonl);
 - events: every decision, with its time;
@@ -33,10 +36,11 @@ from .run_timing import scan_pass, steps
 
 LOGS = Path(__file__).resolve().parents[3] / "logs"
 DB = LOGS / "wingman.sqlite"
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY, mode TEXT, sector TEXT, folder TEXT, started_utc TEXT,
-    ended_utc TEXT, state TEXT, reason TEXT, loaded_mtime REAL, drones INTEGER, platforms INTEGER);
+    ended_utc TEXT, state TEXT, reason TEXT, loaded_mtime REAL, drones INTEGER, platforms INTEGER,
+    stop TEXT, stopped_by TEXT, cause TEXT);
 CREATE TABLE IF NOT EXISTS rocks (run_id TEXT, identity TEXT, resource TEXT, distance REAL, outcome TEXT,
     yield INTEGER, mined_at REAL);
 CREATE TABLE IF NOT EXISTS steps (run_id TEXT, step TEXT, seconds REAL, entered INTEGER);
@@ -96,10 +100,13 @@ def load(connection, report):
     for table in ("runs",) + DETAIL_TABLES:
         connection.execute(f"DELETE FROM {table} WHERE run_id = ?", (run_id,))
     counts = result.get("counts") or {}
-    connection.execute("INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    stop_file = report.parent.parent / "stop.json"
+    stop = json.loads(stop_file.read_text(encoding="utf-8")) if stop_file.exists() else {}
+    connection.execute("INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                        (run_id, data.get("mode"), result.get("sector"), str(report.parent), started,
                         data.get("ended_utc"), result.get("state"), result.get("reason"), report.stat().st_mtime,
-                        counts.get("drones"), counts.get("platforms")))
+                        counts.get("drones"), counts.get("platforms"),
+                        stop.get("stop"), stop.get("stopped_by"), stop.get("cause")))
     timeline = report.parent / "timeline.jsonl"
     rows = ([json.loads(line) for line in timeline.read_text(encoding="utf-8").splitlines() if line.strip()]
             if timeline.exists() else [])
@@ -268,6 +275,26 @@ def rewards(db=DB, days=7):
     return out
 
 
+def stops(db=DB, days=7, last=20, auto_only=False):
+    """How runs ended. Per local day (newest first), mode, stop (manual: the user; auto: Wingman or
+    the run itself) and cause: how many; then the latest runs, each with its stop and cause."""
+    connection = connect(db)
+    where = "stop IS NOT NULL" + (" AND stop = 'auto'" if auto_only else "")
+    counts = [{"day": day, "mode": mode, "stop": stop, "cause": cause, "runs": count}
+              for day, mode, stop, cause, count in connection.execute(f"""
+                  SELECT date(started_utc, 'localtime') AS day, mode, stop, cause, count(*) FROM runs
+                  WHERE {where} AND day IN (SELECT DISTINCT date(started_utc, 'localtime') FROM runs
+                                            WHERE {where} ORDER BY 1 DESC LIMIT ?)
+                  GROUP BY 1, 2, 3, 4 ORDER BY 1 DESC, 5 DESC""", (days,))]
+    latest = [{"run_id": run_id, "mode": mode, "started_utc": started, "ended_utc": ended, "stop": stop,
+               "stopped_by": stopped_by, "cause": cause, "reason": reason}
+              for run_id, mode, started, ended, stop, stopped_by, cause, reason in connection.execute(f"""
+                  SELECT run_id, mode, started_utc, ended_utc, stop, stopped_by, cause, reason FROM runs
+                  WHERE {where} ORDER BY ended_utc DESC LIMIT ?""", (last,))]
+    connection.close()
+    return {"counts": counts, "runs": latest}
+
+
 def sectors(db=DB):
     """Per sector: mining runs, hours, rocks and the pace over all of them."""
     connection = connect(db)
@@ -293,13 +320,18 @@ def main(argv=None):
     farm_args.add_argument("--days", type=int, default=7)
     farm_args.add_argument("--last", type=int, default=10)
     sub.add_parser("rewards").add_argument("--days", type=int, default=7)
+    stop_args = sub.add_parser("stops")
+    stop_args.add_argument("--days", type=int, default=7)
+    stop_args.add_argument("--last", type=int, default=20)
+    stop_args.add_argument("--auto", action="store_true", help="only runs Wingman stopped itself")
     args = p.parse_args(argv)
     out = ({"loaded": ingest(args.logs, args.db)} if args.command == "ingest" else
            daily(args.db, args.days) if args.command == "daily" else
            runs(args.db, args.last) if args.command == "runs" else
            periods(args.db, args.hours) if args.command == "periods" else
            farm(args.db, args.days, args.last) if args.command == "farm" else
-           rewards(args.db, args.days) if args.command == "rewards" else sectors(args.db))
+           rewards(args.db, args.days) if args.command == "rewards" else
+           stops(args.db, args.days, args.last, args.auto) if args.command == "stops" else sectors(args.db))
     json.dump(out, sys.stdout, indent=1)
     print()
     return 0

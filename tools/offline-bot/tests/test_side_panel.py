@@ -220,7 +220,7 @@ class RouteTests(unittest.TestCase):
                 with urlopen(base + "/api/npc-stats", timeout=3) as response:
                     self.assertEqual(json.load(response), {"runs": 2, "kills": 9})
                 self.assertTrue(server.hotkey_pause()["accepted"])
-                launcher.pause_actions.assert_called_once_with()
+                launcher.pause_actions.assert_called_once_with("pause (F8)")
             finally:
                 server.shutdown()
                 server.server_close()

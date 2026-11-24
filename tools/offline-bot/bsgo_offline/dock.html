@@ -442,7 +442,7 @@ async function stopMovement(){
   }
 }
 async function pause(source='button'){
-  try { const d=await post('/api/startup',{action:'pause_manual_actions'}); notice(d.accepted?'Paused. Nothing will act until you enable actions.':human(d.reason||d.error)); }
+  try { const d=await post('/api/startup',{action:'pause_manual_actions',source:source==='hotkey'?'F8':'panel'}); notice(d.accepted?'Paused. Nothing will act until you enable actions.':human(d.reason||d.error)); }
   catch { notice(remoteDock?'Pause request did not get an answer. Tap Pause everything again.':'Pause request did not get an answer. Press F8 again.'); }
   clearChecks(); refresh();
 }
