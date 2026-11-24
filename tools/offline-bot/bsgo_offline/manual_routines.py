@@ -223,6 +223,8 @@ class GuardedManualRoutines:
             limit = {"drone_max_hp": assessment["max_hp"]} if assessment.get("max_hp") else {}
             if assessment.get("platform_hp"):
                 limit["platform_hp"] = assessment["platform_hp"]
+            if assessment.get("all_rockets"):
+                limit["all_rockets"] = True
             return run_spectris_farm(output, platforms="Platforms" in targets, drones="Drones" in targets,
                 prey=assessment.get("prey", "yellow"), **limit, **slots, **salvo, repair_enabled=repair_enabled,
                 restock_enabled=restock_enabled,

@@ -23,6 +23,11 @@ States:
   ~10 s to fly 2.7 km and drones dodge) is noted once; the side stays busy.
 - waiting: nothing to shoot: look again after `look_interval`.
 
+All rockets (`all_rockets`, Bonamist): every target gets every rocket. Select it, platform
+first, F, watch until its rockets stop (it died), the next. The user (2026-11-24): "in this
+mode we should always fire it all ... we should prioritize platform over drones". Bonamist has
+one Medium Interdiction Platform of 4250 HP: on launcher 4 alone it burned for minutes.
+
 Salvos (drones, F): a target gets only the salvos its HP needs, then the rockets move on.
 salvos = ceil(HP x (1 + buffer) / (4 rockets x the rockets' minimum damage)): four is what
 can bear on one target from a parked ship with 180-degree arcs (user, 2026-11-13); more
@@ -86,7 +91,7 @@ class SpectrisFarm(Program):
                  repair_at=1000, repair_wait=60., repair_enabled=lambda: True,
                  rocket_slots=tuple(range(1, 9)), laser_slots=(), salvos=False, salvo_rockets=4,
                  salvo_damage=55., salvo_buffer=.3, reload=9., switch_margin=.5,
-                 restock_enabled=lambda: True, restock_below=300, restock_batch=2000):
+                 restock_enabled=lambda: True, restock_below=300, restock_batch=2000, all_rockets=False):
         super().__init__()
         if not (platforms or drones) or prey not in ("yellow", "blue"):
             raise ValueError("targets")
@@ -113,6 +118,7 @@ class SpectrisFarm(Program):
                                 for side, slot in self.platform_launchers.items()}
         self.slots = {}  # the latest slot_states
         self.platform_hp, self.drone_max_hp = platform_hp, drone_max_hp
+        self.all_rockets = all_rockets  # every target gets every rocket (F); see the module notes
         self.platforms, self.drones = platforms, drones
         self.clicks_per_look, self.look_interval, self.poll = clicks_per_look, look_interval, poll
         self.stall_seconds, self.settle, self.follow = stall_seconds, settle, follow
@@ -429,6 +435,15 @@ class SpectrisFarm(Program):
                 # Said in the trail: live, the user saw drones in range and no rockets.
                 self.decide("drone_too_strong", max_hp=card.get("max_hp"), limit=self.drone_max_hp,
                             distance=card.get("distance"))
+            if kind == "platform" and self.all_rockets:
+                why = ("platform_out_of_arc" if not arc else "platform_range_unreadable" if not card.get("distance")
+                       else "platform_out_of_rocket_range" if card["distance"] > self.rocket_range else None)
+                if why:
+                    self.decide("other_platform_skipped", distance=card.get("distance"))
+                    record_probe(why)
+                    continue
+                record_probe("fire_platform_all")
+                return self.fire_all(ship, card, "platform")
             if kind == "platform":
                 if not arc:
                     self.decide("platform_out_of_arc", distance=card.get("distance"))
@@ -500,6 +515,8 @@ class SpectrisFarm(Program):
                     continue
                 side = next(side for side in arc if side in free)
                 record_probe("fire_drone", chosen_side=side)
+                if self.all_rockets:
+                    return self.fire_all(ship, card, "drone")
                 return self.fire_drone(ship, side, card, sides)
             else:
                 record_probe({"strong": "drone_too_strong", "dead": "target_dead"}.get(kind, "card_unreadable"))
@@ -533,6 +550,26 @@ class SpectrisFarm(Program):
         self.drone = {"side": side, "max_hp": card["max_hp"], "best": card.get("current_hp"),
                       "drop_at": time.monotonic(), "fired_at": time.monotonic(), "distance": card.get("distance")}
         self.decide("drone_fired", side=side, hp=card.get("current_hp"), max_hp=card["max_hp"],
+                    distance=card.get("distance"))
+        return "drone"
+
+    def fire_all(self, ship, card, what):
+        """F: every rocket on the selected target, watched until they stop (it died). F is a
+        toggle: one that turned firing rockets off goes again."""
+        busy = any(self.slots.get(slot, {}).get("active") for slot in self.rocket_slots)
+        ship.press("F", reason=f"spectris_{what}_all")
+        if busy:
+            time.sleep(self.settle)
+            image = ship.capture()
+            self.slots = slot_states(image, ship.scale(ship.latest()) or image.size[1] / 1658)
+            if not any(self.slots.get(slot, {}).get("active") for slot in self.rocket_slots):
+                ship.press("F", reason=f"spectris_{what}_all_again")
+                self.decide("f_toggled_off")
+        now = time.monotonic()
+        self.engaged.update(dict.fromkeys(SIDES, what))
+        self.drone = {"side": "all", "what": what, "max_hp": card["max_hp"], "best": card.get("current_hp"),
+                      "drop_at": now, "fired_at": now, "distance": card.get("distance")}
+        self.decide(f"{what}_fired", side="all", hp=card.get("current_hp"), max_hp=card["max_hp"],
                     distance=card.get("distance"))
         return "drone"
 
@@ -603,8 +640,9 @@ class SpectrisFarm(Program):
         if not any(self.slots.get(slot, {}).get("active") for slot in rockets):
             for side in watched:
                 self.engaged.pop(side, None)
-            self.counts["drones"] += 1
-            self.decide("drone_down", side=drone["side"])
+            what = drone.get("what", "drone")
+            self.counts[what + "s"] += 1
+            self.decide(what + "_down", side=drone["side"])
             self.drone = None
             self.lasers_off(ship)
             return "look"
@@ -621,7 +659,13 @@ class SpectrisFarm(Program):
         self.publish()
         if drone.get("switch_at") and now >= drone["switch_at"]:
             return self.commit(ship)
-        if now - drone["drop_at"] > self.stall_seconds:
+        if self.all_rockets and now - drone["drop_at"] > self.stall_seconds:
+            # Every rocket is on it: there is nothing else to fire with, so it stays watched.
+            if not drone.get("stalled"):
+                drone["stalled"] = True
+                self.counts["stalled"] += 1
+                self.decide("drone_stalled", side="all", hp=drone["best"])
+        elif now - drone["drop_at"] > self.stall_seconds:
             # Never toggled off: a slot key whose target died meanwhile would start firing at
             # whatever is selected (live, an off-press left 1 and 3 on, 2 off). The side stays
             # busy until its slots stop on their own; the other side goes on working.
@@ -648,6 +692,6 @@ def run_spectris_farm(output, **kwargs):
                                                  "reload", "switch_margin", "platform_hp", "drone_max_hp", "platforms", "drones", "clicks_per_look",
                                                  "look_interval", "relook", "poll", "stall_seconds", "settle", "follow",
                                                  "same_platform", "rocket_range", "platform_ranges", "hull_rest", "misclick", "hit", "hit_window", "rocket_speed", "repair_at", "repair_wait", "repair_enabled", "rocket_slots", "laser_slots",
-                                                 "pass_seconds", "pass_metres", "prey")
+                                                 "pass_seconds", "pass_metres", "prey", "all_rockets")
                if key in kwargs}
     return run_program(SpectrisFarm(**options), output, **kwargs)

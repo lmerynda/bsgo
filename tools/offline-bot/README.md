@@ -590,7 +590,9 @@ The panel's **Bonamist farm** mode (CLI `wingman start bonamist_farm`) is Spectr
 with Platforms and Drones on yellow prey under 2,000 HP: Bonamist has one platform (a Medium
 Interdiction Platform, 4250 HP and 500 shield, sent as `platform_hp`), and
 its drones (live 2026-11-24: High-Efficiency Hunter Drones) have 1650 HP, over the
-default 1000. A panel opened during a run with that limit comes up in it.
+default 1000. It also sends `all_rockets`: every target, the platform first, gets every
+rocket with F, watched until it dies, then the next (no launcher 4/5 split). A panel opened
+during a run with that limit comes up in it.
 Lasers (G, one per side at the rear) join only once the watched target fires back:
 a rocket's launch does not aggro an NPC, only its hit does, so a full volley is in
 flight before the first lands. G goes on when the hull drops more than 20 within

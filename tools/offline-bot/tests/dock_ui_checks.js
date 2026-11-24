@@ -144,7 +144,7 @@ const scenarios={
     assert.equal(status().line,'Press F9 to start Bonamist farm.');
     await press('scan_view');
     assert.deepEqual(posts.at(-1),{url:'/api/manual-actions',body:{action:'start',routine:'spectris_farm',
-      request:{targets:['Platforms','Drones'],prey:'yellow',max_hp:2000,platform_hp:4250}}});
+      request:{targets:['Platforms','Drones'],prey:'yellow',max_hp:2000,platform_hp:4250,all_rockets:true}}});
     // A panel reloaded during a Bonamist run comes up in Bonamist farm; a plain Spectris run does not.
     await click('m-mining');
     S.actions=farm({active:true,state:'active',loop:{step:'look',limits:{prey:'yellow',drone_max_hp:2000},decisions:[]}});await poll();

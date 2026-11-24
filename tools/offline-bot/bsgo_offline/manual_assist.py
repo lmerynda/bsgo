@@ -593,11 +593,13 @@ class ManualAssistController:
             # is the spot's platform (Bonamist's Medium Interdiction Platform: 4250).
             prey = (request or {}).get("prey", "yellow")
             limits = {key: (request or {}).get(key) for key in ("max_hp", "platform_hp")}
-            if prey not in ("yellow", "blue") or any(value is not None and (type(value) is not int or value < 1)
-                                                     for value in limits.values()):
+            all_rockets = (request or {}).get("all_rockets", False)
+            if prey not in ("yellow", "blue") or type(all_rockets) is not bool or any(
+                    value is not None and (type(value) is not int or value < 1) for value in limits.values()):
                 rejection = rejection or "farm_options_invalid"
             else:
-                assessment.update(prey=prey, **{key: value for key, value in limits.items() if value})
+                assessment.update(prey=prey, **{key: value for key, value in limits.items() if value},
+                                  **({"all_rockets": True} if all_rockets else {}))
         with self._lock:
             if self._closed:
                 rejection = rejection or "controller_closed"

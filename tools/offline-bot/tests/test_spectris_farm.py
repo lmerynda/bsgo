@@ -637,6 +637,21 @@ class SpectrisFarmTests(unittest.TestCase):
             self.assertEqual(scene.targets[(1500, 1100)]["hp"], 800, "left platform still burning: no drone")
             self.assertNotIn("drone_fired", [d["kind"] for d in result["loop"]["decisions"]])
 
+    def test_all_rockets_fire_f_at_the_platform_first_then_at_the_drone(self):
+        # Bonamist (user, 2026-11-24): select, F on all rockets, destroyed, next; platform first.
+        with scratch_directory() as directory:
+            platform, drone = (900, 1300), (1500, 1100)
+            scene = Scene({drone: {"max_hp": 880, "side": "left", "distance": 2400},
+                           platform: {"max_hp": 4250, "side": "left", "distance": 2798, "dps": 6000.}})
+            result = self.farm(directory, scene, platform_hp=4250, drone_max_hp=2000, all_rockets=True,
+                               stop_when=lambda s: s.targets[drone]["hp"] <= 0)
+            decisions = [row["kind"] for row in result["loop"]["decisions"]
+                         if row["kind"].endswith(("_fired", "_down"))]
+            self.assertEqual(decisions, ["platform_fired", "platform_down", "drone_fired", "drone_down"])
+            self.assertEqual((result["counts"]["platforms"], result["counts"]["drones"]), (1, 1))
+            self.assertEqual(scene.dispatcher.keys.count("F"), 2)
+            self.assertFalse(set(scene.dispatcher.keys) & set("12345678"), "no slot keys")
+
     def test_a_marker_gone_from_the_fresh_image_is_not_clicked(self):
         with scratch_directory() as directory:
             scene = Scene({(900, 1300): {"max_hp": 1250, "side": "left"}})
