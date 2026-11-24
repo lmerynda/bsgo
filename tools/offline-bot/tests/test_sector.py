@@ -1,11 +1,15 @@
 """The sector's name off the top bar."""
 import json
+from pathlib import Path
 import unittest
 
 import numpy as np
 from PIL import Image
 
+import fixture_data  # noqa: F401  restores packed test images first
 from bsgo_offline.sector import FONT, read_sector
+
+FIXTURES = Path(__file__).parent / "fixtures" / "hud_scale"
 
 
 def label(words, *, gap=5, space=12, height=2160):
@@ -31,6 +35,12 @@ class SectorTests(unittest.TestCase):
     def test_sector_names_read_with_their_space_and_stop_at_the_red_line(self):
         self.assertEqual(read_sector(label(["HATIR"])), "HATIR")
         self.assertEqual(read_sector(label(["276", "EXRUN"])), "276 EXRUN")
+
+    def test_a_1080_top_bar_reads_its_8_px_letters(self):
+        # Live 2026-11-24 in Bonamist: the strict near-white mask split the small letters into
+        # slivers ("?? ??I I ? I?II?T"); the M has an empty column inside.
+        with Image.open(FIXTURES / "nov24-1920-hud-076-hull-and-platform-card.png") as frame:
+            self.assertEqual(read_sector(frame.convert("RGB")), "51 BONAMIST")
 
     def test_no_label_reads_none(self):
         self.assertIsNone(read_sector(Image.new("RGB", (3840, 2160))))

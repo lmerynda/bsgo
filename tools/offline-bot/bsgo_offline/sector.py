@@ -9,6 +9,7 @@ a letter not learnt yet reads "?", so every sector still has a name of its own.
 import json
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 from .hud_scale import ScaledFont, despeckle
@@ -21,16 +22,28 @@ def glyphs(image):
     """[(gap before, glyph raster)] of the sector label, measured at 4K (k = height / 2160)."""
     k = image.size[1] / 2160
     band = np.asarray(image.convert("RGB").crop((0, round(18 * k), round(900 * k), round(58 * k))), dtype=int)
-    mask = despeckle((band.min(2) > 205) & (band.max(2) - band.min(2) < 14), round(6 * k * k))
+    spread = band.max(2) - band.min(2)
+    strict = (band.min(2) > 205) & (spread < 14)
+    # Whole letters from a looser mask, kept only where they hold a strict near-white pixel: at
+    # 1080 (2026-11-24, 51 BONAMIST) the letters are 8 px tall, their anti-aliased strokes
+    # greyer, and the strict mask alone split them into slivers.
+    count, labels = cv2.connectedComponents(((band.min(2) > 120) & (spread < 40)).astype(np.uint8), connectivity=8)
+    seeded = np.zeros(count, bool)
+    seeded[np.unique(labels[strict])] = True
+    seeded[0] = False
+    mask = despeckle(seeded[labels], round(6 * k * k))
     edges = np.flatnonzero(np.diff(np.r_[False, mask.any(0), False]))
-    found, last = [], None
+    found, last, start = [], None, None
     for left, right in zip(edges[::2], edges[1::2]):
         gap = None if last is None else (left - last) / k
         if gap is not None and gap > 60:
             break  # the red outpost line sits in this gap: the name ended
+        if gap is not None and gap <= 2:
+            # One empty column inside a letter (the 1080 M): letters stand 4 or more apart.
+            gap, left = found.pop()[0], start
         rows = np.flatnonzero(mask[:, left:right].any(1))
         found.append((gap, mask[rows[0]:rows[-1] + 1, left:right]))
-        last = right
+        last, start = right, left
     return found
 
 
