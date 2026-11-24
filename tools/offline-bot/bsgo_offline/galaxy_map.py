@@ -17,7 +17,10 @@ MAP_RED = .4
 # Where each sector sits on the map, from the screen's centre, in HUD units (pixels / the HUD
 # factor): the map is drawn centred and scales with the HUD. Hatir measured on a 4K map (HUD 1.2975,
 # (1755, 596)) and a 2560 x 1440 one (HUD 0.8678, (1170, 397)): (-127, -372) on both.
-SECTORS = {"HATIR": (-127., -372.)}
+SECTORS = {"HATIR": (-127., -372.),
+           # Off a 2560 x 1440 map screenshot (2026-11-24), each measured from Hatir's circle there.
+           "51 BONAMIST": (303., 128.), "MUNINN": (159., -173.), "NASTROND": (177., 173.),
+           "SPECTRIS": (752., 218.), "227 GEMINO": (394., -281.)}
 
 
 # The card's light body and its first row, from the sector's point, in HUD units.

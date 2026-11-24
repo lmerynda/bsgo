@@ -1,0 +1,96 @@
+"""The activity switcher (docs/architecture/activity-switcher.md): pick what Wingman does.
+
+An activity names its sector, its ship and its routine. `switch` stops what runs, changes to
+the activity's ship at this sector's outpost (ship_change: beacon jump, dock, COMMAND, undock),
+then starts the routine where the beacon jump leaves the ship, or says to fly to the farm spot.
+Travel to another sector (galaxy-map hops) is the next leg, not built yet: it reports that.
+
+`switch` drives the dashboard's own API through a client (wingman.Wingman), so the panel's
+Switch button (/api/activity, run in the dashboard) and `wingman switch` share it.
+"""
+from threading import Lock, Thread
+import time
+
+# arrive "beacon": the routine starts where the beacon jump left the ship; "user": the user flies
+# the ship to the farm spot, then starts it (F9 or the panel).
+ACTIVITIES = {
+    "hatir_mining": {"label": "Hatir asteroid farm", "sector": "HATIR", "ship": "Hel", "routine": "auto_mine",
+                     "arrive": "beacon"},
+    "bonamist_farm": {"label": "Bonamist farm", "sector": "51 BONAMIST", "ship": "Jormung",
+                      "routine": "bonamist_farm", "arrive": "user"},
+    "spectris_farm": {"label": "Spectris farm", "sector": "SPECTRIS", "ship": "Jormung", "routine": "spectris_farm",
+                      "arrive": "user"},
+    "gemino_farm": {"label": "Gemino farm", "sector": "227 GEMINO", "ship": "Jormung", "routine": "gemino_farm",
+                    "arrive": "user"},
+}
+
+
+def switch(client, activity, report=None, ship_seconds=420.):
+    """Stop, change ship, start: a dict with accepted, reason, steps and the user's next step."""
+    plan = ACTIVITIES[activity]
+    steps = []
+    def step(row):
+        steps.append(row)
+        if report:
+            report(list(steps))
+    owner = client.running()
+    if owner:
+        stopped = client.stop(owner)
+        step({"stop": owner, "accepted": stopped.get("accepted"), "reason": stopped.get("reason")})
+        if client.wait(owner, 60) is None:
+            return {"accepted": False, "reason": "previous_routine_did_not_stop", "steps": steps}
+    started = client.start("ship_change", ship=plan["ship"])
+    step({"ship_change": plan["ship"], "accepted": started.get("accepted"), "reason": started.get("reason")})
+    if not started.get("accepted"):
+        return {"accepted": False, "reason": started.get("reason"), "steps": steps}
+    result = (client.wait("ship_change", ship_seconds) or {}).get("result") or {}
+    step({"ship_changed": result.get("reason"), "sector": result.get("sector")})
+    if result.get("reason") != "ship_changed":
+        return {"accepted": False, "reason": result.get("reason") or "ship_change_unfinished", "steps": steps}
+    if (result.get("sector") or "").strip().upper() != plan["sector"]:
+        return {"accepted": False, "reason": "travel_to_other_sector_not_built", "steps": steps,
+                "next": f"jump to {plan['sector']} (galaxy map), then switch again"}
+    if plan["arrive"] == "user":
+        return {"accepted": True, "reason": "fly_to_the_spot", "steps": steps,
+                "next": f"fly the {plan['ship']} to the farm spot, then press F9"}
+    out = client.start(plan["routine"])
+    step({"start": plan["routine"], "accepted": out.get("accepted"), "reason": out.get("reason")})
+    return {"accepted": bool(out.get("accepted")), "reason": out.get("reason"), "steps": steps}
+
+
+class ActivitySwitch:
+    """The dashboard's one switch at a time (/api/activity): its progress for the panel."""
+    def __init__(self, client_factory):
+        self.client_factory = client_factory
+        self.lock = Lock()
+        self.state = {"activity": None, "running": False, "steps": [], "outcome": None}
+
+    def snapshot(self):
+        with self.lock:
+            return {**self.state, "steps": list(self.state["steps"]),
+                    "activities": {name: plan["label"] for name, plan in ACTIVITIES.items()}}
+
+    def begin(self, activity):
+        if activity not in ACTIVITIES:
+            return {"accepted": False, "reason": "unknown_activity"}
+        with self.lock:
+            if self.state["running"]:
+                return {"accepted": False, "reason": "switch_in_progress"}
+            self.state = {"activity": activity, "running": True, "steps": [], "outcome": None,
+                          "started_at": time.time()}
+        Thread(target=self._run, args=(activity,), daemon=True, name="activity-switch").start()
+        return {"accepted": True, "reason": "switching"}
+
+    def _run(self, activity):
+        def report(steps):
+            with self.lock:
+                self.state["steps"] = steps
+        try:
+            outcome = switch(self.client_factory(), activity, report)
+        except Exception as exc:
+            outcome = {"accepted": False, "reason": f"{type(exc).__name__}: {exc}"}
+        from . import event_log
+        event_log.emit("activity", "switch_ended", activity=activity, reason=outcome.get("reason"),
+                       accepted=outcome.get("accepted"))
+        with self.lock:
+            self.state.update(running=False, outcome=outcome, steps=outcome.get("steps", self.state["steps"]))

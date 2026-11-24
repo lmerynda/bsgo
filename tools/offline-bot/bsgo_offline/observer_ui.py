@@ -26,7 +26,8 @@ HTML = Path(__file__).with_name("observer.html")
 DOCK_HTML = Path(__file__).with_name("dock.html")
 MAX_JSON_BYTES = 8 * 1024 * 1024
 MANUAL_ROUTINES = ("scan_nearby_unscanned", "auto_scan_selected", "scan_selected",
-                   "approach_current_target", "npc_fight", "scan_field", "auto_mine", "spectris_farm")
+                   "approach_current_target", "npc_fight", "scan_field", "auto_mine", "spectris_farm",
+                   "ship_change")
 
 
 @dataclass(frozen=True)
@@ -67,7 +68,7 @@ class UnattachedManualActions:
 
     def actions_snapshot(self):
         routines = {name: {"kind": "toggle" if name in ("scan_nearby_unscanned", "auto_scan_selected", "scan_field", "auto_mine",
-                                                        "spectris_farm") else "once",
+                                                        "spectris_farm", "ship_change") else "once",
                            "available": False, "ready": False,
                            "reason": "controller_not_attached", "active": False,
                            "state": "unavailable", "phase": None, "processing": None,
@@ -434,6 +435,11 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
     # when we start the app"); live, a switch left off let the hull fall below half in Hatir.
     repair.set(True)
     from .ammo_restock import SETTING_FILE as RESTOCK_FILE, RestockSetting
+    from .activities import ActivitySwitch
+    def own_client():
+        from .wingman import Wingman
+        return Wingman(port=server.server_port)
+    activity = ActivitySwitch(own_client)  # the panel's Switch: stop, change ship, start
     restock = RestockSetting(Path(runs_root) / RESTOCK_FILE)  # rocket ammo restock: on unless switched off
 
     def mode_snapshot():
@@ -674,6 +680,9 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
             if request.path == "/api/mining-resources":
                 self._json(200, {"resources": mining.get()})
                 return
+            if request.path == "/api/activity":
+                self._json(200, activity.snapshot())
+                return
             if request.path == "/api/auto-repair":
                 self._json(200, {"enabled": repair.get()})
                 return
@@ -748,7 +757,7 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                 return
             if path not in ("/api/control-mode", "/api/manual-actions", "/api/startup", "/api/features", "/api/npc-farm",
                             "/api/mining-resources", "/api/auto-repair", "/api/ammo-restock",
-                            "/api/dock"):
+                            "/api/dock", "/api/activity"):
                 self._json(404, {"error": "not_found"})
                 return
             if self.headers.get("Content-Type") != "application/json":
@@ -763,6 +772,12 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                 self._json(400, {"error": "invalid_mode_request"})
                 return
             try:
+                if path == "/api/activity":
+                    if not isinstance(data, dict) or set(data) != {"activity"} or not isinstance(data["activity"], str):
+                        self._json(400, {"error": "invalid_activity"})
+                        return
+                    self._json(200, activity.begin(data["activity"]))
+                    return
                 if path == "/api/auto-repair":
                     if not isinstance(data, dict) or set(data) != {"enabled"} or not repair.set(data["enabled"]):
                         self._json(400, {"error": "invalid_auto_repair"})

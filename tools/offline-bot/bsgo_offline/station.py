@@ -1,0 +1,103 @@
+"""The outpost: docked or in space, the DOCK button, the hangar, COMMAND and UNDOCK.
+
+Measured live in 51 Bonamist (2026-11-24, 2560 x 1440 fullscreen, HUD factor 0.865):
+- In flight, within ~700 m of the outpost, a DOCK button sits at the top centre.
+- Docked, a bar of five red buttons (Hangar, Ship Customization, Item Shop, Ship Repair,
+  Dradis Contact) runs along the bottom middle and UNDOCK sits at the top centre. In flight
+  the bottom middle is the radar and space: the bar's red share reads 0.68-0.87 docked and
+  under 0.06 on 58 flight frames. The galaxy map is red everywhere, so it is ruled out first.
+- The hangar panel: ship thumbnails in two rows, the chosen ship's name under its picture,
+  COMMAND under that, then "Do you really want to command this ship? Ok / Cancel".
+- After a ship change UNDOCK counts down ~29 s; arrival shows "Perform any action to enter
+  the sector (will enter sector in 10 seconds)".
+
+Places are HUD units (pixels / the HUD factor): `CENTRE` from the screen's centre, `TOP` from
+its top centre, `BOTTOM` from its bottom centre.
+"""
+from pathlib import Path
+
+import numpy as np
+
+from .galaxy_map import map_shown
+
+BAR = (-462, -140, 462, -28)       # BOTTOM: the station's button bar
+BAR_RED = .5
+UNDOCK = (0, 91)                   # TOP
+DOCK = (0, 105)                    # TOP: the in-flight DOCK button
+DOCK_BOX = (-40, 60, 40, 160)      # TOP: the DOCK button's icon and word
+HANGAR = (-630, -89)               # BOTTOM
+COMMAND = (-240, 465)              # CENTRE
+OK = (-81, 143)                    # CENTRE: the confirm dialog's Ok
+NAME_BOX = (55, 391, 503, 437)     # CENTRE: the chosen ship's name under its picture
+# The hangar's thumbnails, row by row, CENTRE (live: 9 then 6).
+SLOTS = tuple((round((x * 1.7582 - 1280) / .865), -487) for x in (547, 612, 680, 746, 808, 872, 950, 1028, 1112)) \
+    + tuple((round((x * 1.7582 - 1280) / .865), -369) for x in (557, 648, 748, 848, 938, 1042))
+NAMES = Path(__file__).with_name("data") / "ship-names"   # <ship>.png: a name crop at HUD factor 1
+NAME_MATCH = .8
+
+
+def scale_of(image, scale=None):
+    return scale or image.size[1] / 1665
+
+
+def point(image, place, anchor, scale=None):
+    """`place` (HUD units from `anchor`) as a pixel."""
+    s, (width, height) = scale_of(image, scale), image.size
+    base = {"CENTRE": (width / 2, height / 2), "TOP": (width / 2, 0), "BOTTOM": (width / 2, height)}[anchor]
+    return round(base[0] + place[0] * s), round(base[1] + place[1] * s)
+
+
+def crop(image, box, anchor, scale=None):
+    left, top = point(image, box[:2], anchor, scale)
+    right, bottom = point(image, box[2:], anchor, scale)
+    return np.asarray(image.convert("RGB").crop((left, top, right, bottom)), dtype=np.int16)
+
+
+def red_share(rgb):
+    if rgb.size == 0:
+        return 0.
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    return float(((r > 90) & (r > g + 45) & (r > b + 45)).mean())
+
+
+def docked(image, scale=None):
+    """Whether the station's button bar shows (and not the all-red galaxy map)."""
+    return image is not None and not map_shown(image) and red_share(crop(image, BAR, "BOTTOM", scale)) >= BAR_RED
+
+
+def dock_offered(image, scale=None):
+    """Whether the in-flight DOCK button shows at the top centre: its light icon and word on a
+    dark box (live: open space there is near black)."""
+    if image is None or docked(image, scale) or map_shown(image):
+        return False
+    grey = crop(image, DOCK_BOX, "TOP", scale).mean(axis=2)
+    return grey.size > 0 and float((grey > 170).mean()) >= .03 and float((grey > 50).mean()) >= .25
+
+
+def name_crop(image, scale=None):
+    """The chosen ship's name, grey, resized to HUD factor 1."""
+    from PIL import Image
+    rgb = crop(image, NAME_BOX, "CENTRE", scale)
+    grey = Image.fromarray(rgb.mean(axis=2).astype(np.uint8))
+    return np.asarray(grey.resize((NAME_BOX[2] - NAME_BOX[0], NAME_BOX[3] - NAME_BOX[1])), dtype=np.float32)
+
+
+def name_score(image, ship, scale=None, names=NAMES):
+    """How well the chosen ship's name matches `ship`'s learnt crop (-1..1); None unlearnt."""
+    from PIL import Image
+    path = Path(names) / f"{ship.lower()}.png"
+    if not path.exists():
+        return None
+    known = np.asarray(Image.open(path).convert("L"), dtype=np.float32)
+    seen = name_crop(image, scale)
+    if known.shape != seen.shape:
+        return None
+    a, b = known - known.mean(), seen - seen.mean()
+    norm = float(np.sqrt((a * a).sum() * (b * b).sum()))
+    return float((a * b).sum() / norm) if norm else 0.
+
+
+def learn_name(image, ship, scale=None, names=NAMES):
+    from PIL import Image
+    Path(names).mkdir(parents=True, exist_ok=True)
+    Image.fromarray(name_crop(image, scale).astype(np.uint8)).save(Path(names) / f"{ship.lower()}.png")

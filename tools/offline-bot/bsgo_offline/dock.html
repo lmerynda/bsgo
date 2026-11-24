@@ -68,6 +68,12 @@
   .minepick label:has(input:checked) { border-color: #2f6b55; background: #12271f; }
   .minepick input { width: 16px; height: 16px; accent-color: var(--ok); margin: 0; }
   .check.sub { padding-left: 22px; font-size: 13px; color: var(--t2); }
+  /* The activity switcher: pick an activity, Wingman changes ship and starts it. */
+  .switcher { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+  .switcher select { min-height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--s1); color: var(--t1); padding: 0 8px; font-size: 14px; }
+  .switcher button { min-height: 36px; border-radius: 8px; border: 1px solid #2f6b55; background: #12271f; color: var(--t1); padding: 0 14px; font-size: 14px; }
+  .switcher button:disabled { opacity: .55; }
+  .switcher p { grid-column: 1 / -1; margin: 0; color: var(--t2); font-size: 12px; line-height: 1.4; }
   .note { color: var(--t2); font-size: 12px; margin: 6px 0 0; }
 
   .rows { display: grid; gap: 4px; font-size: 14px; font-variant-numeric: tabular-nums; }
@@ -144,6 +150,12 @@
     <button id="m-gemino" type="button" aria-pressed="false" title="Blue (Colonial) NPCs of any HP, lasers once they fire back">Gemino farm</button>
     <button id="m-bonamist" type="button" aria-pressed="false" title="The one 4,250-HP platform and yellow drones under 2,000 HP">Bonamist farm</button>
   </div>
+
+  <section class="sec switcher" id="switchsec" aria-label="Switch activity">
+    <select id="activity" aria-label="Activity to switch to"></select>
+    <button id="switch" type="button" title="Stop what runs, change ship at this sector's outpost, start the activity">Switch</button>
+    <p id="switchline">Changes ship at this sector's outpost (beacon jump, dock, command, undock).</p>
+  </section>
 
   <section class="sec" aria-live="polite">
     <div class="state">
@@ -885,6 +897,28 @@ $('m-gemino').addEventListener('click',()=>setMode('gemino'));
 $('m-bonamist').addEventListener('click',()=>setMode('bonamist'));
 $('k-npc_fight').addEventListener('click',()=>npcTrigger('button'));
 setInterval(refreshStats,2000); refreshStats();
+
+// The activity switcher (/api/activity): one switch at a time, its steps as it goes.
+const STEP_TEXT={stop:s=>`Stopped ${s.stop}`,ship_change:s=>s.accepted?`Changing to the ${s.ship_change}…`:`Ship change refused: ${s.reason}`,
+  ship_changed:s=>s.ship_changed==='ship_changed'?`Ship changed in ${s.sector||'this sector'}`:`Ship change ended: ${s.ship_changed}`,
+  start:s=>s.accepted?`Started ${s.start}`:`Start refused: ${s.reason}`};
+function stepText(s){ const k=Object.keys(STEP_TEXT).find(k=>k in s); return k?STEP_TEXT[k](s):''; }
+async function refreshActivity(){
+  let a; try { a=await getJson('/api/activity'); } catch { return; }
+  const pick=$('activity');
+  if(!pick.options.length) for(const [name,label] of Object.entries(a.activities||{})) pick.add(new Option(label,name));
+  $('switch').disabled=!!a.running;
+  const last=(a.steps||[]).slice(-1)[0];
+  const o=a.outcome;
+  $('switchline').textContent=a.running?(last?stepText(last):'Switching…')
+    :o?(o.next?`Done: ${o.next}.`:o.accepted?'Done.':`Stopped: ${o.reason}`)
+    :"Changes ship at this sector's outpost (beacon jump, dock, command, undock).";
+}
+$('switch').addEventListener('click',async()=>{ $('switch').disabled=true;
+  try { const r=await post('/api/activity',{activity:$('activity').value});
+        if(!r.accepted) $('switchline').textContent=`Not started: ${r.reason||r.error}`; } catch {}
+  refreshActivity(); });
+setInterval(refreshActivity,1000); refreshActivity();
 
 refresh(); refreshGame();
 setInterval(refresh,400); setInterval(refreshGame,1000);

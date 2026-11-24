@@ -109,6 +109,10 @@ class GuardedManualRoutines:
         return True
 
     @property
+    def supports_ship_change(self):
+        return True
+
+    @property
     def supports_spectris_farm(self):
         # Any size: slots, markers and the card are read at the measured HUD factor.
         return True
@@ -257,6 +261,13 @@ class GuardedManualRoutines:
                 dispatcher_factory=dispatcher, observe=self.snapshot_provider,
                 frame=frame, configuration=self.configuration, profile=self.profile, frame_size=self.frame_size,
                 cancel_file=cancel_file, scope=self.scope,
+                focused=self._game_in_front if self.scope == "native" else None)
+        if name == "ship_change":
+            from .ship_change import run_ship_change
+            on_progress(output / "ship_change")
+            return run_ship_change(output, assessment["ship"], dispatcher_factory=dispatcher,
+                observe=self.snapshot_provider, frame=frame, configuration=self.configuration,
+                profile=self.profile, frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope,
                 focused=self._game_in_front if self.scope == "native" else None)
         if name == "scan_field":
             from .field_scan import run_field_scan

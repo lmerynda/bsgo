@@ -30,6 +30,7 @@ class Program:
     name = "program"
     initial = "start"
     hull_floor = HULL_FLOOR  # inputs need this share of the hull (Ship gate)
+    hud_watch = True  # end the run when the own hull stays unread (HudWatch); off where docking hides it
 
     def __init__(self):
         self.result = {"state": "blocked", "reason": "not_started", "loop": None}
@@ -118,7 +119,8 @@ def run_program(program, output, *, dispatcher_factory, observe, frame, configur
         rewards.switch(ship.capture, lambda x, y: ship.click(x, y, "combat_log_tab"))
         state = program.initial
         while state is not None and not ship.canceled():
-            lost = ship.game_lost()
+            # Docked there is no HUD: a program that docks keeps its own timeouts instead.
+            lost = ship.game_lost() if getattr(program, "hud_watch", True) else None
             if lost:
                 # The game is gone (disconnected, or no HUD for a minute): an auto stop with its cause.
                 program.decide("game_lost", reason=lost)

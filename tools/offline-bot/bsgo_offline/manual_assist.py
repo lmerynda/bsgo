@@ -26,7 +26,9 @@ ROUTINES = {"scan_nearby_unscanned": ("toggle", "selection_and_scanner"),
             # Mine scanned asteroids of the chosen resources; see mining.py.
             "auto_mine": ("toggle", "selection_navigation_and_weapons"),
             # Rocket two parked-beside platforms, then small drones; see spectris_farm.py.
-            "spectris_farm": ("toggle", "targeting_and_weapons")}
+            "spectris_farm": ("toggle", "targeting_and_weapons"),
+            # Beacon jump in the own sector, dock, command another ship, undock; see ship_change.py.
+            "ship_change": ("toggle", "navigation_and_station")}
 # Scanning and mining run while the hull regenerates; below half they stop.
 HULL_FLOOR = .5
 
@@ -36,7 +38,7 @@ def hull_ok(current, maximum):
 
 
 # Routines armed with no scene token: they read their own images; pause, ownership and focus still gate them.
-TOKENLESS = ("npc_fight", "spectris_farm")
+TOKENLESS = ("npc_fight", "spectris_farm", "ship_change")
 # Routines armed by a still-scene token rather than a selected target.
 VISIBLE_SCANS = ("scan_nearby_unscanned", "scan_field", "auto_mine")
 NAVIGATION_ROUTINES = ("approach_current_target", "scan_field", "auto_mine")
@@ -627,6 +629,13 @@ class ManualAssistController:
             else:
                 assessment.update(prey=prey, **{key: value for key, value in limits.items() if value},
                                   **({"all_rockets": True} if all_rockets else {}))
+        if name == "ship_change":
+            from .ship_change import SHIPS
+            chosen = (request or {}).get("ship")
+            if chosen not in SHIPS:
+                rejection = rejection or "ship_required"
+            else:
+                assessment = {"ship": chosen}
         with self._lock:
             if self._closed:
                 rejection = rejection or "controller_closed"

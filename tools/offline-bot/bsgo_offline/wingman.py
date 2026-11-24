@@ -13,6 +13,8 @@ panel applies (pause, ownership, still-scene tokens, delivery gates) still hold.
   python -m bsgo_offline.wingman start gemino_farm      # Spectris farm on blue NPCs of any HP
   python -m bsgo_offline.wingman start bonamist_farm    # Spectris farm on Bonamist's one platform and its drones
   python -m bsgo_offline.wingman stop auto_scan_selected
+  python -m bsgo_offline.wingman start ship_change --ship Hel   # beacon jump, dock, command the Hel, undock
+  python -m bsgo_offline.wingman switch hatir_mining   # stop what runs, change ship if needed, start
   python -m bsgo_offline.wingman log [--last 50] [--run RUN_ID] [--why] [--file PATH]
       # the event log (event_log.py); --why: how the last run ended (manual or auto, and the
       # cause) and the events leading up to it. Reads the files only: works with the dashboard down.
@@ -21,6 +23,7 @@ import argparse, json, sys, time, urllib.error, urllib.request
 from pathlib import Path
 
 from . import event_log
+from .activities import ACTIVITIES
 from .manual_assist import TOKENLESS
 
 PORT = 8765
@@ -125,7 +128,26 @@ class Wingman:
                 return True
         return False
 
-    def start(self, routine, resources=None, targets=None, prey=None, max_hp=None):
+    def running(self):
+        """The routine that owns game input now, or None."""
+        return (self.get("/api/manual-actions").get("ownership") or {}).get("owner")
+
+    def wait(self, routine, seconds, poll=1.):
+        """Until `routine` is no longer arming/active/stopping (its result), or None at the deadline."""
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            time.sleep(poll)
+            r = (self.get("/api/manual-actions").get("routines") or {}).get(routine) or {}
+            if not r.get("active") and r.get("state") not in ("arming", "active", "stopping"):
+                return r
+        return None
+
+    def switch(self, activity, report=None):
+        """The activity switcher's chain (activities.py), driven through this client."""
+        from .activities import switch
+        return switch(self, activity, report)
+
+    def start(self, routine, resources=None, targets=None, prey=None, max_hp=None, ship=None):
         preset = FARMS.get(routine)
         if preset:
             routine = "spectris_farm"
@@ -138,6 +160,8 @@ class Wingman:
             a = self.get("/api/manual-actions")
         if routine in TOKENLESS:
             request = {}
+            if routine == "ship_change":
+                request = {"ship": ship}
             if routine == "spectris_farm":
                 request = dict(preset or {"targets": ["Platforms", "Drones"]})
                 request.update({k: v for k, v in (("targets", targets and list(targets)), ("prey", prey),
@@ -225,6 +249,9 @@ def main(argv=None):
                                            "blue labels then never stop the run)")
     sub.choices["start"].add_argument("--max-hp", type=int,
                                       help="spectris_farm: fire only at targets under this max HP (default 1000)")
+    sub.choices["start"].add_argument("--ship", choices=("Hel", "Jormung"),
+                                      help="ship_change: the ship to command at this sector's outpost")
+    sub.add_parser("switch").add_argument("activity", choices=sorted(ACTIVITIES))
     history = sub.add_parser("log")
     history.add_argument("--last", type=int, default=50, help="events to show (default 50)")
     history.add_argument("--run", help="only this run's events (its id or the id's end)")
@@ -245,9 +272,10 @@ def main(argv=None):
     elif args.command == "resources": out = w.resources(args.names)
     elif args.command == "repair": out = w.repair(args.state)
     elif args.command == "restock": out = w.restock(args.state)
+    elif args.command == "switch": out = w.switch(args.activity)
     elif args.command == "stop": out = {k: v for k, v in w.stop(args.routine).items() if k != "state"}
     else:
-        out = w.start(args.routine, args.resources, args.targets, args.prey, args.max_hp)
+        out = w.start(args.routine, args.resources, args.targets, args.prey, args.max_hp, args.ship)
         deadline = time.monotonic()+args.wait
         while out.get("accepted") and time.monotonic() < deadline:
             time.sleep(.5)

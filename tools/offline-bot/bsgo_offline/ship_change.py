@@ -1,0 +1,203 @@
+"""Change ship at the sector's outpost: the first leg of the activity switcher.
+
+The user (2026-11-24): "we should start by going to system map and jump to the same sector
+where we are to its beacon. Then we will be in dock range after jump". So, from space:
+
+  beacon_jump  galaxy map (N), the own sector, its card's Beacon row (0 Tylium); wait out the jump
+  dock         the DOCK button at the top centre, then the station's button bar
+  hangar       Hangar, the ship's thumbnail (its name checked against the learnt crop), COMMAND, Ok
+  undock       UNDOCK once its ~29 s countdown ends; then the sector entry
+
+Started docked, it goes straight to the hangar. Every step has a timeout and a concrete cause
+(an auto stop): beacon_jump_failed, dock_not_offered, dock_failed, ship_not_in_hangar,
+command_failed, undock_failed. Frames of every step are kept in the run folder.
+
+Docked there is no hull to read, so the hull gate of other programs is off here (the program's
+own guard), and the lost-HUD watch is replaced by these timeouts.
+"""
+import time
+
+from . import station
+from .galaxy_map import beacon_point, card_shown, map_shown, sector_point
+from .program import Program, run_program
+
+SHIPS = ("Hel", "Jormung")
+
+
+class ShipChange(Program):
+    name = "ship_change"
+    initial = "start"
+    hud_watch = False
+
+    def __init__(self, ship, *, jump_seconds=60., dock_seconds=30., undock_seconds=75., settle=1.5,
+                 slots=None, names=station.NAMES, sleep=time.sleep, clock=time.monotonic):
+        super().__init__()
+        if ship not in SHIPS:
+            raise ValueError("unknown ship: " + str(ship))
+        self.ship_name = ship
+        self.jump_seconds, self.dock_seconds, self.undock_seconds = jump_seconds, dock_seconds, undock_seconds
+        self.settle, self.slots, self.names = settle, slots, names
+        self.sleep, self.clock = sleep, clock
+        self.folder = None
+        self.shots = 0
+        self.result.update(ship=ship, steps=[])
+
+    def loop(self):
+        return {"ship": self.ship_name, "steps": list(self.result["steps"])}
+
+    def keep(self, image, label):
+        """Evidence: every step's frame in the run folder."""
+        if image is None or self.folder is None:
+            return
+        try:
+            image.save(self.folder / f"{self.shots:02d}-{label}.png")
+            self.shots += 1
+        except OSError:
+            pass
+
+    def fail(self, cause, **detail):
+        self.decide(cause, **detail)
+        self.result.update(state="recorded", reason=cause)
+        return None
+
+    def done(self, step):
+        self.result["steps"].append(step)
+
+    # States.
+    def state_start(self, ship):
+        image = ship.capture()
+        self.keep(image, "start")
+        if station.docked(image):
+            self.decide("where", docked=True)
+            return "hangar"
+        self.decide("where", docked=False, sector=self.result.get("sector"))
+        return "beacon_jump"
+
+    def state_beacon_jump(self, ship):
+        sector = self.result.get("sector")
+        ship.press("N", "galaxy_map")
+        self.sleep(self.settle)
+        image = ship.capture()
+        scale = station.scale_of(image) if image is not None else None
+        point = sector_point(image.size, scale, sector) if map_shown(image) else None
+        self.keep(image, "map")
+        if point is None:
+            self.close_map(ship)
+            return self.fail("beacon_jump_failed", map=image is not None and map_shown(image), sector=sector)
+        ship.click(point[0], point[1], "galaxy_own_sector")
+        self.sleep(self.settle)
+        card = ship.capture()
+        self.keep(card, "card")
+        if not card_shown(card, point, scale):
+            self.close_map(ship)
+            return self.fail("beacon_jump_failed", sector=sector, card=False, point=point)
+        row = beacon_point(point, scale)
+        ship.click(row[0], row[1], "galaxy_jump_beacon")
+        self.decide("beacon_jump", sector=sector, row=row)
+        self.sleep(self.settle)
+        if map_shown(ship.capture()):
+            self.close_map(ship)
+        # The jump charges, moves the ship, then enters the sector by itself (10 s).
+        until = self.clock() + self.jump_seconds
+        while self.clock() < until and not ship.canceled():
+            self.publish("jumping", seconds=round(until - self.clock()))
+            self.sleep(3.)
+            image = ship.capture()
+            if station.dock_offered(image):
+                self.keep(image, "arrived")
+                break
+        self.done("beacon_jump")
+        return "dock"
+
+    def close_map(self, ship):
+        for key in ("N", "Escape"):
+            ship.press(key, "galaxy_map_close")
+            self.sleep(self.settle)
+            if not map_shown(ship.capture()):
+                return True
+        raise RuntimeError("galaxy_map_left_open")
+
+    def state_dock(self, ship):
+        until = self.clock() + self.dock_seconds
+        image = ship.capture()
+        while not station.dock_offered(image):
+            if self.clock() >= until or ship.canceled():
+                self.keep(image, "no-dock")
+                return self.fail("dock_not_offered")
+            self.sleep(1.)
+            image = ship.capture()
+        x, y = station.point(image, station.DOCK, "TOP")
+        ship.click(x, y, "dock")
+        self.decide("dock", point=(x, y))
+        until = self.clock() + self.dock_seconds
+        while self.clock() < until and not ship.canceled():
+            self.sleep(1.)
+            image = ship.capture()
+            if station.docked(image):
+                self.keep(image, "docked")
+                self.done("dock")
+                return "hangar"
+        self.keep(image, "dock-failed")
+        return self.fail("dock_failed")
+
+    def state_hangar(self, ship):
+        image = ship.capture()
+        x, y = station.point(image, station.HANGAR, "BOTTOM")
+        ship.click(x, y, "hangar")
+        self.sleep(self.settle)
+        slots = self.slots or station.SLOTS
+        found, scores = None, []
+        for index, slot in enumerate(slots):
+            x, y = station.point(image, slot, "CENTRE")
+            ship.click(x, y, "hangar_ship")
+            self.sleep(self.settle)
+            shown = ship.capture()
+            score = station.name_score(shown, self.ship_name, names=self.names)
+            scores.append(None if score is None else round(score, 2))
+            self.keep(shown, f"slot-{index:02d}")
+            if score is not None and score >= station.NAME_MATCH:
+                found = (index, shown)
+                break
+        if found is None:
+            return self.fail("ship_not_in_hangar", scores=scores)
+        index, shown = found
+        self.decide("ship_found", slot=index, score=scores[-1])
+        x, y = station.point(shown, station.COMMAND, "CENTRE")
+        ship.click(x, y, "command_ship")
+        self.sleep(self.settle)
+        self.keep(ship.capture(), "confirm")
+        x, y = station.point(shown, station.OK, "CENTRE")
+        ship.click(x, y, "command_ok")
+        self.sleep(self.settle)
+        self.keep(ship.capture(), "commanded")
+        self.done("ship")
+        return "undock"
+
+    def state_undock(self, ship):
+        until = self.clock() + self.undock_seconds
+        image = ship.capture()
+        while self.clock() < until and not ship.canceled():
+            x, y = station.point(image, station.UNDOCK, "TOP")
+            ship.click(x, y, "undock")  # refused by the game while it counts down
+            self.sleep(3.)
+            image = ship.capture()
+            self.publish("undocking", seconds=round(until - self.clock()))
+            if image is not None and not station.docked(image):
+                self.keep(image, "undocked")
+                self.done("undock")
+                self.decide("undocked")
+                self.result.update(state="recorded", reason="ship_changed")
+                return None
+        self.keep(image, "undock-failed")
+        return self.fail("undock_failed")
+
+
+def run_ship_change(output, ship, **kwargs):
+    options = {key: kwargs.pop(key) for key in ("jump_seconds", "dock_seconds", "undock_seconds", "settle",
+                                                 "slots", "names", "sleep", "clock") if key in kwargs}
+    program = ShipChange(ship, **options)
+    from pathlib import Path
+    program.folder = Path(output) / "frames"  # beside, not inside, the run's own (empty) folder
+    program.folder.mkdir(parents=True, exist_ok=True)
+    # Docked there is no hull: inputs are gated by the stop file and focus only.
+    return run_program(program, output, guard=lambda record: True, **kwargs)
