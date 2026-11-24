@@ -590,7 +590,10 @@ The panel's **Bonamist farm** mode (CLI `wingman start bonamist_farm`) is Spectr
 with Platforms and Drones on yellow prey under 2,000 HP: Bonamist has one platform (a Medium
 Interdiction Platform, 4250 HP and 500 shield, sent as `platform_hp`), and
 its drones (live 2026-11-24: High-Efficiency Hunter Drones) have 1650 HP, over the
-default 1000. A panel opened during a run with that limit comes up in it.
+default 1000. It also sends `drones_beside_platforms`: while the platform burns on one
+side (launcher 4 or 5, minutes at 4750 HP), the other side works drones with its slot keys,
+never F, which would take the launcher off the platform. Spectris keeps its rule of drones
+only once both platforms are down. A panel opened during a run with that limit comes up in it.
 Lasers (G, one per side at the rear) join only once the watched target fires back:
 a rocket's launch does not aggro an NPC, only its hit does, so a full volley is in
 flight before the first lands. G goes on when the hull drops more than 20 within

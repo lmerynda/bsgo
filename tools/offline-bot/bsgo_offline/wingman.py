@@ -45,7 +45,8 @@ FARMS = {
     "gemino_farm": {"targets": ["Drones"], "prey": "blue", "max_hp": 1000000},  # blue NPCs of any HP
     # Bonamist: one Medium Interdiction Platform (4250 HP, 500 shield) and yellow drones. Live
     # (2026-11-24) the drones were High-Efficiency Hunter Drones of 1650 HP, over the default 1000.
-    "bonamist_farm": {"targets": ["Platforms", "Drones"], "prey": "yellow", "max_hp": 2000, "platform_hp": 4250},
+    "bonamist_farm": {"targets": ["Platforms", "Drones"], "prey": "yellow", "max_hp": 2000, "platform_hp": 4250,
+                      "drones_beside_platforms": True},  # one slow platform: the other side works drones
 }
 
 
