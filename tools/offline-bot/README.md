@@ -774,6 +774,10 @@ panel's last result carries the same `stop` and `cause`; each run folder gets a
 `wingman log --why` starts with that line and then shows the events from the run's arming
 to its end and what followed (a closed controller, a pause).
 
+A stalled window capture no longer ends the dashboard session: the capture is rebuilt
+every second for up to 60 s (`capture_stalled`, `capture_recovered` in the log) while
+routines wait for a fresh image.
+
 After a code change, `restart-dashboard.ps1` restarts the dashboard and panel
 like the desktop shortcut and reports the phase. It refuses while a routine owns
 game input unless `-Force` is given; a forced kill can leave G or F toggled on.
