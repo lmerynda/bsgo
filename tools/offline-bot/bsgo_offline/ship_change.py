@@ -175,9 +175,14 @@ class ShipChange(Program):
 
     def state_hangar(self, ship):
         image = ship.capture()
-        x, y = station.point(image, station.HANGAR, "BOTTOM")
-        ship.click(x, y, "hangar")
-        self.sleep(self.settle)
+        if not station.hangar_open(image):
+            x, y = station.point(image, station.HANGAR, "BOTTOM")
+            ship.click(x, y, "hangar")  # a toggle: it would shut an open hangar
+            self.sleep(self.settle)
+            image = ship.capture()
+            if not station.hangar_open(image):
+                self.keep(image, "no-hangar")
+                return self.fail("hangar_not_opened")
         slots = self.slots or station.SLOTS
         found, scores = None, []
         for index, slot in enumerate(slots):

@@ -102,6 +102,12 @@ def name_crop(image, scale=None):
     return np.asarray(grey.resize((NAME_BOX[2] - NAME_BOX[0], NAME_BOX[3] - NAME_BOX[1])), dtype=np.float32)
 
 
+def hangar_open(image, scale=None):
+    """Whether the hangar panel shows: a ship's name atop its description (live: 0.019-0.095 of
+    the box over 180 grey open, 0.0 closed). The Hangar button toggles it: click only when shut."""
+    return image is not None and float((name_crop(image, scale) > 180).mean()) >= .01
+
+
 def name_score(image, ship, scale=None, names=NAMES):
     """How well the chosen ship's name matches `ship`'s learnt crop (-1..1); None unlearnt."""
     from PIL import Image
