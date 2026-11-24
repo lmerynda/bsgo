@@ -103,6 +103,13 @@ def run_program(program, output, *, dispatcher_factory, observe, frame, configur
         ship.dispatcher = dispatcher_factory(backend, diagnostic.journal)
         diagnostic.attach_dispatcher(ship.dispatcher)
         ship.dispatcher.start()
+        try:
+            # The sector off the top bar, for the stats per spot (stats.py): Bonamist, Spectris
+            # and Gemino farm runs are all spectris_farm.
+            from .sector import read_sector
+            result["sector"] = read_sector(ship.capture())
+        except Exception:
+            result["sector"] = None
         rewards.switch(ship.capture, lambda x, y: ship.click(x, y, "combat_log_tab"))
         state = program.initial
         while state is not None and not ship.canceled():

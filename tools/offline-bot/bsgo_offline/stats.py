@@ -5,7 +5,7 @@
   python -m bsgo_offline.stats runs [--last 10]                  # each mining run: rocks per hour
   python -m bsgo_offline.stats sectors                           # totals and pace per sector
   python -m bsgo_offline.stats periods [--hours 4]               # sums per window of local time
-  python -m bsgo_offline.stats farm [--days 7] [--last 10]        # Spectris farm: drones per minute
+  python -m bsgo_offline.stats farm [--days 7] [--last 10]        # farm runs per sector: drones per minute
   python -m bsgo_offline.stats rewards [--days 7]                # what the combat log paid, per day, mode and item
 
 A run is a mode's report.json (Auto-mine's mining/, Spectris farm's, and so on) under the
@@ -20,8 +20,8 @@ logs folder. Loaded per run:
 The run folders stay the record: a changed one is loaded again, and the database can be
 deleted and rebuilt from them at any time; it is, whenever its layout changes (SCHEMA_VERSION).
 The view run_stats has each run's minutes, rocks, yield and pace (rocks per hour and per 12
-minutes) with its sector; farm_stats each Spectris farm run's minutes, kills and drones per minute
-(target: at least 1).
+minutes) with its sector; farm_stats each Spectris farm run's sector (Bonamist, Spectris, Gemino
+farms are all spectris_farm), minutes, kills and drones per minute (target: at least 1).
 """
 import argparse
 import json
@@ -33,7 +33,7 @@ from .run_timing import scan_pass, steps
 
 LOGS = Path(__file__).resolve().parents[3] / "logs"
 DB = LOGS / "wingman.sqlite"
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY, mode TEXT, sector TEXT, folder TEXT, started_utc TEXT,
     ended_utc TEXT, state TEXT, reason TEXT, loaded_mtime REAL, drones INTEGER, platforms INTEGER);
@@ -54,7 +54,8 @@ CREATE VIEW IF NOT EXISTS run_stats AS
     WHERE runs.started_utc IS NOT NULL AND runs.ended_utc > runs.started_utc
     GROUP BY runs.run_id;
 CREATE VIEW IF NOT EXISTS farm_stats AS
-    SELECT run_id, started_utc, ended_utc, (julianday(ended_utc) - julianday(started_utc)) * 1440 AS minutes,
+    SELECT run_id, coalesce(sector, 'unknown') AS sector, started_utc, ended_utc,
+           (julianday(ended_utc) - julianday(started_utc)) * 1440 AS minutes,
            coalesce(drones, 0) AS drones, coalesce(platforms, 0) AS platforms,
            coalesce(drones, 0) / ((julianday(ended_utc) - julianday(started_utc)) * 1440) AS drones_per_minute,
            reason
@@ -225,20 +226,23 @@ def periods(db=DB, hours=4):
 
 
 def farm(db=DB, days=7, last=10):
-    """Spectris farm: per local day (newest first) its runs, minutes, drones, platforms and drones
-    per minute; then the latest runs the same way. The user's starting target: 1 drone a minute."""
+    """Farm runs: per local day (newest first) and sector their runs, minutes, drones, platforms and
+    drones per minute; then the latest runs the same way. The user's starting target: 1 drone a minute."""
     connection = connect(db)
     def pace(drones, minutes):
         return round(drones / minutes, 2) if minutes else None
-    by_day = [{"day": day, "runs": count, "minutes": round(minutes, 1), "drones": drones, "platforms": platforms,
-               "drones_per_minute": pace(drones, minutes)}
-              for day, count, minutes, drones, platforms in connection.execute("""
-                  SELECT date(started_utc, 'localtime') AS day, count(*), sum(minutes), sum(drones), sum(platforms)
-                  FROM farm_stats GROUP BY day ORDER BY day DESC LIMIT ?""", (days,))]
-    latest = [{"run_id": run_id, "started_utc": started, "minutes": round(minutes, 1), "drones": drones,
-               "platforms": platforms, "drones_per_minute": pace(drones, minutes), "reason": reason}
-              for run_id, started, minutes, drones, platforms, reason in connection.execute("""
-                  SELECT run_id, started_utc, minutes, drones, platforms, reason FROM farm_stats
+    by_day = [{"day": day, "sector": sector, "runs": count, "minutes": round(minutes, 1), "drones": drones,
+               "platforms": platforms, "drones_per_minute": pace(drones, minutes)}
+              for day, sector, count, minutes, drones, platforms in connection.execute("""
+                  SELECT date(started_utc, 'localtime') AS day, sector, count(*), sum(minutes), sum(drones),
+                         sum(platforms)
+                  FROM farm_stats WHERE date(started_utc, 'localtime') IN (SELECT DISTINCT date(started_utc,
+                      'localtime') FROM farm_stats ORDER BY 1 DESC LIMIT ?)
+                  GROUP BY day, sector ORDER BY day DESC, sector""", (days,))]
+    latest = [{"run_id": run_id, "sector": sector, "started_utc": started, "minutes": round(minutes, 1),
+               "drones": drones, "platforms": platforms, "drones_per_minute": pace(drones, minutes), "reason": reason}
+              for run_id, sector, started, minutes, drones, platforms, reason in connection.execute("""
+                  SELECT run_id, sector, started_utc, minutes, drones, platforms, reason FROM farm_stats
                   ORDER BY started_utc DESC LIMIT ?""", (last,))]
     connection.close()
     return {"target_drones_per_minute": 1, "days": by_day, "runs": latest}

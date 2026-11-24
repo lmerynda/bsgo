@@ -652,6 +652,20 @@ class SpectrisFarmTests(unittest.TestCase):
             self.assertEqual(scene.dispatcher.keys.count("F"), 2)
             self.assertFalse(set(scene.dispatcher.keys) & set("12345678"), "no slot keys")
 
+    def test_a_farm_run_goes_into_the_stats_with_its_sector(self):
+        # The Bonamist, Spectris and Gemino farms are all spectris_farm runs: the sector tells them apart.
+        from bsgo_offline.stats import farm, ingest
+        from test_sector import label
+        with scratch_directory() as directory:
+            platform = (900, 1300)
+            scene = Scene({platform: {"max_hp": 4250, "side": "left", "distance": 2798, "dps": 6000.}})
+            result = self.farm(directory, scene, view=label(["51", "BONAMIST"]), platform_hp=4250, all_rockets=True,
+                               stop_when=lambda s: s.targets[platform]["hp"] <= 0)
+            self.assertEqual(result["sector"], "51 BONAMIST")
+            ingest(directory, directory / "stats.sqlite")
+            runs = farm(directory / "stats.sqlite")["runs"]
+            self.assertEqual([(row["sector"], row["platforms"]) for row in runs], [("51 BONAMIST", 1)])
+
     def test_a_marker_gone_from_the_fresh_image_is_not_clicked(self):
         with scratch_directory() as directory:
             scene = Scene({(900, 1300): {"max_hp": 1250, "side": "left"}})
