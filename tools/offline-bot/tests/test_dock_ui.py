@@ -61,6 +61,9 @@ class DockUiTests(unittest.TestCase):
     def test_gemino_mode_farms_blue_npcs_of_any_hp(self):
         self.run_scenario("gemino_mode_farms_blue_npcs_of_any_hp")
 
+    def test_bonamist_mode_farms_its_platform_and_drones_under_2000_hp(self):
+        self.run_scenario("bonamist_mode_farms_its_platform_and_drones_under_2000_hp")
+
     def test_spectris_farm_starts_without_a_token_and_its_graph_follows_the_loop(self):
         self.run_scenario("spectris_farm_starts_without_a_token_and_its_graph_follows_the_loop")
 

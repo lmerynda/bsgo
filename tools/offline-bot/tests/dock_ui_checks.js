@@ -131,6 +131,27 @@ const scenarios={
     S.actions=farm({active:true,state:'active',loop:{step:'look',limits:{prey:'blue'},decisions:[]}});await poll();
     assert.equal(el('m-gemino').attrs['aria-pressed'],'true');assert.equal(el('m-spectris').disabled,true);
   },
+  async bonamist_mode_farms_its_platform_and_drones_under_2000_hp(){
+    // Live in Bonamist (2026-11-24): one platform and yellow High-Efficiency Hunter Drones of 1650 HP.
+    const farm=(extra={})=>readyActions({visible_assessment_context:null,routines:{...readyActions().routines,
+      spectris_farm:{...idleRoutine,...extra}},...(extra.active?{ownership:{owner:'spectris_farm',state:'active'}}:{})});
+    await boot(connected(),farm());
+    await click('m-bonamist');
+    assert.equal(el('m-bonamist').attrs['aria-pressed'],'true');
+    assert.equal(el('k-spectris_farm').hidden,false);assert.equal(el('farmpick').hidden,true);
+    assert.equal(el('k-spectris_farm').children[0].textContent,'Bonamist farm');
+    assert.equal(small('spectris_farm'),'Ready · platform, drones under 2,000 HP');
+    assert.equal(status().line,'Press F9 to start Bonamist farm.');
+    await press('scan_view');
+    assert.deepEqual(posts.at(-1),{url:'/api/manual-actions',body:{action:'start',routine:'spectris_farm',
+      request:{targets:['Platforms','Drones'],prey:'yellow',max_hp:2000}}});
+    // A panel reloaded during a Bonamist run comes up in Bonamist farm; a plain Spectris run does not.
+    await click('m-mining');
+    S.actions=farm({active:true,state:'active',loop:{step:'look',limits:{prey:'yellow',drone_max_hp:2000},decisions:[]}});await poll();
+    assert.equal(el('m-bonamist').attrs['aria-pressed'],'true');assert.equal(el('m-spectris').disabled,true);
+    S.actions=farm({active:true,state:'active',loop:{step:'look',limits:{prey:'yellow',drone_max_hp:1000},decisions:[]}});await poll();
+    assert.equal(el('m-spectris').attrs['aria-pressed'],'true');
+  },
   async spectris_mode_is_its_own_activity(){
     const farm=(extra={})=>readyActions({visible_assessment_context:null,routines:{...readyActions().routines,
       spectris_farm:{...idleRoutine,...extra}},...(extra.active?{ownership:{owner:'spectris_farm',state:'active'}}:{})});

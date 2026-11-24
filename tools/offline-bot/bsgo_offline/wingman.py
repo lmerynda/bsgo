@@ -11,6 +11,7 @@ panel applies (pause, ownership, still-scene tokens, delivery gates) still hold.
   python -m bsgo_offline.wingman resources [Water Titanium]  # show or set what Auto-mine takes
   python -m bsgo_offline.wingman start scan_selected [--wait 20]
   python -m bsgo_offline.wingman start gemino_farm      # Spectris farm on blue NPCs of any HP
+  python -m bsgo_offline.wingman start bonamist_farm    # Spectris farm on Bonamist's one platform and its drones
   python -m bsgo_offline.wingman stop auto_scan_selected
 """
 import argparse, json, sys, time, urllib.error, urllib.request
@@ -39,7 +40,13 @@ def dashboard_url(port=None, listener=LISTENER):
     return f"http://127.0.0.1:{port}"
 
 
-GEMINO_MAX_HP = 1000000  # as the panel's Gemino farm: no HP filter
+# Spectris farm presets, as the panel's farm modes send them: (targets, prey, max HP).
+FARMS = {
+    "gemino_farm": (("Drones",), "blue", 1000000),  # blue (Colonial) NPCs of any HP
+    # Bonamist: one platform and yellow drones. Live (2026-11-24) the drones were
+    # High-Efficiency Hunter Drones of 1650 HP, over Spectris' default 1000.
+    "bonamist_farm": (("Platforms", "Drones"), "yellow", 2000),
+}
 
 
 class Wingman:
@@ -114,8 +121,9 @@ class Wingman:
         return False
 
     def start(self, routine, resources=None, targets=None, prey=None, max_hp=None):
-        if routine == "gemino_farm":  # the panel's Gemino farm: blue (Colonial) NPCs of any HP
-            routine, targets, prey, max_hp = "spectris_farm", ("Drones",), "blue", max_hp or GEMINO_MAX_HP
+        if routine in FARMS:
+            preset_targets, preset_prey, preset_hp = FARMS[routine]
+            routine, targets, prey, max_hp = "spectris_farm", preset_targets, preset_prey, max_hp or preset_hp
         if not self.focus():
             return {"accepted": False, "reason": "game_window_not_foreground"}
         a = self.get("/api/manual-actions")

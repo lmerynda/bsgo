@@ -33,8 +33,10 @@ class Game:
 
     def __init__(self):
         self.started, self.finish, self.ending, self.cancels = Event(), Event(), {}, []
+        self.assessment = None
 
-    def __call__(self, name, *, cancel_file, on_delivery, **_):
+    def __call__(self, name, *, cancel_file, on_delivery, assessment=None, **_):
+        self.assessment = assessment
         on_delivery(None, "injected")
         self.started.set()
         while not self.finish.is_set():
@@ -91,6 +93,18 @@ class WingmanTests(unittest.TestCase):
         self.game.end()
         self.wait_for_idle()
         self.assertFalse(self.wingman.status()["routines"]["spectris_farm"].get("active"))
+
+    def test_farm_presets_start_spectris_farm_with_their_targets_prey_and_hp_limit(self):
+        for preset, wanted in (("gemino_farm", (["Drones"], "blue", 1000000)),
+                               ("bonamist_farm", (["Platforms", "Drones"], "yellow", 2000))):
+            with self.subTest(preset):
+                self.game.started.clear(); self.game.finish.clear()
+                self.start_farm(preset)
+                self.assertEqual(self.owner()["owner"], "spectris_farm")
+                a = self.game.assessment
+                self.assertEqual((list(a["targets"]), a["prey"], a["max_hp"]), wanted)
+                self.game.end()
+                self.wait_for_idle()
 
     def test_the_switch_stops_a_run(self):
         self.start_farm()

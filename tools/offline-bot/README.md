@@ -555,7 +555,7 @@ press, and the panel's placement. Each press is claimed by exactly one open pane
 (`POST /api/dock` `claim_hotkey`), so a second panel cannot stop what the first
 started.
 
-An **Asteroids | NPC farm | Spectris farm** switch at the top of the panel picks
+An **Asteroids | NPC farm | Spectris farm | Gemino farm | Bonamist farm** switch at the top of the panel picks
 the activity, remembered per panel, and is locked while a routine runs. Each farm
 mode hides the mining keys, checks and scan list and keeps F8 and ship readings;
 F9 toggles its own routine, and F10/F11 do nothing there. Spectris farm shows its
@@ -586,6 +586,10 @@ markers instead (faint blue icons, also in brackets). Blue contacts use the same
 target checks, including `--max-hp` (default 1000). The panel's **Gemino farm** mode (CLI
 `wingman start gemino_farm`) is that run with no HP limit; a panel opened during a
 blue run comes up in it.
+The panel's **Bonamist farm** mode (CLI `wingman start bonamist_farm`) is Spectris farm
+with Platforms and Drones on yellow prey under 2,000 HP: Bonamist has one platform, and
+its drones (live 2026-11-24: High-Efficiency Hunter Drones) have 1650 HP, over the
+default 1000. A panel opened during a run with that limit comes up in it.
 Lasers (G, one per side at the rear) join only once the watched target fires back:
 a rocket's launch does not aggro an NPC, only its hit does, so a full volley is in
 flight before the first lands. G goes on when the hull drops more than 20 within
