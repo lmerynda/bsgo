@@ -60,6 +60,13 @@ class ActivityTests(unittest.TestCase):
         self.assertTrue(out["accepted"])
         self.assertIn({"travelled": "arrived", "hops": ["MUNINN", "HATIR"]}, out["steps"])
 
+    def test_exrun_mining_jumps_there_in_the_hel_and_mines(self):
+        dashboard = Dashboard(sector="HATIR")
+        out = switch(dashboard, "exrun_mining")
+        self.assertEqual(dashboard.calls, [("start", "ship_change", {"ship": "Hel"}),
+                                           ("start", "travel", {"sector": "276 EXRUN"}), ("start", "auto_mine", {})])
+        self.assertTrue(out["accepted"])
+
     def test_a_failed_jump_ends_the_switch_before_any_routine_starts(self):
         dashboard = Dashboard(sector="51 BONAMIST", travel="no_route")
         out = switch(dashboard, "hatir_mining")

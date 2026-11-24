@@ -17,6 +17,9 @@ import time
 ACTIVITIES = {
     "hatir_mining": {"label": "Hatir asteroid farm", "sector": "HATIR", "ship": "Hel", "routine": "auto_mine",
                      "arrive": "beacon"},
+    # The user (2026-11-24): "exrun has ok asteroid mining as well".
+    "exrun_mining": {"label": "Exrun asteroid farm", "sector": "276 EXRUN", "ship": "Hel", "routine": "auto_mine",
+                     "arrive": "beacon"},
     "bonamist_farm": {"label": "Bonamist farm", "sector": "51 BONAMIST", "ship": "Jormung",
                       "routine": "bonamist_farm", "arrive": "user"},
     "spectris_farm": {"label": "Spectris farm", "sector": "SPECTRIS", "ship": "Jormung", "routine": "spectris_farm",
