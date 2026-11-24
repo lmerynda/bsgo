@@ -15,7 +15,8 @@ from pathlib import Path
 import time
 
 from . import station
-from .galaxy_map import SECTORS, card_shown, jump_rows, map_shown, nearest_hops, same_sector, sector_point
+from .galaxy_map import (SECTORS, card_shown, colonial, jump_rows, map_shown, nearest_hops, same_sector,
+                         sector_point)
 from .program import Program, run_program
 from .sector import read_sector
 
@@ -95,7 +96,9 @@ class Travel(Program):
         hop, row = self.target, rows[-1] if rows else None  # in range: the destination's Beacon row
         tried = [self.target] if row is None else []
         if row is None:
-            for name in nearest_hops(self.here, self.target)[:4]:
+            image = ship.capture()  # the map: Colonial outposts are hops of last resort
+            hops = sorted(nearest_hops(self.here, self.target)[:6], key=lambda name: colonial(image, name))
+            for name in hops[:4]:
                 _, rows = self.open_card(ship, name)
                 tried.append(name)
                 if rows:

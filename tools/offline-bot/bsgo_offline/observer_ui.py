@@ -773,10 +773,11 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                 return
             try:
                 if path == "/api/activity":
-                    if not isinstance(data, dict) or set(data) != {"activity"} or not isinstance(data["activity"], str):
+                    if (not isinstance(data, dict) or len(data) != 1 or set(data) - {"activity", "sector"}
+                            or not isinstance(next(iter(data.values())), str)):
                         self._json(400, {"error": "invalid_activity"})
                         return
-                    self._json(200, activity.begin(data["activity"]))
+                    self._json(200, activity.begin(**data))
                     return
                 if path == "/api/auto-repair":
                     if not isinstance(data, dict) or set(data) != {"enabled"} or not repair.set(data["enabled"]):

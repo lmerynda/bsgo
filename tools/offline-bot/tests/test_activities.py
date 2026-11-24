@@ -28,6 +28,10 @@ class Dashboard:
                                "probe_evidence": {"reason": self.ship_change, "sector": self.sector}}}
         return {"state": "recorded"}
 
+    def jump(self, sector):
+        self.calls.append(("jump", sector))
+        return {"accepted": True, "reason": "arrived", "sector": sector, "hops": [{"to": "MUNINN"}, {"to": sector}]}
+
     def start(self, routine, **request):
         self.calls.append(("start", routine, request))
         return {"accepted": True, "reason": "arming"}
@@ -86,6 +90,20 @@ class ActivityTests(unittest.TestCase):
         state = switcher.snapshot()
         self.assertEqual(state["outcome"]["reason"], "fly_to_the_spot")
         self.assertEqual(state["activities"]["hatir_mining"], "Hatir asteroid farm")
+        self.assertIn("51 BONAMIST", state["sectors"])
+
+    def test_the_panels_jump_runs_the_hops_alone(self):
+        import threading
+        dashboard = Dashboard()
+        switcher = ActivitySwitch(lambda: dashboard)
+        self.assertEqual(switcher.begin(sector="NOWHERE")["reason"], "unknown_sector")
+        self.assertEqual(switcher.begin(sector="HATIR")["reason"], "jumping")
+        for _ in range(100):
+            if not switcher.snapshot()["running"]:
+                break
+            threading.Event().wait(.05)
+        self.assertEqual(dashboard.calls, [("jump", "HATIR")], "no ship change, no routine")
+        self.assertEqual(switcher.snapshot()["outcome"]["steps"], [{"travelled": "arrived", "hops": ["MUNINN", "HATIR"]}])
 
 
 if __name__ == "__main__":

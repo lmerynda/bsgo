@@ -154,7 +154,9 @@
   <section class="sec switcher" id="switchsec" aria-label="Switch activity">
     <select id="activity" aria-label="Activity to switch to"></select>
     <button id="switch" type="button" title="Stop what runs, change ship at this sector's outpost, jump to the activity's sector, start it">Switch</button>
-    <p id="switchline">Changes ship here, jumps to the activity's sector, starts it.</p>
+    <select id="sector" aria-label="Sector to jump to"></select>
+    <button id="jump" type="button" title="Galaxy-map jumps, hop by hop, to the sector's beacon (Tylium as the cards show)">Jump</button>
+    <p id="switchline">Switch: changes ship here, jumps to the activity's sector, starts it. Jump: just the jumps.</p>
   </section>
 
   <section class="sec" aria-live="polite">
@@ -909,15 +911,21 @@ async function refreshActivity(){
   let a; try { a=await getJson('/api/activity'); } catch { return; }
   const pick=$('activity');
   if(!pick.options.length) for(const [name,label] of Object.entries(a.activities||{})) pick.add(new Option(label,name));
-  $('switch').disabled=!!a.running;
+  const sectors=$('sector');
+  if(!sectors.options.length) for(const name of a.sectors||[]) sectors.add(new Option(name.replace(/\w+/g,w=>w[0]+w.slice(1).toLowerCase()),name));
+  $('switch').disabled=$('jump').disabled=!!a.running;
   const last=(a.steps||[]).slice(-1)[0];
   const o=a.outcome;
   $('switchline').textContent=a.running?(last?stepText(last):'Switching…')
     :o?(o.next?`Done: ${o.next}.`:o.accepted?'Done.':`Stopped: ${o.reason}`)
-    :"Changes ship here, jumps to the activity's sector, starts it.";
+    :"Switch: changes ship here, jumps to the activity's sector, starts it. Jump: just the jumps.";
 }
 $('switch').addEventListener('click',async()=>{ $('switch').disabled=true;
   try { const r=await post('/api/activity',{activity:$('activity').value});
+        if(!r.accepted) $('switchline').textContent=`Not started: ${r.reason||r.error}`; } catch {}
+  refreshActivity(); });
+$('jump').addEventListener('click',async()=>{ $('jump').disabled=true;
+  try { const r=await post('/api/activity',{sector:$('sector').value});
         if(!r.accepted) $('switchline').textContent=`Not started: ${r.reason||r.error}`; } catch {}
   refreshActivity(); });
 setInterval(refreshActivity,1000); refreshActivity();

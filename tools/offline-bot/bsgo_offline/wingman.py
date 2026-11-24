@@ -14,7 +14,7 @@ panel applies (pause, ownership, still-scene tokens, delivery gates) still hold.
   python -m bsgo_offline.wingman start bonamist_farm    # Spectris farm on Bonamist's one platform and its drones
   python -m bsgo_offline.wingman stop auto_scan_selected
   python -m bsgo_offline.wingman start ship_change --ship Hel   # beacon jump, dock, command the Hel, undock
-  python -m bsgo_offline.wingman start travel --sector HATIR   # galaxy-map jumps, hop by hop, to its beacon
+  python -m bsgo_offline.wingman jump hatir     # galaxy-map jumps, hop by hop, to the sector's beacon
   python -m bsgo_offline.wingman switch hatir_mining   # stop what runs, change ship if needed, start
   python -m bsgo_offline.wingman log [--last 50] [--run RUN_ID] [--why] [--file PATH]
       # the event log (event_log.py); --why: how the last run ended (manual or auto, and the
@@ -143,6 +143,20 @@ class Wingman:
                 return r
         return None
 
+    def jump(self, sector, seconds=900.):
+        """Travel to `sector` (any part of its name), hop by hop; until it arrives or stops."""
+        from .galaxy_map import SECTORS, sector_named
+        name = sector_named(sector)
+        if name is None:
+            return {"accepted": False, "reason": "sector_unknown", "known": sorted(SECTORS)}
+        out = self.start("travel", sector=name)
+        if not out.get("accepted"):
+            return {k: out.get(k) for k in ("accepted", "reason")}
+        result = (self.wait("travel", seconds) or {}).get("result") or {}
+        result = {**(result.get("probe_evidence") or {}), **{k: v for k, v in result.items() if v is not None}}
+        return {"accepted": result.get("reason") == "arrived", "reason": result.get("reason"), "sector": name,
+                "hops": result.get("hops")}
+
     def switch(self, activity, report=None):
         """The activity switcher's chain (activities.py), driven through this client."""
         from .activities import switch
@@ -255,6 +269,7 @@ def main(argv=None):
     sub.choices["start"].add_argument("--ship", choices=("Hel", "Jormung"),
                                       help="ship_change: the ship to command at this sector's outpost")
     sub.choices["start"].add_argument("--sector", help='travel: the sector to jump to, e.g. HATIR or "51 BONAMIST"')
+    sub.add_parser("jump").add_argument("sector", help='e.g. hatir, muninn, "51 bonamist" (any unique part)')
     sub.add_parser("switch").add_argument("activity", choices=sorted(ACTIVITIES))
     history = sub.add_parser("log")
     history.add_argument("--last", type=int, default=50, help="events to show (default 50)")
@@ -277,6 +292,7 @@ def main(argv=None):
     elif args.command == "repair": out = w.repair(args.state)
     elif args.command == "restock": out = w.restock(args.state)
     elif args.command == "switch": out = w.switch(args.activity)
+    elif args.command == "jump": out = w.jump(args.sector)
     elif args.command == "stop": out = {k: v for k, v in w.stop(args.routine).items() if k != "state"}
     else:
         out = w.start(args.routine, args.resources, args.targets, args.prey, args.max_hp, args.ship, args.sector)

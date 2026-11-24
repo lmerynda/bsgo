@@ -77,31 +77,44 @@ class ActivitySwitch:
         self.state = {"activity": None, "running": False, "steps": [], "outcome": None}
 
     def snapshot(self):
+        from .galaxy_map import SECTORS
         with self.lock:
             return {**self.state, "steps": list(self.state["steps"]),
-                    "activities": {name: plan["label"] for name, plan in ACTIVITIES.items()}}
+                    "activities": {name: plan["label"] for name, plan in ACTIVITIES.items()},
+                    "sectors": sorted(SECTORS)}
 
-    def begin(self, activity):
-        if activity not in ACTIVITIES:
+    def begin(self, activity=None, sector=None):
+        """One switch (an activity) or one jump (a sector) at a time."""
+        from .galaxy_map import SECTORS
+        if sector is not None:
+            if sector not in SECTORS:
+                return {"accepted": False, "reason": "unknown_sector"}
+        elif activity not in ACTIVITIES:
             return {"accepted": False, "reason": "unknown_activity"}
         with self.lock:
             if self.state["running"]:
                 return {"accepted": False, "reason": "switch_in_progress"}
-            self.state = {"activity": activity, "running": True, "steps": [], "outcome": None,
+            self.state = {"activity": activity, "sector": sector, "running": True, "steps": [], "outcome": None,
                           "started_at": time.time()}
-        Thread(target=self._run, args=(activity,), daemon=True, name="activity-switch").start()
-        return {"accepted": True, "reason": "switching"}
+        Thread(target=self._run, args=(activity, sector), daemon=True, name="activity-switch").start()
+        return {"accepted": True, "reason": "jumping" if sector else "switching"}
 
-    def _run(self, activity):
+    def _run(self, activity, sector=None):
         def report(steps):
             with self.lock:
                 self.state["steps"] = steps
         try:
-            outcome = switch(self.client_factory(), activity, report)
+            if sector is not None:
+                report([{"travel": sector, "accepted": True, "reason": "arming"}])
+                jumped = self.client_factory().jump(sector)
+                outcome = {**jumped, "steps": [{"travelled": jumped.get("reason"),
+                           "hops": [hop.get("to") for hop in jumped.get("hops") or ()]}]}
+            else:
+                outcome = switch(self.client_factory(), activity, report)
         except Exception as exc:
             outcome = {"accepted": False, "reason": f"{type(exc).__name__}: {exc}"}
         from . import event_log
-        event_log.emit("activity", "switch_ended", activity=activity, reason=outcome.get("reason"),
+        event_log.emit("activity", "switch_ended", activity=activity, sector=sector, reason=outcome.get("reason"),
                        accepted=outcome.get("accepted"))
         with self.lock:
             self.state.update(running=False, outcome=outcome, steps=outcome.get("steps", self.state["steps"]))

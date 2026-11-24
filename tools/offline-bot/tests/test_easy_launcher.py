@@ -78,7 +78,8 @@ class EasyLauncherTests(unittest.TestCase):
                 self.assertEqual(state["game"]["startup_layout"]["calibration"]["status"],"pending")
                 self.assertEqual(launcher.actions_snapshot()["current_observation"]["layout_calibration"]["status"],"registered")
                 self.assertEqual(state["game"]["startup_layout"]["scaled_routines"],
-                                 ["npc_fight","scan_selected","auto_scan_selected","scan_nearby_unscanned","scan_field","auto_mine","spectris_farm"])
+                                 ["npc_fight","scan_selected","auto_scan_selected","scan_nearby_unscanned","scan_field","auto_mine","spectris_farm",
+                                  "ship_change","travel"])
                 self.assertTrue(launcher.resume_actions()["accepted"])
                 resume.assert_called_once()
                 refused=launcher.start_action("approach_current_target")

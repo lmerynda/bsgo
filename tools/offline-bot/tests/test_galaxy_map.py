@@ -21,12 +21,12 @@ class GalaxyMapTests(unittest.TestCase):
         # Live 2026-11-24 the panel sat 51 px higher than on 2026-11-17: points follow its red area.
         live = Image.open(FIXTURES / "map-bonamist-2560.png").convert("RGB")
         self.assertEqual(map_area(live), (485, 128, 2019, 1235))
-        self.assertEqual(sector_point(live, "51 BONAMIST"), (1526, 784))
-        self.assertEqual(sector_point(live, " hatir"), (1154, 346))
+        self.assertEqual(sector_point(live, "51 BONAMIST"), (1526, 783))
+        self.assertEqual(sector_point(live, " hatir"), (1152, 348))
         lower = Image.new("RGB", live.size)
         lower.paste(live.crop((0, 0, 2560, 1390)), (0, 50))
         x, y = sector_point(lower, "51 BONAMIST")
-        self.assertTrue(abs(x - 1526) <= 2 and y == 834, (x, y))  # the circle's radius is ~40 px
+        self.assertTrue(abs(x - 1526) <= 2 and y == 833, (x, y))  # the circle's radius is ~40 px
         self.assertIsNone(sector_point(live, "NUNINN"), "not measured: nothing clicked")
         self.assertIsNone(sector_point(live, None))
         self.assertIsNone(sector_point(Image.new("RGB", (2560, 1440)), "HATIR"), "no map")
@@ -48,6 +48,21 @@ class GalaxyMapTests(unittest.TestCase):
                 self.assertTrue(120 <= row[0] - point[0] <= 230 and 125 <= row[1] - point[1] <= 137, row)
             else:
                 self.assertIsNone(row, "no card, no row: nothing clicked")
+
+    def test_sectors_are_named_by_any_unique_part_and_measured_in_light_years(self):
+        from bsgo_offline.galaxy_map import distance_ly, nearest_hops, sector_named
+        self.assertEqual(sector_named("bonamist"), "51 BONAMIST")
+        self.assertEqual(sector_named(" Hatir "), "HATIR")
+        self.assertIsNone(sector_named("TAU"), "Tau Altaar, Tau Carinai, Tau Nehmet: ambiguous")
+        self.assertIsNone(sector_named(""))
+        self.assertIsNone(sector_named("NOWHERE"))
+        # The cards live: Bonamist -> Hatir 15.6 LY, -> Muninn 7.9, -> Nastrond 3.2.
+        self.assertAlmostEqual(distance_ly("51 BONAMIST", "HATIR"), 15.6, delta=.3)
+        self.assertAlmostEqual(distance_ly("51 BONAMIST", "MUNINN"), 7.9, delta=.3)
+        self.assertAlmostEqual(distance_ly("51 BONAMIST", "NASTROND"), 3.2, delta=.3)
+        hops = nearest_hops("51 BONAMIST", "HATIR")
+        self.assertIn("MUNINN", hops[:4], "the hop taken live")
+        self.assertTrue(all(distance_ly(name, "HATIR") < 15.6 for name in hops), "every hop gets nearer")
 
     def test_a_top_bar_read_names_its_sector_with_unlearnt_or_touching_letters(self):
         from bsgo_offline.galaxy_map import same_sector

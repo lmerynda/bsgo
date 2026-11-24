@@ -14,12 +14,78 @@ first row ("Sector", over "Beacon") sat at 203 x 150, so rows follow the HUD fac
 import numpy as np
 
 MAP_RED = .4
-# Where each sector's circle sits on the map, as fractions of the map's red area (map_area): the
-# map panel is not always drawn in the same place (live: Hatir at (1170, 397) on 2026-11-17 and at
-# (1154, 346) on 2026-11-24, both 2560 x 1440), so places follow the panel, not the screen.
-# Measured on the 2026-11-24 map, red area (485, 128)-(2019, 1235).
-SECTORS = {"HATIR": (.4361, .1969), "51 BONAMIST": (.6786, .5926), "MUNINN": (.5965, .3577),
-           "NASTROND": (.6082, .6251), "SPECTRIS": (.9329, .6612), "227 GEMINO": (.7307, .2674)}
+# Where each sector's circle sits on the map: (x, y) from the map's red area's top left corner, in
+# units of that area's height (map_area). The panel is not always drawn in the same place (live:
+# Hatir at (1170, 397) on 2026-11-17 and at (1152, 348) on 2026-11-24, both 2560 x 1440), and the
+# area's right edge reads 2019 or 2071 as the legend's shading falls; its left, top and height hold.
+# Every named sector off the 2026-11-24 map (red area (485, 128), height 1107); the X-marked ones
+# are left out.
+SECTORS = {"101 CRUCIS": (1.3207, 0.7561),
+           "103 HELEB": (1.1436, 0.8871),
+           "169 ARETIS": (0.9792, 0.3975),
+           "21 TICHE": (1.1653, 0.5583),
+           "227 GEMINO": (1.0126, 0.2674),
+           "242 APOLLID": (1.2475, 0.8844),
+           "276 EXRUN": (1.1247, 0.3875),
+           "32 SERPENTOS": (1.0009, 0.5122),
+           "47 TARTALON": (1.2900, 0.5456),
+           "51 BONAMIST": (0.9404, 0.5917),
+           "68 LEPPORIS": (1.0470, 0.6432),
+           "69 OTAAN": (1.0090, 0.8681),
+           "74 IMSIDA": (1.0831, 0.7859),
+           "82 TENLAND": (0.8799, 0.4625),
+           "84 CERBERO": (0.9413, 0.7425),
+           "ABALON": (0.4941, 0.4237),
+           "ALPHA CETI": (0.2132, 0.9250),
+           "ANACHRON": (1.1599, 0.6775),
+           "BETA ANTINI": (0.3532, 0.8970),
+           "BETA PLEIADIS": (0.3107, 0.3550),
+           "CALIBAAN": (0.7272, 0.2584),
+           "CANARIS": (1.3261, 0.8437),
+           "DELTA AURICAN": (0.5167, 0.2963),
+           "DELTA CANOPIS": (0.1084, 0.5429),
+           "EPSILON IORDIANI": (0.2195, 0.5845),
+           "EPSILON KRAU": (0.2656, 0.8022),
+           "FENRIS": (1.2078, 0.7940),
+           "GAMMA GURUN": (0.3821, 0.4444),
+           "HATIR": (0.6025, 0.1987),
+           "HUGINN": (0.6025, 0.6323),
+           "KRYPHON": (0.3921, 0.5411),
+           "MARSAMXETT": (0.3460, 0.6504),
+           "MUNINN": (0.8266, 0.3577),
+           "MUSPELL": (0.3930, 0.2457),
+           "NASTROND": (0.8401, 0.6269),
+           "NILFHEL": (1.1337, 0.2602),
+           "OMICRON DECIMUS": (0.5818, 0.7913),
+           "OMICRON PERCEI": (0.0831, 0.6893),
+           "RAASTABAN": (0.7290, 0.7579),
+           "RAYET": (0.1256, 0.8916),
+           "SPECTRIS": (1.2936, 0.6621),
+           "TANNHAUSER": (0.7317, 0.8537),
+           "TAU ALTAAR": (0.5050, 0.7091),
+           "TAU CARINAI": (0.2186, 0.6938),
+           "TAU NEHMET": (0.1256, 0.8031),
+           "VIDOFNIR": (0.8663, 0.2222),
+           "WEGELIN": (0.3930, 0.7841)}
+# Map distance to light years: Bonamist -> Hatir 15.6 LY, -> Muninn 7.9, -> Nastrond 3.2 (their
+# cards) all give 30.1-30.4 LY per unit. The range circle around the own sector is ~12 LY.
+LY_PER_UNIT = 30.2
+RANGE_LY = 12.
+
+
+def sector_named(text):
+    """The SECTORS name for `text`: exact, or the one sector whose name contains it ("bonamist" ->
+    "51 BONAMIST"); None when none or several match."""
+    text = (text or "").strip().upper()
+    if text in SECTORS:
+        return text
+    found = [name for name in SECTORS if text and text in name]
+    return found[0] if len(found) == 1 else None
+
+
+def distance_ly(a, b):
+    (ax, ay), (bx, by) = SECTORS[a], SECTORS[b]
+    return LY_PER_UNIT * ((ax - bx) ** 2 + (ay - by) ** 2) ** .5
 
 
 # The card's light body, from the sector's point, in HUD units.
@@ -81,11 +147,31 @@ def same_sector(read, name):
 
 
 def nearest_hops(here, target):
-    """Measured sectors to try as a hop when `target` is out of range, nearest the target first
-    (map distance), never `here` or `target`."""
-    goal = SECTORS[target]
-    return sorted((name for name in SECTORS if name not in (here, target)),
-                  key=lambda name: (SECTORS[name][0] - goal[0]) ** 2 + (SECTORS[name][1] - goal[1]) ** 2)
+    """Sectors to try as the next hop when `target` is out of range: within ~RANGE_LY of `here`
+    and nearer the target than `here` is, nearest the target first. The card's jump rows decide
+    which is really in range."""
+    goal = distance_ly(here, target) if here in SECTORS else float("inf")
+    near = [name for name in SECTORS if name not in (here, target)
+            and (here not in SECTORS or distance_ly(here, name) <= RANGE_LY * 1.1)
+            and distance_ly(name, target) < goal]
+    return sorted(near, key=lambda name: distance_ly(name, target))
+
+
+def colonial(image, sector):
+    """Whether `sector`'s circle shows a Colonial (blue) outpost on the open map: hostile ground to
+    jump into, so such hops are tried last. Live ring colours: Cylon (109, 23, 31), Colonial Huginn
+    (79, 52, 83); half-taken circles and cards over the ring read neither."""
+    point = sector_point(image, sector)
+    if point is None:
+        return False
+    rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
+    y, x = np.mgrid[-38:39, -38:39]
+    ring = (np.hypot(x, y) >= 22) & (np.hypot(x, y) <= 38)
+    patch = rgb[point[1] - 38:point[1] + 39, point[0] - 38:point[0] + 39]
+    if patch.shape[:2] != ring.shape:
+        return False
+    r, g, b = patch[ring].mean(axis=0)
+    return r < 150 and b >= .8 * r
 
 
 def red(image):
@@ -114,7 +200,7 @@ def sector_point(image, sector):
     if area is None:
         return None
     left, top, right, bottom = area
-    return round(left + place[0] * (right - left)), round(top + place[1] * (bottom - top))
+    return round(left + place[0] * (bottom - top)), round(top + place[1] * (bottom - top))
 
 
 def red_share(image):
