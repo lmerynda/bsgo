@@ -472,7 +472,7 @@ class MiningTests(unittest.TestCase):
             return frame
         card, bare = frame_with("hatir-card-2560-at-1100-330.png"), frame_with("hatir-no-card-2560-at-1100-330.png")
         scale = 1440 / 1665
-        row = beacon_point(hatir, scale)
+        row = beacon_point(card, hatir, scale)
         with scratch_directory() as directory:
             field = Field({})
             state = {"map": False, "card": False, "jumped": False}
@@ -519,7 +519,7 @@ class MiningTests(unittest.TestCase):
             return frame
         card, bare = frame_with("hatir-card-2560-at-1100-330.png"), frame_with("hatir-no-card-2560-at-1100-330.png")
         scale = 1440 / 1665
-        row = beacon_point(hatir, scale)
+        row = beacon_point(card, hatir, scale)
         with scratch_directory() as directory:
             field = Field({})
             state = {"card": False, "jumps": 0, "closed_n": 0}

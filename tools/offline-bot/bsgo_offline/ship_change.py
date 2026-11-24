@@ -91,7 +91,10 @@ class ShipChange(Program):
         if not card_shown(card, point, scale):
             self.close_map(ship)
             return self.fail("beacon_jump_failed", sector=sector, card=False, point=point)
-        row = beacon_point(point, scale)
+        row = beacon_point(card, point, scale)
+        if row is None:
+            self.close_map(ship)
+            return self.fail("beacon_jump_failed", sector=sector, card=True, row=None)
         ship.click(row[0], row[1], "galaxy_jump_beacon")
         self.decide("beacon_jump", sector=sector, row=row)
         self.sleep(self.settle)

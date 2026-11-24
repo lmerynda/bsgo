@@ -8797,6 +8797,29 @@
     2560,
     1440
    ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/bonamist-card-2560-at-1400-650.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      800,
+      450
+     ],
+     "box": [
+      0,
+      0,
+      800,
+      450
+     ],
+     "sheet": "sheet-22.png"
+    }
+   ],
+   "size": [
+    800,
+    450
+   ]
   }
  }
 }

@@ -42,9 +42,21 @@ class GalaxyMapTests(unittest.TestCase):
             with Image.open(FIXTURES / name) as piece:
                 frame.paste(piece.convert("RGB"), (point[0] - 70, point[1] - 67))
             self.assertEqual(card_shown(frame, point, scale), shown, name)
-        # The Beacon row's dark button, between "BEACON" and "0 TYLIUM": 150-210 px right, 125-137 below.
-        x, y = beacon_point(point, scale)
-        self.assertTrue(150 <= x - point[0] <= 210 and 125 <= y - point[1] <= 137, (x, y))
+            # The Beacon row's button, between "BEACON" and "0 TYLIUM": 125-137 px below the click.
+            row = beacon_point(frame, point, scale)
+            if shown:
+                self.assertTrue(120 <= row[0] - point[0] <= 230 and 125 <= row[1] - point[1] <= 137, row)
+            else:
+                self.assertIsNone(row, "no card, no row: nothing clicked")
+
+    def test_an_outpost_sectors_card_has_its_beacon_row_lower(self):
+        # Live 2026-11-24 in 51 Bonamist: its card's Beacon row sat 152 px under the click, not 131;
+        # a click at the fixed offset hit "JUMP TO" and nothing jumped.
+        frame = Image.new("RGB", (2560, 1440))
+        with Image.open(FIXTURES / "bonamist-card-2560-at-1400-650.png") as piece:
+            frame.paste(piece.convert("RGB"), (1400, 650))
+        x, y = beacon_point(frame, (1526, 784), 1440 / 1665)
+        self.assertTrue(1600 <= x <= 1820 and 926 <= y <= 944, (x, y))
 
 if __name__ == "__main__":
     unittest.main()

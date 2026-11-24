@@ -22,9 +22,8 @@ SECTORS = {"HATIR": (.4361, .1969), "51 BONAMIST": (.6786, .5926), "MUNINN": (.5
            "NASTROND": (.6082, .6251), "SPECTRIS": (.9329, .6612), "227 GEMINO": (.7307, .2674)}
 
 
-# The card's light body and its first row, from the sector's point, in HUD units.
+# The card's light body, from the sector's point, in HUD units.
 CARD_BODY = (60, 100, 330, 120)
-FIRST_ROW = (204, 151)
 CARD_GREEN = 150  # the body's mean green: 184 live on the card, 98 on the bare map there
 
 
@@ -37,9 +36,35 @@ def card_shown(image, point, scale):
     return box.size > 0 and float(box[..., 1].mean()) >= CARD_GREEN
 
 
-def beacon_point(point, scale):
-    """Where the own sector card's Beacon row is (its only row)."""
-    return round(point[0] + FIRST_ROW[0] * scale), round(point[1] + FIRST_ROW[1] * scale)
+ROW_BAND = (60, 60, 330, 300)  # where the card's jump rows can be, from the click, in HUD units
+ROW_GREY = (95, 165)           # a row button's median grey across the band: ~130 live
+CARD_LIGHT = 175               # the card around it: 187-205 live
+
+
+def beacon_point(image, point, scale):
+    """Where the card's Beacon row is: the lowest of its jump-row buttons (a mid-grey band on the
+    light card), or None. Rows are found, not placed: live, Bonamist's card (an outpost sector,
+    with progress and carrier lines) put its Beacon row 21 px lower than Hatir's."""
+    if image is None or point is None or not scale:
+        return None
+    left, top, right, bottom = (round(point[i % 2] + value * scale) for i, value in enumerate(ROW_BAND))
+    grey = np.asarray(image.convert("L").crop((left, top, right, bottom)), dtype=np.int16)
+    if grey.size == 0:
+        return None
+    median = np.median(grey, axis=1)
+    rows = (median >= ROW_GREY[0]) & (median <= ROW_GREY[1])
+    edges = np.flatnonzero(np.diff(np.r_[False, rows, False]))
+    edge = max(2, round(4 * scale))
+    def light(row):
+        return 0 <= row < len(median) and median[row] >= CARD_LIGHT
+    # A button sits inside the card: light card right above and below it (the map's red under the
+    # card reads as mid-grey too, live under Hatir's).
+    runs = [(start, end) for start, end in zip(edges[::2], edges[1::2])
+            if end - start >= 10 * scale and light(start - edge) and light(end - 1 + edge)]
+    if not runs:
+        return None
+    start, end = runs[-1]
+    return round((left + right) / 2), round(top + (start + end) / 2)
 
 
 def red(image):

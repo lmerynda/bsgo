@@ -1058,7 +1058,12 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             if galaxy["open"] and not close_galaxy():
                 raise RuntimeError("galaxy_map_left_open")
             return False
-        row = beacon_point(point, scale)
+        row = beacon_point(card, point, scale)
+        if row is None:
+            decide("beacon_jump", done=False, sector=result["sector"], card=True, row=None)
+            if not close_galaxy():
+                raise RuntimeError("galaxy_map_left_open")
+            return False
         click(row[0], row[1], "galaxy_jump_beacon")
         jumps[0] += 1
         jumped_with[0] = sum(mined.values())
