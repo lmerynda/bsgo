@@ -71,9 +71,9 @@ class ShipChange(Program):
         if station.docked(image):
             self.decide("where", docked=True)
             return "hangar"
-        if station.dock_offered(image):
+        if station.dock_offered(image) or self.select_outpost(ship, image) is not None:
             self.decide("where", docked=False, dock_offered=True)
-            return "dock"  # already beside the outpost, selected
+            return "dock"  # already beside the outpost: no jump needed
         self.decide("where", docked=False, sector=self.result.get("sector"))
         return "beacon_jump"
 
@@ -221,9 +221,14 @@ class ShipChange(Program):
             image = ship.capture()
             self.publish("undocking", seconds=round(until - self.clock()))
             if image is not None and not station.docked(image):
-                self.keep(image, "undocked")
+                # A loading screen first, then the sector entry: done once the flight HUD's hull reads.
+                snapshot = ship.hull_read(time.monotonic())
+                in_space = ship.field(snapshot, "hull_current") is not None
+                self.keep(ship.capture(), "undocked")
                 self.done("undock")
-                self.decide("undocked")
+                self.decide("undocked", hull=ship.field(snapshot, "hull_current"), in_space=in_space)
+                if not in_space:
+                    return self.fail("undock_unconfirmed")
                 self.result.update(state="recorded", reason="ship_changed")
                 return None
         self.keep(image, "undock-failed")
