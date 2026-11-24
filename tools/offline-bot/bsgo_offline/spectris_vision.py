@@ -178,6 +178,24 @@ def _red(rgb):
 COLOURS = {"blue": _blue, "yellow": _yellow, "red": _red}
 
 
+def all_labels(image, scale, colour, font=None):
+    """Every distance label of `colour`, HUD panels included: [{"x", "y", "distance"}], (x, y) the
+    label's centre, nearest first. Live after a beacon jump the outpost's "443" sat against the
+    chat panel, where colour_markers drops labels."""
+    from .hud_scale import ScaledFont
+    font = font or ScaledFont()
+    mask = COLOURS[colour](np.asarray(image.convert("RGB"), dtype=int))
+    found = []
+    edges = np.flatnonzero(np.diff(np.r_[False, mask.any(1), False]))
+    for top, bottom in zip(edges[::2], edges[1::2]):
+        if bottom - top < LABEL_HEIGHT[0] * scale:
+            continue
+        for left, label_top, right, label_bottom, distance in _labels(mask[top:bottom], scale, font):
+            found.append({"x": int((left + right) / 2), "y": int(top + (label_top + label_bottom) / 2),
+                          "distance": distance})
+    return sorted(found, key=lambda row: row["distance"])
+
+
 def colour_markers(image, scale, colour, font=None):
     """Distance labels of one marker colour ("blue", "yellow", "red") outside the HUD panels and
     controls:

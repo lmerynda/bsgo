@@ -29,7 +29,7 @@ class ShipChange(Program):
     initial = "start"
     hud_watch = False
 
-    def __init__(self, ship, *, jump_seconds=60., dock_seconds=30., undock_seconds=75., settle=1.5,
+    def __init__(self, ship, *, jump_seconds=60., dock_seconds=30., undock_seconds=75., settle=1.5, outpost_range=1500,
                  slots=None, names=station.NAMES, sleep=time.sleep, clock=time.monotonic):
         super().__init__()
         if ship not in SHIPS:
@@ -37,6 +37,7 @@ class ShipChange(Program):
         self.ship_name = ship
         self.jump_seconds, self.dock_seconds, self.undock_seconds = jump_seconds, dock_seconds, undock_seconds
         self.settle, self.slots, self.names = settle, slots, names
+        self.outpost_range = outpost_range  # m: the beacon jump lands ~450 m from the outpost
         self.sleep, self.clock = sleep, clock
         self.folder = None
         self.shots = 0
@@ -70,6 +71,9 @@ class ShipChange(Program):
         if station.docked(image):
             self.decide("where", docked=True)
             return "hangar"
+        if station.dock_offered(image):
+            self.decide("where", docked=False, dock_offered=True)
+            return "dock"  # already beside the outpost, selected
         self.decide("where", docked=False, sector=self.result.get("sector"))
         return "beacon_jump"
 
@@ -120,6 +124,25 @@ class ShipChange(Program):
                 return True
         raise RuntimeError("galaxy_map_left_open")
 
+    def select_outpost(self, ship, image):
+        """DOCK shows once the outpost is selected (live: a click on its label). Friendly (red)
+        labels nearest first, within `outpost_range`, until DOCK shows: the frame, or None."""
+        from .spectris_vision import all_labels
+        scale = ship.scale(ship.latest()) or 1.
+        tried = []
+        for label in all_labels(image, scale, "red"):
+            if label["distance"] > self.outpost_range or len(tried) >= 6 or ship.canceled():
+                break
+            ship.click(label["x"], label["y"], "select_outpost")
+            self.sleep(self.settle)
+            image = ship.capture()
+            tried.append(label["distance"])
+            if station.dock_offered(image):
+                self.decide("outpost_selected", distance=label["distance"], tried=tried)
+                return image
+        self.decide("outpost_not_found", tried=tried)
+        return None
+
     def state_dock(self, ship):
         until = self.clock() + self.dock_seconds
         image = ship.capture()
@@ -127,8 +150,10 @@ class ShipChange(Program):
             if self.clock() >= until or ship.canceled():
                 self.keep(image, "no-dock")
                 return self.fail("dock_not_offered")
-            self.sleep(1.)
-            image = ship.capture()
+            image = self.select_outpost(ship, image) or ship.capture()
+            if not station.dock_offered(image):
+                self.sleep(1.)
+                image = ship.capture()
         x, y = station.point(image, station.DOCK, "TOP")
         ship.click(x, y, "dock")
         self.decide("dock", point=(x, y))
@@ -196,7 +221,7 @@ class ShipChange(Program):
 
 
 def run_ship_change(output, ship, **kwargs):
-    options = {key: kwargs.pop(key) for key in ("jump_seconds", "dock_seconds", "undock_seconds", "settle",
+    options = {key: kwargs.pop(key) for key in ("jump_seconds", "dock_seconds", "undock_seconds", "settle", "outpost_range",
                                                  "slots", "names", "sleep", "clock") if key in kwargs}
     program = ShipChange(ship, **options)
     from pathlib import Path
