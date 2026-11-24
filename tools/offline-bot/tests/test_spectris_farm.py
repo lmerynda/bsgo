@@ -637,21 +637,6 @@ class SpectrisFarmTests(unittest.TestCase):
             self.assertEqual(scene.targets[(1500, 1100)]["hp"], 800, "left platform still burning: no drone")
             self.assertNotIn("drone_fired", [d["kind"] for d in result["loop"]["decisions"]])
 
-    def test_beside_a_burning_platform_the_free_side_works_drones(self):
-        # Live in Bonamist: one 4250-HP platform on launcher 4 for minutes, the other rockets idle
-        # while an 880-HP drone sat in range ("rockets_busy").
-        with scratch_directory() as directory:
-            platform, drone = (900, 1300), (1500, 1100)
-            scene = Scene({platform: {"max_hp": 4250, "side": "left", "distance": 2798, "dps": 30.},
-                           drone: {"max_hp": 880, "side": "right", "distance": 2400}})
-            result = self.farm(directory, scene, platform_hp=4250, drone_max_hp=2000, drones_beside_platforms=True,
-                               stop_when=lambda s: s.targets[drone]["hp"] <= 0)
-            self.assertEqual(scene.targets[drone]["hp"], 0)
-            self.assertGreater(scene.targets[platform]["hp"], 0, "the platform still burns")
-            self.assertIs(scene.slots.get("4"), scene.targets[platform], "launcher 4 stays on the platform")
-            self.assertNotIn("F", scene.dispatcher.keys)
-            self.assertEqual(result["counts"]["drones"], 1)
-
     def test_a_marker_gone_from_the_fresh_image_is_not_clicked(self):
         with scratch_directory() as directory:
             scene = Scene({(900, 1300): {"max_hp": 1250, "side": "left"}})

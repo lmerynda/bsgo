@@ -16,8 +16,7 @@ States:
   at a drone.
 - firing: platforms burning; look again when one dies, or every `relook`
   seconds while a side is free (its platform may be respawning).
-- drone: both platforms down (or platforms not chosen, or `drones_beside_platforms` and a side
-  free): a drone under
+- drone: both platforms down (or platforms not chosen): a drone under
   `drone_max_hp` within rocket range is fired at on the very click that
   inspected it: F (all six rockets) when no slot is busy, else a free side's keys. Watched on its card until its
   slots stop (it died). HP not dropping for `stall_seconds` (rockets take
@@ -87,8 +86,7 @@ class SpectrisFarm(Program):
                  repair_at=1000, repair_wait=60., repair_enabled=lambda: True,
                  rocket_slots=tuple(range(1, 9)), laser_slots=(), salvos=False, salvo_rockets=4,
                  salvo_damage=55., salvo_buffer=.3, reload=9., switch_margin=.5,
-                 restock_enabled=lambda: True, restock_below=300, restock_batch=2000,
-                 drones_beside_platforms=False):
+                 restock_enabled=lambda: True, restock_below=300, restock_batch=2000):
         super().__init__()
         if not (platforms or drones) or prey not in ("yellow", "blue"):
             raise ValueError("targets")
@@ -115,11 +113,6 @@ class SpectrisFarm(Program):
                                 for side, slot in self.platform_launchers.items()}
         self.slots = {}  # the latest slot_states
         self.platform_hp, self.drone_max_hp = platform_hp, drone_max_hp
-        # A side with no platform works drones while a platform burns on the other. Bonamist has
-        # one platform of 4250 HP: live (2026-11-24) launcher 4 worked it for minutes while the
-        # other rockets passed over drones in range ("rockets_busy"). Spectris keeps its rule:
-        # drones only once both platforms are down.
-        self.drones_beside_platforms = drones_beside_platforms
         self.platforms, self.drones = platforms, drones
         self.clicks_per_look, self.look_interval, self.poll = clicks_per_look, look_interval, poll
         self.stall_seconds, self.settle, self.follow = stall_seconds, settle, follow
@@ -381,8 +374,7 @@ class SpectrisFarm(Program):
         platform_found = False
         while (uninspected or drones) and free and not ship.canceled():
             choosing_drone = not uninspected
-            if choosing_drone and (self.drone_beside() is False or not self.drones_beside_platforms
-                                   and (platform_found or self.engaged)):
+            if choosing_drone and (platform_found or self.engaged):
                 break
             if tried >= self.clicks_per_look and (not platform_priority or self.engaged):
                 break
@@ -493,10 +485,8 @@ class SpectrisFarm(Program):
             elif kind == "drone":
                 # Why a small drone is passed over, in its row (live: one at 2549 m, right arc, was
                 # neither fired at nor explained).
-                beside = self.drone_beside()
-                why = ("drones_off" if not self.drones else "platforms_alive" if platform_found and beside is None
-                       else "rockets_busy" if self.engaged and not beside
-                       else "no_free_side_in_arc" if not any(side in free for side in arc)
+                why = ("drones_off" if not self.drones else "platforms_alive" if platform_found
+                       else "rockets_busy" if self.engaged else "no_free_side_in_arc" if not any(side in free for side in arc)
                        else "out_of_rocket_range" if not (card.get("distance") or 1e9) <= self.rocket_range else None)
                 if why:
                     self.inspected[-1]["skipped"] = why
@@ -530,19 +520,11 @@ class SpectrisFarm(Program):
                     tried=tried, passed_over=hidden)
         return "waiting"
 
-    def drone_beside(self):
-        """With `drones_beside_platforms`: True while only platforms hold sides (a free side may
-        take a drone), False while a drone does. None without the option."""
-        if not self.drones_beside_platforms:
-            return None
-        return "drone" not in self.engaged.values()
-
     def fire_drone(self, ship, side, card, sides):
         """With no rocket slot busy, F locks all six on the drone: whichever side it
         passes fires (live, a drone crossed from left to right and the right never
-        fired). Otherwise the free side's keys, as for a platform. Never F beside a platform
-        just fired at (its slot may not read busy yet): F would take its launcher off it."""
-        if not any(state["active"] for state in sides.values()) and not self.engaged:
+        fired). Otherwise the free side's keys, as for a platform."""
+        if not any(state["active"] for state in sides.values()):
             ship.press("F", reason="spectris_drone_all")
             self.engaged.update(dict.fromkeys(SIDES, "drone"))
             side = "all"
@@ -666,6 +648,6 @@ def run_spectris_farm(output, **kwargs):
                                                  "reload", "switch_margin", "platform_hp", "drone_max_hp", "platforms", "drones", "clicks_per_look",
                                                  "look_interval", "relook", "poll", "stall_seconds", "settle", "follow",
                                                  "same_platform", "rocket_range", "platform_ranges", "hull_rest", "misclick", "hit", "hit_window", "rocket_speed", "repair_at", "repair_wait", "repair_enabled", "rocket_slots", "laser_slots",
-                                                 "pass_seconds", "pass_metres", "prey", "drones_beside_platforms")
+                                                 "pass_seconds", "pass_metres", "prey")
                if key in kwargs}
     return run_program(SpectrisFarm(**options), output, **kwargs)
