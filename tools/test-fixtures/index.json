@@ -8721,6 +8721,82 @@
     1920,
     1080
    ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/map-bonamist-2560.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      640,
+      1440
+     ],
+     "box": [
+      960,
+      0,
+      1600,
+      1440
+     ],
+     "sheet": "sheet-21.png"
+    },
+    {
+     "at": [
+      0,
+      1440,
+      960,
+      360
+     ],
+     "box": [
+      0,
+      540,
+      960,
+      900
+     ],
+     "sheet": "sheet-21.png"
+    },
+    {
+     "at": [
+      0,
+      1800,
+      960,
+      360
+     ],
+     "box": [
+      1600,
+      540,
+      2560,
+      900
+     ],
+     "sheet": "sheet-21.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/flight-bonamist-top-bar-2560.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      2160,
+      700,
+      40
+     ],
+     "box": [
+      0,
+      0,
+      700,
+      40
+     ],
+     "sheet": "sheet-21.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
   }
  }
 }

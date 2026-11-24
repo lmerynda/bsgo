@@ -1046,7 +1046,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         time.sleep(map_settle)
         image = capture()
         galaxy["open"] = map_shown(image)
-        point = sector_point(image.size, map_scale(image), result["sector"]) if galaxy["open"] else None
+        point = sector_point(image, result["sector"]) if galaxy["open"] else None
         card = None
         if point:
             click(point[0], point[1], "galaxy_own_sector")
@@ -1143,8 +1143,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 image.save(diagnostic.directory / "galaxy-map.png")
         except OSError:
             pass  # evidence only
-        point = sector_point(image.size, field(latest(), "hud_scale") and field(latest(), "hud_scale").get("scale")
-                             or image.size[1] / 1665, result.get("sector")) if shown and image is not None else None
+        point = sector_point(image, result.get("sector")) if shown else None
         if point:
             # The sector's card (distance, Jump to: Sector / Beacon), to measure the jump from.
             click(point[0], point[1], "galaxy_own_sector")

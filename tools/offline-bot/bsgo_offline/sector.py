@@ -23,11 +23,14 @@ def glyphs(image):
     k = image.size[1] / 2160
     band = np.asarray(image.convert("RGB").crop((0, round(18 * k), round(900 * k), round(58 * k))), dtype=int)
     spread = band.max(2) - band.min(2)
-    strict = (band.min(2) > 205) & (spread < 14)
+    # Live 2026-11-24 in 51 Bonamist's red nebula the letters were tinted, (246, 223, 217) to
+    # (239, 197, 183) by an orange glow: their spread is under a quarter of their brightness;
+    # the nebula's and the red outpost line's is over half.
+    strict = (band.min(2) > 175) & (spread < .25 * band.max(2))
     # Whole letters from a looser mask, kept only where they hold a strict near-white pixel: at
     # 1080 (2026-11-24, 51 BONAMIST) the letters are 8 px tall, their anti-aliased strokes
     # greyer, and the strict mask alone split them into slivers.
-    count, labels = cv2.connectedComponents(((band.min(2) > 120) & (spread < 40)).astype(np.uint8), connectivity=8)
+    count, labels = cv2.connectedComponents(((band.min(2) > 120) & (spread < .3 * band.max(2))).astype(np.uint8), connectivity=8)
     seeded = np.zeros(count, bool)
     seeded[np.unique(labels[strict])] = True
     seeded[0] = False
@@ -62,8 +65,8 @@ def read_sector(image, font=None):
 
 
 def learn(samples, path=FONT):
-    """Write the font from [(image, its sector name)] samples: one raster per letter seen."""
-    data = {"name": "sector-label", "scale": 1., "glyphs": {}}
+    """Add [(image, its sector name)] samples to the font: one more raster per letter seen."""
+    data = json.loads(Path(path).read_text(encoding="utf-8")) if Path(path).exists() else         {"name": "sector-label", "scale": 1., "glyphs": {}}
     for image, name in samples:
         letters = name.replace(" ", "")
         found = glyphs(image)

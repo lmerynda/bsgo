@@ -42,6 +42,12 @@ class SectorTests(unittest.TestCase):
         with Image.open(FIXTURES / "nov24-1920-hud-076-hull-and-platform-card.png") as frame:
             self.assertEqual(read_sector(frame.convert("RGB")), "51 BONAMIST")
 
+    def test_a_label_tinted_by_a_red_nebula_reads(self):
+        # Live 2026-11-24 in 51 Bonamist at 2560 x 1440: the letters were (246, 223, 217) to
+        # (239, 197, 183) under an orange glow, and the near-white mask found none of them.
+        with Image.open(Path(__file__).parent / "fixtures" / "galaxy_map" / "flight-bonamist-top-bar-2560.png") as frame:
+            self.assertEqual(read_sector(frame.convert("RGB")), "51 BONAMIST")
+
     def test_no_label_reads_none(self):
         self.assertIsNone(read_sector(Image.new("RGB", (3840, 2160))))
 

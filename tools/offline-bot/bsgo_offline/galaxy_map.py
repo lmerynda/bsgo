@@ -14,13 +14,12 @@ first row ("Sector", over "Beacon") sat at 203 x 150, so rows follow the HUD fac
 import numpy as np
 
 MAP_RED = .4
-# Where each sector sits on the map, from the screen's centre, in HUD units (pixels / the HUD
-# factor): the map is drawn centred and scales with the HUD. Hatir measured on a 4K map (HUD 1.2975,
-# (1755, 596)) and a 2560 x 1440 one (HUD 0.8678, (1170, 397)): (-127, -372) on both.
-SECTORS = {"HATIR": (-127., -372.),
-           # Off a 2560 x 1440 map screenshot (2026-11-24), each measured from Hatir's circle there.
-           "51 BONAMIST": (303., 128.), "MUNINN": (159., -173.), "NASTROND": (177., 173.),
-           "SPECTRIS": (752., 218.), "227 GEMINO": (394., -281.)}
+# Where each sector's circle sits on the map, as fractions of the map's red area (map_area): the
+# map panel is not always drawn in the same place (live: Hatir at (1170, 397) on 2026-11-17 and at
+# (1154, 346) on 2026-11-24, both 2560 x 1440), so places follow the panel, not the screen.
+# Measured on the 2026-11-24 map, red area (485, 128)-(2019, 1235).
+SECTORS = {"HATIR": (.4361, .1969), "51 BONAMIST": (.6786, .5926), "MUNINN": (.5965, .3577),
+           "NASTROND": (.6082, .6251), "SPECTRIS": (.9329, .6612), "227 GEMINO": (.7307, .2674)}
 
 
 # The card's light body and its first row, from the sector's point, in HUD units.
@@ -43,21 +42,39 @@ def beacon_point(point, scale):
     return round(point[0] + FIRST_ROW[0] * scale), round(point[1] + FIRST_ROW[1] * scale)
 
 
-def sector_point(size, scale, sector):
-    """Where `sector`'s circle is on the open map, or None for a sector not measured yet."""
-    offset = SECTORS.get((sector or "").strip().upper())
-    if offset is None or not scale:
+def red(image):
+    rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
+    return (rgb[..., 0] > 150) & (rgb[..., 0] > rgb[..., 1] + 50) & (rgb[..., 0] > rgb[..., 2] + 50)
+
+
+def map_area(image):
+    """The map's red area (left, top, right, bottom): the rows red across the middle columns and
+    the columns red across the middle rows. None without a map."""
+    if image is None:
         return None
-    return round(size[0] / 2 + offset[0] * scale), round(size[1] / 2 + offset[1] * scale)
+    mask = red(image)
+    height, width = mask.shape
+    rows = np.flatnonzero(mask[:, width * 3 // 8:width * 5 // 8].mean(1) > .5)
+    columns = np.flatnonzero(mask[height * 3 // 8:height * 5 // 8].mean(0) > .5)
+    if not len(rows) or not len(columns):
+        return None
+    return int(columns[0]), int(rows[0]), int(columns[-1]), int(rows[-1])
+
+
+def sector_point(image, sector):
+    """Where `sector`'s circle is on the open map, or None (no map, or a sector not measured yet)."""
+    place = SECTORS.get((sector or "").strip().upper())
+    area = map_area(image) if place is not None else None
+    if area is None:
+        return None
+    left, top, right, bottom = area
+    return round(left + place[0] * (right - left)), round(top + place[1] * (bottom - top))
 
 
 def red_share(image):
     """The share of the middle half of `image` that is the map's red."""
     width, height = image.size
-    rgb = np.asarray(image.convert("RGB").crop((width // 4, height // 4, 3 * width // 4, 3 * height // 4)),
-                     dtype=np.int16)
-    red = (rgb[..., 0] > 150) & (rgb[..., 0] > rgb[..., 1] + 50) & (rgb[..., 0] > rgb[..., 2] + 50)
-    return float(red.mean())
+    return float(red(image.crop((width // 4, height // 4, 3 * width // 4, 3 * height // 4))).mean())
 
 
 def map_shown(image):

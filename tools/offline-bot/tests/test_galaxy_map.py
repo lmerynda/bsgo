@@ -4,7 +4,7 @@ import unittest
 
 from PIL import Image
 
-from bsgo_offline.galaxy_map import beacon_point, card_shown, map_shown, sector_point
+from bsgo_offline.galaxy_map import beacon_point, card_shown, map_area, map_shown, sector_point
 
 FIXTURES = Path(__file__).parent / "fixtures" / "galaxy_map"
 
@@ -17,25 +17,34 @@ class GalaxyMapTests(unittest.TestCase):
             self.assertFalse(map_shown(image))
         self.assertFalse(map_shown(None))
 
-    def test_hatir_sits_where_both_measured_maps_show_it(self):
-        self.assertEqual(sector_point((3840, 2160), 1.2975, "HATIR"), (1755, 597))
-        self.assertEqual(sector_point((2560, 1440), .8678, "Hatir "), (1170, 397))
-        self.assertIsNone(sector_point((2560, 1440), .8678, "NUNINN"), "not measured: nothing clicked")
-        self.assertIsNone(sector_point((2560, 1440), .8678, None))
+    def test_sectors_sit_on_the_map_panel_wherever_it_is_drawn(self):
+        # Live 2026-11-24 the panel sat 51 px higher than on 2026-11-17: points follow its red area.
+        live = Image.open(FIXTURES / "map-bonamist-2560.png").convert("RGB")
+        self.assertEqual(map_area(live), (485, 128, 2019, 1235))
+        self.assertEqual(sector_point(live, "51 BONAMIST"), (1526, 784))
+        self.assertEqual(sector_point(live, " hatir"), (1154, 346))
+        lower = Image.new("RGB", live.size)
+        lower.paste(live.crop((0, 0, 2560, 1390)), (0, 50))
+        x, y = sector_point(lower, "51 BONAMIST")
+        self.assertTrue(abs(x - 1526) <= 2 and y == 834, (x, y))  # the circle's radius is ~40 px
+        self.assertIsNone(sector_point(live, "NUNINN"), "not measured: nothing clicked")
+        self.assertIsNone(sector_point(live, None))
+        self.assertIsNone(sector_point(Image.new("RGB", (2560, 1440)), "HATIR"), "no map")
 
-    def test_the_own_sectors_card_and_its_beacon_row_on_the_real_map(self):
-        # Live 2026-11-17 at 2560 x 1440: a click on Hatir opened "HATIR ... Jump to: Beacon 0 Tylium".
+    def test_the_own_sectors_card_and_its_beacon_row(self):
+        # Live 2026-11-17 at 2560 x 1440: a click on Hatir opened "HATIR ... Jump to: Beacon 0 Tylium";
+        # the card fixtures were cut 70 x 67 px left of and above that click.
         scale = 1440 / 1665
-        point = sector_point((2560, 1440), scale, "HATIR")
+        live = Image.open(FIXTURES / "map-bonamist-2560.png").convert("RGB")
+        point = sector_point(live, "HATIR")
         for name, shown in (("hatir-card-2560-at-1100-330.png", True), ("hatir-no-card-2560-at-1100-330.png", False)):
-            frame = Image.new("RGB", (2560, 1440))
+            frame = live.copy()
             with Image.open(FIXTURES / name) as piece:
-                frame.paste(piece.convert("RGB"), (1100, 330))
+                frame.paste(piece.convert("RGB"), (point[0] - 70, point[1] - 67))
             self.assertEqual(card_shown(frame, point, scale), shown, name)
-        # The Beacon row's dark button, between "BEACON" (1234-1318) and "0 TYLIUM" (1384-1466), y 520-536.
+        # The Beacon row's dark button, between "BEACON" and "0 TYLIUM": 150-210 px right, 125-137 below.
         x, y = beacon_point(point, scale)
-        self.assertTrue(1320 <= x <= 1380 and 522 <= y <= 534, (x, y))
-
+        self.assertTrue(150 <= x - point[0] <= 210 and 125 <= y - point[1] <= 137, (x, y))
 
 if __name__ == "__main__":
     unittest.main()

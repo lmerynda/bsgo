@@ -79,7 +79,7 @@ class ShipChange(Program):
         self.sleep(self.settle)
         image = ship.capture()
         scale = station.scale_of(image) if image is not None else None
-        point = sector_point(image.size, scale, sector) if map_shown(image) else None
+        point = sector_point(image, sector) if map_shown(image) else None
         self.keep(image, "map")
         if point is None:
             self.close_map(ship)

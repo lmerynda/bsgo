@@ -463,14 +463,15 @@ class MiningTests(unittest.TestCase):
         from pathlib import Path
         from bsgo_offline.galaxy_map import beacon_point, sector_point
         fixtures = Path(__file__).parent / "fixtures" / "galaxy_map"
+        live = Image.open(fixtures / "map-bonamist-2560.png").convert("RGB")
+        hatir = sector_point(live, "HATIR")
         def frame_with(name):
-            frame = Image.new("RGB", (2560, 1440), (230, 60, 50))  # the map's red all over
+            frame = live.copy()
             with Image.open(fixtures / name) as piece:
-                frame.paste(piece.convert("RGB"), (1100, 330))
+                frame.paste(piece.convert("RGB"), (hatir[0] - 70, hatir[1] - 67))
             return frame
         card, bare = frame_with("hatir-card-2560-at-1100-330.png"), frame_with("hatir-no-card-2560-at-1100-330.png")
         scale = 1440 / 1665
-        hatir = sector_point((2560, 1440), scale, "HATIR")
         row = beacon_point(hatir, scale)
         with scratch_directory() as directory:
             field = Field({})
@@ -509,14 +510,15 @@ class MiningTests(unittest.TestCase):
         from pathlib import Path
         from bsgo_offline.galaxy_map import beacon_point, sector_point
         fixtures = Path(__file__).parent / "fixtures" / "galaxy_map"
+        live = Image.open(fixtures / "map-bonamist-2560.png").convert("RGB")
+        hatir = sector_point(live, "HATIR")
         def frame_with(name):
-            frame = Image.new("RGB", (2560, 1440), (230, 60, 50))
+            frame = live.copy()
             with Image.open(fixtures / name) as piece:
-                frame.paste(piece.convert("RGB"), (1100, 330))
+                frame.paste(piece.convert("RGB"), (hatir[0] - 70, hatir[1] - 67))
             return frame
         card, bare = frame_with("hatir-card-2560-at-1100-330.png"), frame_with("hatir-no-card-2560-at-1100-330.png")
         scale = 1440 / 1665
-        hatir = sector_point((2560, 1440), scale, "HATIR")
         row = beacon_point(hatir, scale)
         with scratch_directory() as directory:
             field = Field({})
