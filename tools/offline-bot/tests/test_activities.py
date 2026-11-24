@@ -6,8 +6,8 @@ from bsgo_offline.activities import ActivitySwitch, switch
 
 class Dashboard:
     """The dashboard's API as the switch drives it: what runs, starts, stops and their results."""
-    def __init__(self, owner=None, sector="51 BONAMIST", ship_change="ship_changed"):
-        self.owner, self.sector, self.ship_change = owner, sector, ship_change
+    def __init__(self, owner=None, sector="51 BONAMIST", ship_change="ship_changed", travel="arrived"):
+        self.owner, self.sector, self.ship_change, self.travel = owner, sector, ship_change, travel
         self.calls = []
 
     def running(self):
@@ -19,6 +19,9 @@ class Dashboard:
         return {"accepted": True, "reason": "stopping"}
 
     def wait(self, routine, seconds):
+        if routine == "travel":
+            return {"result": {"reason": None, "probe_evidence": {"reason": self.travel,
+                    "hops": [{"to": "MUNINN"}, {"to": "HATIR"}] if self.travel == "arrived" else []}}}
         if routine == "ship_change":
             # As the panel reports it: the routine's own fields under probe_evidence.
             return {"result": {"reason": self.ship_change, "sector": None,
@@ -44,10 +47,19 @@ class ActivityTests(unittest.TestCase):
         self.assertEqual(dashboard.calls, [("start", "ship_change", {"ship": "Hel"}), ("start", "auto_mine", {})])
         self.assertTrue(out["accepted"])
 
-    def test_another_sector_says_the_jump_leg_is_not_built(self):
+    def test_another_sector_changes_ship_here_first_then_jumps_there_and_starts(self):
+        # The user: where there is an outpost, change ship first; then the jumps.
         dashboard = Dashboard(sector="51 BONAMIST")
         out = switch(dashboard, "hatir_mining")
-        self.assertEqual((out["accepted"], out["reason"]), (False, "travel_to_other_sector_not_built"))
+        self.assertEqual(dashboard.calls, [("start", "ship_change", {"ship": "Hel"}),
+                                           ("start", "travel", {"sector": "HATIR"}), ("start", "auto_mine", {})])
+        self.assertTrue(out["accepted"])
+        self.assertIn({"travelled": "arrived", "hops": ["MUNINN", "HATIR"]}, out["steps"])
+
+    def test_a_failed_jump_ends_the_switch_before_any_routine_starts(self):
+        dashboard = Dashboard(sector="51 BONAMIST", travel="no_route")
+        out = switch(dashboard, "hatir_mining")
+        self.assertEqual((out["accepted"], out["reason"]), (False, "no_route"))
         self.assertNotIn(("start", "auto_mine", {}), dashboard.calls)
 
     def test_a_failed_ship_change_ends_the_switch_with_its_cause(self):

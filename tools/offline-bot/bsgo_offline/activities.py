@@ -3,7 +3,8 @@
 An activity names its sector, its ship and its routine. `switch` stops what runs, changes to
 the activity's ship at this sector's outpost (ship_change: beacon jump, dock, COMMAND, undock),
 then starts the routine where the beacon jump leaves the ship, or says to fly to the farm spot.
-Travel to another sector (galaxy-map hops) is the next leg, not built yet: it reports that.
+In another sector, `travel` then jumps there hop by hop (ship first, as the user ordered: the
+outpost here is in reach now, the far one may not be).
 
 `switch` drives the dashboard's own API through a client (wingman.Wingman), so the panel's
 Switch button (/api/activity, run in the dashboard) and `wingman switch` share it.
@@ -25,7 +26,7 @@ ACTIVITIES = {
 }
 
 
-def switch(client, activity, report=None, ship_seconds=420.):
+def switch(client, activity, report=None, ship_seconds=420., travel_seconds=900.):
     """Stop, change ship, start: a dict with accepted, reason, steps and the user's next step."""
     plan = ACTIVITIES[activity]
     steps = []
@@ -50,8 +51,15 @@ def switch(client, activity, report=None, ship_seconds=420.):
     if result.get("reason") != "ship_changed":
         return {"accepted": False, "reason": result.get("reason") or "ship_change_unfinished", "steps": steps}
     if (result.get("sector") or "").strip().upper() != plan["sector"]:
-        return {"accepted": False, "reason": "travel_to_other_sector_not_built", "steps": steps,
-                "next": f"jump to {plan['sector']} (galaxy map), then switch again"}
+        started = client.start("travel", sector=plan["sector"])
+        step({"travel": plan["sector"], "accepted": started.get("accepted"), "reason": started.get("reason")})
+        if not started.get("accepted"):
+            return {"accepted": False, "reason": started.get("reason"), "steps": steps}
+        travel = (client.wait("travel", travel_seconds) or {}).get("result") or {}
+        travel = {**(travel.get("probe_evidence") or {}), **{k: v for k, v in travel.items() if v is not None}}
+        step({"travelled": travel.get("reason"), "hops": [hop.get("to") for hop in travel.get("hops") or ()]})
+        if travel.get("reason") != "arrived":
+            return {"accepted": False, "reason": travel.get("reason") or "travel_unfinished", "steps": steps}
     if plan["arrive"] == "user":
         return {"accepted": True, "reason": "fly_to_the_spot", "steps": steps,
                 "next": f"fly the {plan['ship']} to the farm spot, then press F9"}

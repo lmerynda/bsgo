@@ -28,7 +28,9 @@ ROUTINES = {"scan_nearby_unscanned": ("toggle", "selection_and_scanner"),
             # Rocket two parked-beside platforms, then small drones; see spectris_farm.py.
             "spectris_farm": ("toggle", "targeting_and_weapons"),
             # Beacon jump in the own sector, dock, command another ship, undock; see ship_change.py.
-            "ship_change": ("toggle", "navigation_and_station")}
+            "ship_change": ("toggle", "navigation_and_station"),
+            # Galaxy-map jumps to a named sector, hop by hop; see travel.py.
+            "travel": ("toggle", "navigation")}
 # Scanning and mining run while the hull regenerates; below half they stop.
 HULL_FLOOR = .5
 
@@ -38,7 +40,7 @@ def hull_ok(current, maximum):
 
 
 # Routines armed with no scene token: they read their own images; pause, ownership and focus still gate them.
-TOKENLESS = ("npc_fight", "spectris_farm", "ship_change")
+TOKENLESS = ("npc_fight", "spectris_farm", "ship_change", "travel")
 # Routines armed by a still-scene token rather than a selected target.
 VISIBLE_SCANS = ("scan_nearby_unscanned", "scan_field", "auto_mine")
 NAVIGATION_ROUTINES = ("approach_current_target", "scan_field", "auto_mine")
@@ -636,6 +638,13 @@ class ManualAssistController:
                 rejection = rejection or "ship_required"
             else:
                 assessment = {"ship": chosen}
+        if name == "travel":
+            from .galaxy_map import SECTORS
+            chosen = (request or {}).get("sector")
+            if chosen not in SECTORS:
+                rejection = rejection or "sector_required"
+            else:
+                assessment = {"sector": chosen}
         with self._lock:
             if self._closed:
                 rejection = rejection or "controller_closed"

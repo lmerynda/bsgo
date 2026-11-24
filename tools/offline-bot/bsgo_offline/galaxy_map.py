@@ -41,16 +41,17 @@ ROW_GREY = (95, 165)           # a row button's median grey across the band: ~13
 CARD_LIGHT = 175               # the card around it: 187-205 live
 
 
-def beacon_point(image, point, scale):
-    """Where the card's Beacon row is: the lowest of its jump-row buttons (a mid-grey band on the
-    light card), or None. Rows are found, not placed: live, Bonamist's card (an outpost sector,
-    with progress and carrier lines) put its Beacon row 21 px lower than Hatir's."""
+def jump_rows(image, point, scale):
+    """The card's jump-row buttons, top down ([Sector, Beacon] for another sector in range,
+    [Beacon] for the own sector, [] out of range): mid-grey bands on the light card, found, not
+    placed. Live, Bonamist's card (an outpost sector, with progress and carrier lines) put its
+    Beacon row 21 px lower than Hatir's."""
     if image is None or point is None or not scale:
-        return None
+        return []
     left, top, right, bottom = (round(point[i % 2] + value * scale) for i, value in enumerate(ROW_BAND))
     grey = np.asarray(image.convert("L").crop((left, top, right, bottom)), dtype=np.int16)
     if grey.size == 0:
-        return None
+        return []
     median = np.median(grey, axis=1)
     rows = (median >= ROW_GREY[0]) & (median <= ROW_GREY[1])
     edges = np.flatnonzero(np.diff(np.r_[False, rows, False]))
@@ -59,12 +60,29 @@ def beacon_point(image, point, scale):
         return 0 <= row < len(median) and median[row] >= CARD_LIGHT
     # A button sits inside the card: light card right above and below it (the map's red under the
     # card reads as mid-grey too, live under Hatir's).
-    runs = [(start, end) for start, end in zip(edges[::2], edges[1::2])
+    return [(round((left + right) / 2), round(top + (start + end) / 2))
+            for start, end in zip(edges[::2], edges[1::2])
             if end - start >= 10 * scale and light(start - edge) and light(end - 1 + edge)]
-    if not runs:
-        return None
-    start, end = runs[-1]
-    return round((left + right) / 2), round(top + (start + end) / 2)
+
+
+def beacon_point(image, point, scale):
+    """Where the card's Beacon row is (its lowest jump row), or None."""
+    rows = jump_rows(image, point, scale)
+    return rows[-1] if rows else None
+
+
+def same_sector(read, name):
+    """Whether a top-bar read ("M?NINN": "?" for a letter not learnt yet) is sector `name`."""
+    read, name = (read or "").strip().upper(), (name or "").strip().upper()
+    return bool(read) and len(read) == len(name) and all(a in ("?", b) for a, b in zip(read, name))
+
+
+def nearest_hops(here, target):
+    """Measured sectors to try as a hop when `target` is out of range, nearest the target first
+    (map distance), never `here` or `target`."""
+    goal = SECTORS[target]
+    return sorted((name for name in SECTORS if name not in (here, target)),
+                  key=lambda name: (SECTORS[name][0] - goal[0]) ** 2 + (SECTORS[name][1] - goal[1]) ** 2)
 
 
 def red(image):

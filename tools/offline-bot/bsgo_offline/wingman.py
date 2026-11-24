@@ -14,6 +14,7 @@ panel applies (pause, ownership, still-scene tokens, delivery gates) still hold.
   python -m bsgo_offline.wingman start bonamist_farm    # Spectris farm on Bonamist's one platform and its drones
   python -m bsgo_offline.wingman stop auto_scan_selected
   python -m bsgo_offline.wingman start ship_change --ship Hel   # beacon jump, dock, command the Hel, undock
+  python -m bsgo_offline.wingman start travel --sector HATIR   # galaxy-map jumps, hop by hop, to its beacon
   python -m bsgo_offline.wingman switch hatir_mining   # stop what runs, change ship if needed, start
   python -m bsgo_offline.wingman log [--last 50] [--run RUN_ID] [--why] [--file PATH]
       # the event log (event_log.py); --why: how the last run ended (manual or auto, and the
@@ -147,7 +148,7 @@ class Wingman:
         from .activities import switch
         return switch(self, activity, report)
 
-    def start(self, routine, resources=None, targets=None, prey=None, max_hp=None, ship=None):
+    def start(self, routine, resources=None, targets=None, prey=None, max_hp=None, ship=None, sector=None):
         preset = FARMS.get(routine)
         if preset:
             routine = "spectris_farm"
@@ -162,6 +163,8 @@ class Wingman:
             request = {}
             if routine == "ship_change":
                 request = {"ship": ship}
+            if routine == "travel":
+                request = {"sector": sector}
             if routine == "spectris_farm":
                 request = dict(preset or {"targets": ["Platforms", "Drones"]})
                 request.update({k: v for k, v in (("targets", targets and list(targets)), ("prey", prey),
@@ -251,6 +254,7 @@ def main(argv=None):
                                       help="spectris_farm: fire only at targets under this max HP (default 1000)")
     sub.choices["start"].add_argument("--ship", choices=("Hel", "Jormung"),
                                       help="ship_change: the ship to command at this sector's outpost")
+    sub.choices["start"].add_argument("--sector", help='travel: the sector to jump to, e.g. HATIR or "51 BONAMIST"')
     sub.add_parser("switch").add_argument("activity", choices=sorted(ACTIVITIES))
     history = sub.add_parser("log")
     history.add_argument("--last", type=int, default=50, help="events to show (default 50)")
@@ -275,7 +279,7 @@ def main(argv=None):
     elif args.command == "switch": out = w.switch(args.activity)
     elif args.command == "stop": out = {k: v for k, v in w.stop(args.routine).items() if k != "state"}
     else:
-        out = w.start(args.routine, args.resources, args.targets, args.prey, args.max_hp, args.ship)
+        out = w.start(args.routine, args.resources, args.targets, args.prey, args.max_hp, args.ship, args.sector)
         deadline = time.monotonic()+args.wait
         while out.get("accepted") and time.monotonic() < deadline:
             time.sleep(.5)
