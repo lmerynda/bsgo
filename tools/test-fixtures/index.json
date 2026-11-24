@@ -8820,6 +8820,333 @@
     800,
     450
    ]
+  },
+  "tools/offline-bot/tests/fixtures/station/flight-start.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      700,
+      40
+     ],
+     "box": [
+      0,
+      0,
+      700,
+      40
+     ],
+     "sheet": "sheet-23.png"
+    },
+    {
+     "at": [
+      0,
+      40,
+      80,
+      94
+     ],
+     "box": [
+      1240,
+      48,
+      1320,
+      142
+     ],
+     "sheet": "sheet-23.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/station/arrival.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      134,
+      80,
+      94
+     ],
+     "box": [
+      1240,
+      48,
+      1320,
+      142
+     ],
+     "sheet": "sheet-23.png"
+    },
+    {
+     "at": [
+      0,
+      228,
+      550,
+      70
+     ],
+     "box": [
+      1500,
+      580,
+      2050,
+      650
+     ],
+     "sheet": "sheet-23.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/station/outpost-selected.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      298,
+      80,
+      94
+     ],
+     "box": [
+      1240,
+      48,
+      1320,
+      142
+     ],
+     "sheet": "sheet-23.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/station/docked.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      392,
+      810,
+      106
+     ],
+     "box": [
+      875,
+      1314,
+      1685,
+      1420
+     ],
+     "sheet": "sheet-23.png"
+    },
+    {
+     "at": [
+      0,
+      498,
+      385,
+      38
+     ],
+     "box": [
+      420,
+      248,
+      805,
+      286
+     ],
+     "sheet": "sheet-23.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/station/slot-00-raider.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      536,
+      810,
+      106
+     ],
+     "box": [
+      875,
+      1314,
+      1685,
+      1420
+     ],
+     "sheet": "sheet-23.png"
+    },
+    {
+     "at": [
+      0,
+      642,
+      385,
+      38
+     ],
+     "box": [
+      420,
+      248,
+      805,
+      286
+     ],
+     "sheet": "sheet-23.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/station/slot-07-advanced-spectre.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      680,
+      810,
+      106
+     ],
+     "box": [
+      875,
+      1314,
+      1685,
+      1420
+     ],
+     "sheet": "sheet-23.png"
+    },
+    {
+     "at": [
+      0,
+      786,
+      385,
+      38
+     ],
+     "box": [
+      420,
+      248,
+      805,
+      286
+     ],
+     "sheet": "sheet-23.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/station/slot-11-advanced-hel.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      824,
+      810,
+      106
+     ],
+     "box": [
+      875,
+      1314,
+      1685,
+      1420
+     ],
+     "sheet": "sheet-23.png"
+    },
+    {
+     "at": [
+      0,
+      930,
+      385,
+      38
+     ],
+     "box": [
+      420,
+      248,
+      805,
+      286
+     ],
+     "sheet": "sheet-23.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/station/slot-12-advanced-jormung.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      968,
+      810,
+      106
+     ],
+     "box": [
+      875,
+      1314,
+      1685,
+      1420
+     ],
+     "sheet": "sheet-23.png"
+    },
+    {
+     "at": [
+      0,
+      1074,
+      385,
+      38
+     ],
+     "box": [
+      420,
+      248,
+      805,
+      286
+     ],
+     "sheet": "sheet-23.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/station/hangar-open-surtur.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      1112,
+      810,
+      106
+     ],
+     "box": [
+      875,
+      1314,
+      1685,
+      1420
+     ],
+     "sheet": "sheet-23.png"
+    },
+    {
+     "at": [
+      0,
+      1218,
+      385,
+      38
+     ],
+     "box": [
+      420,
+      248,
+      805,
+      286
+     ],
+     "sheet": "sheet-23.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
   }
  }
 }

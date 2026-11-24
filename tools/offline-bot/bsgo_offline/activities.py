@@ -44,6 +44,8 @@ def switch(client, activity, report=None, ship_seconds=420.):
     if not started.get("accepted"):
         return {"accepted": False, "reason": started.get("reason"), "steps": steps}
     result = (client.wait("ship_change", ship_seconds) or {}).get("result") or {}
+    # The panel's result keeps the routine's own fields under probe_evidence.
+    result = {**(result.get("probe_evidence") or {}), **{k: v for k, v in result.items() if v is not None}}
     step({"ship_changed": result.get("reason"), "sector": result.get("sector")})
     if result.get("reason") != "ship_changed":
         return {"accepted": False, "reason": result.get("reason") or "ship_change_unfinished", "steps": steps}

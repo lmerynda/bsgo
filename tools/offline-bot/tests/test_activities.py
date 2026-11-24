@@ -1,0 +1,80 @@
+"""The activity switcher's chain: stop what runs, change ship, then start or hand over to the user."""
+import unittest
+
+from bsgo_offline.activities import ActivitySwitch, switch
+
+
+class Dashboard:
+    """The dashboard's API as the switch drives it: what runs, starts, stops and their results."""
+    def __init__(self, owner=None, sector="51 BONAMIST", ship_change="ship_changed"):
+        self.owner, self.sector, self.ship_change = owner, sector, ship_change
+        self.calls = []
+
+    def running(self):
+        return self.owner
+
+    def stop(self, routine):
+        self.calls.append(("stop", routine))
+        self.owner = None
+        return {"accepted": True, "reason": "stopping"}
+
+    def wait(self, routine, seconds):
+        if routine == "ship_change":
+            # As the panel reports it: the routine's own fields under probe_evidence.
+            return {"result": {"reason": self.ship_change, "sector": None,
+                               "probe_evidence": {"reason": self.ship_change, "sector": self.sector}}}
+        return {"state": "recorded"}
+
+    def start(self, routine, **request):
+        self.calls.append(("start", routine, request))
+        return {"accepted": True, "reason": "arming"}
+
+
+class ActivityTests(unittest.TestCase):
+    def test_a_platform_farm_stops_the_running_routine_changes_ship_and_asks_for_the_spot(self):
+        dashboard = Dashboard(owner="auto_mine")
+        out = switch(dashboard, "bonamist_farm")
+        self.assertEqual(dashboard.calls, [("stop", "auto_mine"), ("start", "ship_change", {"ship": "Jormung"})])
+        self.assertEqual((out["accepted"], out["reason"]), (True, "fly_to_the_spot"))
+        self.assertIn("F9", out["next"])
+
+    def test_hatir_mining_in_hatir_starts_auto_mine_after_the_hel(self):
+        dashboard = Dashboard(sector="HATIR")
+        out = switch(dashboard, "hatir_mining")
+        self.assertEqual(dashboard.calls, [("start", "ship_change", {"ship": "Hel"}), ("start", "auto_mine", {})])
+        self.assertTrue(out["accepted"])
+
+    def test_another_sector_says_the_jump_leg_is_not_built(self):
+        dashboard = Dashboard(sector="51 BONAMIST")
+        out = switch(dashboard, "hatir_mining")
+        self.assertEqual((out["accepted"], out["reason"]), (False, "travel_to_other_sector_not_built"))
+        self.assertNotIn(("start", "auto_mine", {}), dashboard.calls)
+
+    def test_a_failed_ship_change_ends_the_switch_with_its_cause(self):
+        dashboard = Dashboard(ship_change="dock_not_offered")
+        out = switch(dashboard, "bonamist_farm")
+        self.assertEqual((out["accepted"], out["reason"]), (False, "dock_not_offered"))
+
+    def test_the_dashboard_runs_one_switch_at_a_time_and_refuses_unknown_activities(self):
+        import threading
+        gate = threading.Event()
+        class Slow(Dashboard):
+            def wait(self, routine, seconds):
+                gate.wait(5)
+                return super().wait(routine, seconds)
+        switcher = ActivitySwitch(lambda: Slow())
+        self.assertEqual(switcher.begin("nowhere")["reason"], "unknown_activity")
+        self.assertTrue(switcher.begin("bonamist_farm")["accepted"])
+        self.assertEqual(switcher.begin("hatir_mining")["reason"], "switch_in_progress")
+        gate.set()
+        for _ in range(100):
+            if not switcher.snapshot()["running"]:
+                break
+            threading.Event().wait(.05)
+        state = switcher.snapshot()
+        self.assertEqual(state["outcome"]["reason"], "fly_to_the_spot")
+        self.assertEqual(state["activities"]["hatir_mining"], "Hatir asteroid farm")
+
+
+if __name__ == "__main__":
+    unittest.main()
