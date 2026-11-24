@@ -9147,6 +9147,121 @@
     2560,
     1440
    ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/travel-card-hatir-out-of-range.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      460,
+      290
+     ],
+     "box": [
+      1100,
+      270,
+      1560,
+      560
+     ],
+     "sheet": "sheet-24.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/travel-card-muninn.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      290,
+      460,
+      290
+     ],
+     "box": [
+      1350,
+      450,
+      1810,
+      740
+     ],
+     "sheet": "sheet-24.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/travel-card-hatir-from-muninn.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      580,
+      460,
+      290
+     ],
+     "box": [
+      1100,
+      270,
+      1560,
+      560
+     ],
+     "sheet": "sheet-24.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/flight-muninn-top-bar-2560.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      870,
+      700,
+      40
+     ],
+     "box": [
+      0,
+      0,
+      700,
+      40
+     ],
+     "sheet": "sheet-24.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/flight-hatir-top-bar-2560.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      910,
+      700,
+      40
+     ],
+     "box": [
+      0,
+      0,
+      700,
+      40
+     ],
+     "sheet": "sheet-24.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
   }
  }
 }

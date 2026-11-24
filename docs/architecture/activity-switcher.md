@@ -1,7 +1,8 @@
 # Activity switcher: pick what Wingman does, it gets there
 
-Status: 2026-11-24. Steps 1-2 of the build order are built and ran live in 51 Bonamist (Jormung →
-Hel → Jormung, the second from the panel's Switch); travel to other sectors (step 3) is next.
+Status: 2026-11-24. Built and run live: the panel's Switch to "Hatir asteroid farm" in 51 Bonamist
+changed the Jormung for the Hel at the Bonamist outpost, jumped Bonamist → Muninn (Sector row, 28 s)
+→ Hatir (Beacon row, 31 s) and started Auto-mine there. Measured sectors only (galaxy_map.SECTORS).
 
 ## What the user wants
 
@@ -66,9 +67,13 @@ Every step has a timeout and a concrete failure cause (auto stop): `jump_out_of_
 1. ✅ Activities (activities.py) + the panel's Switch card (/api/activity). Reads: docked (the
    station's red button bar), DOCK offered, hangar open, the hangar ship's name (station.py).
 2. ✅ Ship change (ship_change.py): select the outpost by its name label, or beacon-jump first;
-   dock, Hangar, the ship by its learnt name crop, COMMAND, Ok, undock until the hull reads.
-3. Galaxy-map jumps to a named sector; multi-hop routing; sector positions learnt per hop.
-4. The full chain Bonamist farm → Hatir asteroid farm and back, with the event log.
+   dock, Hangar, the ship by its learnt name crop, COMMAND, Ok, undock until the hull reads. The
+   ship flown now is known by its hull maximum (Hel 5005, Jormung 7147): no dock for it.
+3. ✅ Travel (travel.py): the destination's card; out of range (no rows), measured sectors nearest
+   it are tried and the first in range is jumped to on its Sector row; the destination on its
+   Beacon row. Arrival: the top bar names another sector and the hull reads.
+4. ✅ The chain Bonamist → Hatir asteroid farm (live). The way back to a platform farm ends at its
+   sector's beacon with "fly to the spot, then press F9".
 
 ## Measured live (2026-11-24, 51 Bonamist, 2560 x 1440 fullscreen, explored with computer use)
 
@@ -116,5 +121,5 @@ Every step has a timeout and a concrete failure cause (auto stop): `jump_out_of_
 ## Remaining unknowns
 
 - The active ship before docking (today the change always docks, even for the ship flown now).
-- The jump's charge-up to another sector and the arrival point (beacon vs sector entry).
+- Sectors not in galaxy_map.SECTORS (measured from one map screenshot) cannot be routed through.
 - The Hel's loadout at Hatir (Auto-mine expects it as before).

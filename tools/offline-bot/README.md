@@ -604,7 +604,11 @@ it is a toggle); each thumbnail until the name atop its description matches the 
 (data/ship-names); COMMAND, Ok; UNDOCK until the flight HUD's hull reads. Each step that fails
 ends it as an auto stop with its cause (beacon_jump_failed, dock_not_offered, hangar_not_opened,
 ship_not_in_hangar, undock_failed, ...) and keeps every step's frame in the run's frames/ folder.
-Activities in another sector stop with `travel_to_other_sector_not_built` until the jump leg exists.
+In another sector the switch then runs `travel` (`wingman start travel --sector HATIR`, travel.py):
+galaxy map, the destination's card; out of range (no jump rows), the measured sectors nearest it
+are tried and the first in range is jumped to (Sector row); the destination itself on its Beacon
+row; each jump waited out until the top bar names another sector and the hull reads. A ship
+already flown (its hull maximum: Hel 5005, Jormung 7147) is not docked for.
 Lasers (G, one per side at the rear) join only once the watched target fires back:
 a rocket's launch does not aggro an NPC, only its hit does, so a full volley is in
 flight before the first lands. G goes on when the hull drops more than 20 within
