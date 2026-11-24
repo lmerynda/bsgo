@@ -146,6 +146,19 @@ def same_sector(read, name):
     return bool(read) and re.fullmatch(pattern, name) is not None
 
 
+def reads_as(read, name, other):
+    """Whether a top-bar read is nearer sector `name` than `other` (letter by letter, "?" counting
+    half). Live, Tenland misread "B2 TEN?ANO" while the jump to Exrun charged: no longer exactly
+    "82 TENLAND", but far nearer it than "276 EXRUN"."""
+    from difflib import SequenceMatcher
+    read = (read or "").strip().upper()
+    if not read:
+        return False
+    def near(target):
+        return SequenceMatcher(None, read, (target or "").strip().upper()).ratio()
+    return same_sector(read, name) or near(name) > near(other)
+
+
 def nearest_hops(here, target):
     """Sectors to try as the next hop when `target` is out of range: within ~RANGE_LY of `here`
     and nearer the target than `here` is, nearest the target first. The card's jump rows decide

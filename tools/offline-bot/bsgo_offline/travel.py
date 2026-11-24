@@ -15,8 +15,8 @@ from pathlib import Path
 import time
 
 from . import station
-from .galaxy_map import (SECTORS, card_shown, colonial, jump_rows, map_shown, nearest_hops, same_sector,
-                         sector_point)
+from .galaxy_map import (SECTORS, card_shown, colonial, jump_rows, map_shown, nearest_hops, reads_as,
+                         same_sector, sector_point)
 from .program import Program, run_program
 from .sector import read_sector
 
@@ -126,7 +126,7 @@ class Travel(Program):
                 self.keep(image, f"jump-{seconds:03d}s")
             self.publish("jumping", to=hop, seconds=seconds)
             read = read_sector(image)
-            if read and not same_sector(read, self.here) and ship.field(ship.latest(), "hull_current") is not None:
+            if reads_as(read, hop, self.here) and ship.field(ship.latest(), "hull_current") is not None:
                 self.result["hops"].append({"from": self.here, "to": hop, "seconds": seconds, "read": read})
                 self.decide("arrived", sector=hop, read=read, seconds=seconds)
                 return "where"

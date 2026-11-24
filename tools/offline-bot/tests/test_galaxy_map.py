@@ -65,6 +65,16 @@ class GalaxyMapTests(unittest.TestCase):
         self.assertIn("MUNINN", hops[:4], "the hop taken live")
         self.assertTrue(all(distance_ly(name, "HATIR") < 15.6 for name in hops), "every hop gets nearer")
 
+    def test_a_jump_arrives_only_once_the_top_bar_reads_like_the_destination(self):
+        from bsgo_offline.galaxy_map import reads_as
+        # Live: still in Tenland, FTL counting down, its name misread; this ended a jump 3 s in.
+        self.assertFalse(reads_as("B2 TEN?ANO", "276 EXRUN", "82 TENLAND"))
+        self.assertTrue(reads_as("276 EXRUN", "276 EXRUN", "82 TENLAND"))
+        self.assertTrue(reads_as("27? EX?UN", "276 EXRUN", "82 TENLAND"))
+        self.assertTrue(reads_as("H?IR", "HATIR", "MUNINN"))
+        self.assertFalse(reads_as("51 BONAMIST", "MUNINN", "51 BONAMIST"))
+        self.assertFalse(reads_as(None, "HATIR", "MUNINN"), "no top bar (the jump tunnel)")
+
     def test_a_top_bar_read_names_its_sector_with_unlearnt_or_touching_letters(self):
         from bsgo_offline.galaxy_map import same_sector
         self.assertTrue(same_sector("HATIR", "HATIR"))
