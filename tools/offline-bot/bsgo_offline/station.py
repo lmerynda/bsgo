@@ -28,12 +28,12 @@ DOCK_BOX = (-40, 60, 40, 160)      # TOP: the DOCK button's icon and word
 HANGAR = (-630, -89)               # BOTTOM
 COMMAND = (-240, 465)              # CENTRE
 OK = (-81, 143)                    # CENTRE: the confirm dialog's Ok
-NAME_BOX = (55, 391, 503, 437)     # CENTRE: the chosen ship's name under its picture
+NAME_BOX = (-988, -541, -555, -506)  # CENTRE: the chosen ship's name atop its description (a hover tooltip covers the one under the picture)
 # The hangar's thumbnails, row by row, CENTRE (live: 9 then 6).
 SLOTS = tuple((round((x * 1.7582 - 1280) / .865), -487) for x in (547, 612, 680, 746, 808, 872, 950, 1028, 1112)) \
     + tuple((round((x * 1.7582 - 1280) / .865), -369) for x in (557, 648, 748, 848, 938, 1042))
 NAMES = Path(__file__).with_name("data") / "ship-names"   # <ship>.png: a name crop at HUD factor 1
-NAME_MATCH = .8
+NAME_MATCH = .92  # live: the same name 1.0; "Advanced Spectre" against the Hel 0.77
 
 
 def scale_of(image, scale=None):
