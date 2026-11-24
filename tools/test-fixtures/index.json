@@ -9262,6 +9262,52 @@
     2560,
     1440
    ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/otaan-card-low-on-the-panel.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      430,
+      240
+     ],
+     "box": [
+      1580,
+      1060,
+      2010,
+      1300
+     ],
+     "sheet": "sheet-25.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/otaan-card-out-of-range.png": {
+   "parts": [
+    {
+     "at": [
+      0,
+      240,
+      430,
+      240
+     ],
+     "box": [
+      1580,
+      1060,
+      2010,
+      1300
+     ],
+     "sheet": "sheet-25.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
   }
  }
 }

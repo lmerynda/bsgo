@@ -85,6 +85,17 @@ class GalaxyMapTests(unittest.TestCase):
         self.assertFalse(same_sector("", "HATIR"))
         self.assertFalse(same_sector(None, "HATIR"))
 
+    def test_a_card_low_on_the_panel_still_shows_its_rows_and_an_out_of_range_card_none(self):
+        # Live from 74 Imsida: Otaan's card sat over the panel's dark frame, body 141 and buttons 98
+        # grey (Bonamist's 187 / 130); a fixed grey band found no row and the trip ended no_route.
+        from bsgo_offline.galaxy_map import jump_rows
+        scale, click = 1440 / 1665, (1602, 1089)
+        with Image.open(FIXTURES / "otaan-card-low-on-the-panel.png") as frame:
+            rows = jump_rows(frame.convert("RGB"), click, scale)
+        self.assertTrue(rows and 1258 <= rows[-1][1] <= 1274, rows)  # the Beacon row
+        with Image.open(FIXTURES / "otaan-card-out-of-range.png") as frame:
+            self.assertEqual(jump_rows(frame.convert("RGB"), click, scale), [], "out of range: no rows to click")
+
     def test_an_outpost_sectors_card_has_its_beacon_row_lower(self):
         # Live 2026-11-24 in 51 Bonamist: its card's Beacon row sat 152 px under the click, not 131;
         # a click at the fixed offset hit "JUMP TO" and nothing jumped.

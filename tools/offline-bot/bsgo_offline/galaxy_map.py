@@ -103,15 +103,16 @@ def card_shown(image, point, scale):
 
 
 ROW_BAND = (60, 60, 330, 300)  # where the card's jump rows can be, from the click, in HUD units
-ROW_GREY = (95, 165)           # a row button's median grey across the band: ~130 live
-CARD_LIGHT = 175               # the card around it: 187-205 live
+ROW_CONTRAST = 25              # a row button is this much darker than the card within ~20 px around it
+CARD_LIGHT = 120               # ... and that card is at least this light (not the map's red under it)
 
 
 def jump_rows(image, point, scale):
     """The card's jump-row buttons, top down ([Sector, Beacon] for another sector in range,
-    [Beacon] for the own sector, [] out of range): mid-grey bands on the light card, found, not
-    placed. Live, Bonamist's card (an outpost sector, with progress and carrier lines) put its
-    Beacon row 21 px lower than Hatir's."""
+    [Beacon] for the own sector, [] out of range): bands darker than the card right above and
+    below them, found, not placed. Live, Bonamist's card (an outpost sector, with progress and
+    carrier lines) put its Beacon row 21 px lower than Hatir's, and Otaan's, low on the panel over
+    its dark frame, read body 141 / buttons 98 where Bonamist's read 187 / 130."""
     if image is None or point is None or not scale:
         return []
     left, top, right, bottom = (round(point[i % 2] + value * scale) for i, value in enumerate(ROW_BAND))
@@ -119,16 +120,19 @@ def jump_rows(image, point, scale):
     if grey.size == 0:
         return []
     median = np.median(grey, axis=1)
-    rows = (median >= ROW_GREY[0]) & (median <= ROW_GREY[1])
+    reach = max(4, round(20 * scale))
+    rows = np.zeros(len(median), bool)
+    for row in range(len(median)):
+        above, below = median[max(0, row - reach):row], median[row + 1:row + 1 + reach]
+        if len(above) and len(below):
+            # Darker than the card on both sides (the map's red under a card is darker still). Live,
+            # against the lighter side only, out-of-range cards' text lines read as rows; this way
+            # a Sector row is sometimes missed (Otaan's, Aretis's), and a hop then pays the Beacon.
+            card = min(above.max(), below.max())
+            rows[row] = card >= CARD_LIGHT and median[row] <= card - ROW_CONTRAST
     edges = np.flatnonzero(np.diff(np.r_[False, rows, False]))
-    edge = max(2, round(4 * scale))
-    def light(row):
-        return 0 <= row < len(median) and median[row] >= CARD_LIGHT
-    # A button sits inside the card: light card right above and below it (the map's red under the
-    # card reads as mid-grey too, live under Hatir's).
     return [(round((left + right) / 2), round(top + (start + end) / 2))
-            for start, end in zip(edges[::2], edges[1::2])
-            if end - start >= 10 * scale and light(start - edge) and light(end - 1 + edge)]
+            for start, end in zip(edges[::2], edges[1::2]) if end - start >= 10 * scale]
 
 
 def beacon_point(image, point, scale):
