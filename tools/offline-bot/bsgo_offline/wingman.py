@@ -40,12 +40,12 @@ def dashboard_url(port=None, listener=LISTENER):
     return f"http://127.0.0.1:{port}"
 
 
-# Spectris farm presets, as the panel's farm modes send them: (targets, prey, max HP).
+# Spectris farm presets, as the panel's farm modes send them: their request's options.
 FARMS = {
-    "gemino_farm": (("Drones",), "blue", 1000000),  # blue (Colonial) NPCs of any HP
-    # Bonamist: one platform and yellow drones. Live (2026-11-24) the drones were
-    # High-Efficiency Hunter Drones of 1650 HP, over Spectris' default 1000.
-    "bonamist_farm": (("Platforms", "Drones"), "yellow", 2000),
+    "gemino_farm": {"targets": ["Drones"], "prey": "blue", "max_hp": 1000000},  # blue NPCs of any HP
+    # Bonamist: one Medium Interdiction Platform (4250 HP, 500 shield) and yellow drones. Live
+    # (2026-11-24) the drones were High-Efficiency Hunter Drones of 1650 HP, over the default 1000.
+    "bonamist_farm": {"targets": ["Platforms", "Drones"], "prey": "yellow", "max_hp": 2000, "platform_hp": 4250},
 }
 
 
@@ -121,9 +121,9 @@ class Wingman:
         return False
 
     def start(self, routine, resources=None, targets=None, prey=None, max_hp=None):
-        if routine in FARMS:
-            preset_targets, preset_prey, preset_hp = FARMS[routine]
-            routine, targets, prey, max_hp = "spectris_farm", preset_targets, preset_prey, max_hp or preset_hp
+        preset = FARMS.get(routine)
+        if preset:
+            routine = "spectris_farm"
         if not self.focus():
             return {"accepted": False, "reason": "game_window_not_foreground"}
         a = self.get("/api/manual-actions")
@@ -132,9 +132,11 @@ class Wingman:
             if not enabled.get("accepted"): return enabled
             a = self.get("/api/manual-actions")
         if routine in TOKENLESS:
-            request = {"targets": list(targets or ("Platforms", "Drones"))} if routine == "spectris_farm" else {}
+            request = {}
             if routine == "spectris_farm":
-                request.update({k: v for k, v in (("prey", prey), ("max_hp", max_hp)) if v})
+                request = dict(preset or {"targets": ["Platforms", "Drones"]})
+                request.update({k: v for k, v in (("targets", targets and list(targets)), ("prey", prey),
+                                                   ("max_hp", max_hp)) if v})
             return self.post("/api/manual-actions", {"action": "start", "routine": routine, "request": request})
         context = a.get("visible_assessment_context" if routine in ("scan_nearby_unscanned", "scan_field", "auto_mine")
                         else "assessment_context") or {}

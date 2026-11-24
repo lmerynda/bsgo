@@ -589,12 +589,15 @@ class ManualAssistController:
                 rejection = rejection or "farm_targets_required"
             else:
                 assessment = {"targets": list(dict.fromkeys(chosen))}
-            # Optional: blue prey hunts Colonial NPCs; max_hp bounds what is fired at.
-            prey, max_hp = (request or {}).get("prey", "yellow"), (request or {}).get("max_hp")
-            if prey not in ("yellow", "blue") or max_hp is not None and (type(max_hp) is not int or max_hp < 1):
+            # Optional: blue prey hunts Colonial NPCs; max_hp bounds what is fired at; platform_hp
+            # is the spot's platform (Bonamist's Medium Interdiction Platform: 4250).
+            prey = (request or {}).get("prey", "yellow")
+            limits = {key: (request or {}).get(key) for key in ("max_hp", "platform_hp")}
+            if prey not in ("yellow", "blue") or any(value is not None and (type(value) is not int or value < 1)
+                                                     for value in limits.values()):
                 rejection = rejection or "farm_options_invalid"
             else:
-                assessment.update(prey=prey, **({"max_hp": max_hp} if max_hp else {}))
+                assessment.update(prey=prey, **{key: value for key, value in limits.items() if value})
         with self._lock:
             if self._closed:
                 rejection = rejection or "controller_closed"

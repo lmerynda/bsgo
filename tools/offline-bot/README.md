@@ -587,7 +587,8 @@ target checks, including `--max-hp` (default 1000). The panel's **Gemino farm** 
 `wingman start gemino_farm`) is that run with no HP limit; a panel opened during a
 blue run comes up in it.
 The panel's **Bonamist farm** mode (CLI `wingman start bonamist_farm`) is Spectris farm
-with Platforms and Drones on yellow prey under 2,000 HP: Bonamist has one platform, and
+with Platforms and Drones on yellow prey under 2,000 HP: Bonamist has one platform (a Medium
+Interdiction Platform, 4250 HP and 500 shield, sent as `platform_hp`), and
 its drones (live 2026-11-24: High-Efficiency Hunter Drones) have 1650 HP, over the
 default 1000. A panel opened during a run with that limit comes up in it.
 Lasers (G, one per side at the rear) join only once the watched target fires back:
