@@ -194,8 +194,14 @@ def map_area(image):
 
 
 def sector_point(image, sector):
-    """Where `sector`'s circle is on the open map, or None (no map, or a sector not measured yet)."""
-    place = SECTORS.get((sector or "").strip().upper())
+    """Where `sector`'s circle is on the open map, or None (no map, or a sector not measured yet).
+    `sector` may be a top-bar read with "?" letters: live, Auto-mine read Hatir as "H??R", found no
+    circle for it, skipped its reset jump and ended the run as field_dry."""
+    name = (sector or "").strip().upper()
+    if name not in SECTORS:
+        found = [known for known in SECTORS if same_sector(name, known)]
+        name = found[0] if len(found) == 1 else None
+    place = SECTORS.get(name)
     area = map_area(image) if place is not None else None
     if area is None:
         return None

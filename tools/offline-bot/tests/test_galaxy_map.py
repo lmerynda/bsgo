@@ -29,6 +29,7 @@ class GalaxyMapTests(unittest.TestCase):
         self.assertTrue(abs(x - 1526) <= 2 and y == 833, (x, y))  # the circle's radius is ~40 px
         self.assertIsNone(sector_point(live, "NUNINN"), "not measured: nothing clicked")
         self.assertIsNone(sector_point(live, None))
+        self.assertEqual(sector_point(live, "H??R"), (1152, 348), "a top-bar read with unlearnt letters")
         self.assertIsNone(sector_point(Image.new("RGB", (2560, 1440)), "HATIR"), "no map")
 
     def test_the_own_sectors_card_and_its_beacon_row(self):
