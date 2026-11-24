@@ -60,9 +60,36 @@ Every step has a timeout and a concrete failure cause (auto stop): `jump_out_of_
 3. Galaxy-map jumps to a named sector; multi-hop routing; sector positions learnt per hop.
 4. The full chain Bonamist farm → Hatir asteroid farm and back, with the event log.
 
-## Unknowns to measure live
+## Measured live (2026-11-24, 51 Bonamist, 2560 x 1440 fullscreen, explored with computer use)
 
-- The dock action: key or button, required range, what the screen shows while docking.
-- The hangar: where the ship list is, how a ship is chosen, the Launch button.
-- The galaxy map card for another sector: "Jump to: Sector / Beacon" rows, the Tylium cost,
-  red distances; the jump's charge-up and arrival dialog (Hatir's is known).
+- **Finding the outpost**: the system map (grid icon left of the radar) shows every object; a
+  hover gives name and range ("Upgraded Cylon Outpost 5484m", "Cylon Jump Beacon 5242m") and
+  our coordinates sit at its bottom ("48.2, 114.0, 2.9"). A left-click on an object selects it.
+  Coordinates mean a farm spot *can* be stored and flown to later (the user chose "user flies
+  there" for now).
+- **Dock**: select the outpost, fly at it (PageUp throttle; it was straight ahead after selecting
+  from the map), and at ~700 m a **DOCK** button appears at the top centre. One click docks at
+  once: no flight-in animation to wait for.
+- **Station**: UNDOCK at the top centre; a bottom bar Hangar / Ship Customization / Item Shop /
+  Ship Repair / Dradis Contact.
+- **Hangar**: a grid of ship thumbnails (owned and buyable: "You haven't enough merits to buy"
+  on Nidhogg). Clicking one shows its name at the panel's top left (Advanced Hel, Advanced
+  Jormung, ...). **COMMAND** under the ship picture, then a dialog "Do you really want to command
+  this ship? Ok / Cancel". After a change the UNDOCK button becomes a ~29 s countdown.
+- **Undock**: the UNDOCK button; arrival shows "Perform any action to enter the sector (will
+  enter in 10 seconds)", as after a jump.
+- **Jumps**: the galaxy map (N) names every sector. Docked, every other sector's distance is
+  red and its card has no jump rows: jumps start **in space** only (the own-sector Beacon row is
+  offered docked too). In space, an in-range sector's card lists "JUMP TO: Sector N Tylium /
+  Beacon N Tylium" (Nastrond 3.2 LY: 711 / 1209; Muninn 7.9 LY: 1769 / 3007). Hatir at 15.6 LY
+  is red with no rows: out of range, so Bonamist → Hatir needs a hop (e.g. via Muninn). A big
+  circle around the own sector marks the range.
+- **Input**: hangar and map-close clicks work as plain clicks; in-flight HUD buttons (DOCK, the
+  gear menu) and galaxy-map sector clicks needed a slow press (move, down, 0.15 s, up). Wingman's
+  own input backend already clicks the map (Auto-mine's beacon jump).
+
+## Remaining unknowns
+
+- Docked vs in space and the active ship as reads Wingman can make (station bar / HUD).
+- The jump's charge-up to another sector and the arrival point (beacon vs sector entry).
+- The Hel's loadout at Hatir (Auto-mine expects it as before).
