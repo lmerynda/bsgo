@@ -208,7 +208,7 @@ class Ship:
             try:
                 return send()
             except RuntimeError as exc:
-                if "skipped_dependency" not in str(exc) or self.canceled() or attempt == 2:
+                if "skipped_dependency" not in str(exc) or self.canceled():
                     raise
                 # An unread hull is waited for first (live 2026-11-22: a run started right after
                 # the game restarted read no hull until the new window's HUD factor was confirmed).
@@ -216,6 +216,9 @@ class Ship:
                 if snapshot is not None and self.hull_lost(snapshot):
                     event_log.emit("ship", "hull_guard", hull=self.field(snapshot, "hull_current"),
                                    maximum=self.field(snapshot, "hull_max"), floor=self.hull_floor)
+                    # Named, so the ending reads as the hull (a threat), not as a code fault.
+                    raise RuntimeError(f"hull_below_half: {exc}") from exc
+                if attempt == 2:
                     raise
 
     def hull_read(self, after):

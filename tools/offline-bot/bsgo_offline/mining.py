@@ -543,15 +543,21 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     def retried(send):
         """Live: one click was refused by the gate above (no fresh half-hull image
         at that instant) and ended a run that had mined five rocks. Try again on a
-        fresh image, twice; a stop or a real hull loss still ends it."""
+        fresh image, twice; a stop or a real hull loss still ends it.
+
+        Live 2026-11-26 in Hatir: a Colonial player wore the hull down to half while the lasers
+        worked; all three tries were refused and the run ended 'mining_select_not_delivered'
+        and was handed over as a code fault. A refusal with the hull under half ends naming it."""
         for attempt in range(3):
             try:
                 return send()
             except RuntimeError as exc:
-                if "skipped_dependency" not in str(exc) or canceled() or attempt == 2:
+                if "skipped_dependency" not in str(exc) or canceled():
                     raise
                 snapshot = fresh(time.monotonic())
                 if snapshot is not None and hull_lost(snapshot):
+                    raise RuntimeError(f"hull_below_half: {exc}") from exc
+                if attempt == 2:
                     raise
 
     def press(key):

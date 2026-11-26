@@ -50,6 +50,9 @@ class EscalationTests(unittest.TestCase):
                 with self.subTest(why=why):
                     self.assertEqual(hand.handle(end), {"started": False, "why": why})
             self.assertEqual(hand.handle(failure(cause="hull_lost"))["why"], "threat_or_death")
+            self.assertEqual(hand.handle(failure(
+                cause="RuntimeError: hull_below_half: mining_select_not_delivered: skipped_dependency"))["why"],
+                "threat_or_death")
             self.assertEqual(self.calls, [])
 
     def test_a_routine_is_handed_over_again_only_after_the_cooldown(self):

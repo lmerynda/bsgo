@@ -2,6 +2,7 @@
 import itertools
 import json
 from threading import Lock
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -822,6 +823,25 @@ class MiningTests(unittest.TestCase):
             field.observe = unreadable_hull_at_first_click
             result, _ = self.run_mining(directory, field, roam_moves=0)
             self.assertEqual(result["mined"], {"Tylium": 1}, result["reason"])
+
+    def test_a_click_refused_with_the_hull_under_half_ends_naming_the_hull(self):
+        # Live 2026-11-26 in Hatir: a Colonial player wore the hull to half under the lasers; all
+        # three selecting clicks were refused and the run ended 'mining_select_not_delivered',
+        # handed over as a code fault.
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 900,
+                                        "resource": "Tylium"}})
+            original, main = field.observe, threading.current_thread()
+            def worn_down_when_a_click_goes():
+                # The gate reads on the input thread: from its first look, the hull is under half.
+                if threading.current_thread() is not main and field.dispatcher:
+                    field.hull = 2400
+                return original()
+            field.observe = worn_down_when_a_click_goes
+            result, _ = self.run_mining(directory, field, roam_moves=0, hull_drop=10000, hull_drain=10000)
+            self.assertIn("hull_below_half", result["reason"])
+            self.assertIn("not_delivered: skipped_dependency", result["reason"])
+            self.assertEqual(result["mined"], {})
 
     def test_a_run_started_before_the_hull_reads_waits_for_it(self):
         # Live 2026-11-22: right after a game restart the hull read nothing until the new
