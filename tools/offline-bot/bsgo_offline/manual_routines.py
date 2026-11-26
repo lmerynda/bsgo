@@ -201,7 +201,8 @@ class GuardedManualRoutines:
                 recognizer_factory=self.recognizer_factory, dispatcher_factory=dispatcher,
                 profile=self.profile, expected_window_id=self.window_id, frame_size=self.frame_size,
                 expected_scene=expected_target, configuration=self.configuration, scope=self.scope,
-                safe_scene_assessed=assessment.get('safe_stopped_scene') is True, cancel_file=cancel_file)
+                safe_scene_assessed=name == 'auto_mine' or assessment.get('safe_stopped_scene') is True,
+                cancel_file=cancel_file)  # Auto-mine: no ticks; each pass still refuses a moving or half-hull view
         def frame():
             # One fresh capture (headings, scanned rocks); a pass's own source is closed by now.
             from threading import Event

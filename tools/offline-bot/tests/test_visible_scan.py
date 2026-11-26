@@ -97,7 +97,7 @@ class VisibleScanTests(unittest.TestCase):
         result=run_visible_scan_pass(directory/'run',source_factory=lambda:source,
             recognizer_factory=lambda:recognize,dispatcher_factory=dispatcher,
             profile=PROFILE,expected_window_id='42:17',frame_size=(2560,1440),
-            expected_scene={'context':{'layout':PROFILE},'hull_max':5000},
+            expected_scene=options.pop('expected_scene',{'context':{'layout':PROFILE},'hull_max':5000}),
             safe_scene_assessed=True,scope='synthetic',cancel_file=cancel,
             scene_recognizer_factory=reader,stop_when=stop_when,confirm=confirm,**options)
         return result,dispatchers
@@ -112,6 +112,13 @@ class VisibleScanTests(unittest.TestCase):
             self.assertEqual(result['visible_scan']['rows'][0]['resource'],'Water')
             self.assertTrue(all(result['shutdown'].values()))
             self.assertTrue(source.closed)
+
+    def test_a_pass_without_a_pinned_scene_scans(self):
+        # Auto-mine starts with one press and pins no scene; the live pass failed on it.
+        with scratch_directory() as directory:
+            result,_=self.run_pass(directory,SceneSource(),expected_scene=None)
+            self.assertEqual(result['state'],'recorded',result)
+            self.assertEqual(result['visible_scan']['scan_inputs_sent'],1)
 
     def test_nonasteroid_and_out_of_range_never_scan(self):
         for change in ('nonasteroid','distance'):
