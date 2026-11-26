@@ -117,6 +117,11 @@ class GuardedManualRoutines:
         return True
 
     @property
+    def supports_auto_mine(self):
+        # Its scan passes are the visible scan's.
+        return self.supports_visible_scan
+
+    @property
     def supports_spectris_farm(self):
         # Any size: slots, markers and the card are read at the measured HUD factor.
         return True

@@ -40,9 +40,9 @@ def hull_ok(current, maximum):
 
 
 # Routines armed with no scene token: they read their own images; pause, ownership and focus still gate them.
-TOKENLESS = ("npc_fight", "spectris_farm", "ship_change", "travel")
+TOKENLESS = ("npc_fight", "spectris_farm", "ship_change", "travel", "auto_mine")
 # Routines armed by a still-scene token rather than a selected target.
-VISIBLE_SCANS = ("scan_nearby_unscanned", "scan_field", "auto_mine")
+VISIBLE_SCANS = ("scan_nearby_unscanned", "scan_field")
 NAVIGATION_ROUTINES = ("approach_current_target", "scan_field", "auto_mine")
 MINING_RESOURCES = ("Tylium", "Water", "Titanium")
 FARM_TARGETS = ("Platforms", "Drones")
@@ -553,14 +553,6 @@ class ManualAssistController:
             required = ("clear_corridor", "aligned_heading", "safe_stopped_scene", "flight_point") if name == "approach_current_target" else ("safe_stopped_scene",)
             if not isinstance(assessment, dict) or any(assessment.get(key) is not True for key in required):
                 rejection = rejection or "fresh_supervisor_assessments_required"
-            if name == "auto_mine":
-                # The player's resource toggles ride along with the scene assessment.
-                chosen = request.get("resources")
-                if (not isinstance(chosen, list) or not chosen
-                        or any(item not in MINING_RESOURCES for item in chosen)):
-                    rejection = rejection or "mining_resources_required"
-                elif isinstance(assessment, dict):
-                    assessment = {**assessment, "resources": list(dict.fromkeys(chosen))}
             if name == "scan_selected" and reading and reading["distance"] > 4000:
                 rejection = rejection or "selected_target_outside_scanner_range"
         else:
@@ -631,6 +623,13 @@ class ManualAssistController:
             else:
                 assessment.update(prey=prey, **{key: value for key, value in limits.items() if value},
                                   **({"all_rockets": True} if all_rockets else {}))
+        if name == "auto_mine":
+            # The player's resource toggles. No still-scene token: the run brakes and mends itself.
+            chosen = (request or {}).get("resources")
+            if not isinstance(chosen, list) or not chosen or any(item not in MINING_RESOURCES for item in chosen):
+                rejection = rejection or "mining_resources_required"
+            else:
+                assessment = {"resources": list(dict.fromkeys(chosen))}
         if name == "ship_change":
             from .ship_change import SHIPS
             chosen = (request or {}).get("ship")

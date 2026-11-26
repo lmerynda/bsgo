@@ -841,6 +841,24 @@ class MiningTests(unittest.TestCase):
             result, _ = self.run_mining(directory, field, roam_moves=0)
             self.assertEqual(result["mined"], {"Tylium": 1}, result["reason"])
 
+    def test_a_ship_moving_at_the_start_brakes_first_and_mines(self):
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 110, "hp": 900,
+                                        "resource": "Tylium"}})
+            original = field.observe
+            def coasting():
+                # Moving at 14 m/s until the first PageDown.
+                snapshot = original()
+                if field.dispatcher and "PageDown" in field.dispatcher.keys:
+                    return snapshot
+                now = snapshot.acquired_at
+                return Snapshot(snapshot.sequence, 1, snapshot.sequence, now, now, "test", (2560, 1440),
+                                {**snapshot.fields, "speed": FieldValue(14., now)}, window_id="42:17")
+            field.observe = coasting
+            result, _ = self.run_mining(directory, field, roam_moves=0)
+            self.assertEqual(result["mined"], {"Tylium": 1}, result["reason"])
+            self.assertEqual(field.dispatcher.keys[0], "PageDown")
+
     def test_one_unreadable_frame_does_not_lose_the_target(self):
         with scratch_directory() as directory:
             field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 200, "hp": 1500,
@@ -1333,24 +1351,25 @@ class MiningRoamTests(unittest.TestCase):
 
 
 class MiningControllerTests(unittest.TestCase):
-    def test_start_needs_the_still_scene_token_and_at_least_one_resource(self):
+    def test_start_needs_only_a_resource_not_a_still_scene(self):
+        # The user: starting should be dead simple. A moving ship at half hull starts: the run
+        # brakes and mends itself.
         from bsgo_offline.manual_assist import ManualAssistController
-        from support import request, drained, snapshot
+        from support import drained, snapshot
         from test_manual_scan_toggle import wait_for
         with scratch_directory() as directory:
-            row, calls = snapshot(), []
+            row, calls = snapshot(speed=14, hull=2600), []
             def runner(name, **kwargs):
                 calls.append((name, kwargs["assessment"].get("resources")))
                 return drained()
-            runner.supports_visible_scan = True
+            runner.supports_auto_mine = True
             controller = ManualAssistController(directory, snapshot_provider=lambda: row,
                                                 runner=runner, clock=lambda: row.acquired_at + .1)
-            body = request(controller)
-            body["assessment_token"] = controller.actions_snapshot()["visible_assessment_context"]["token"]
+            self.assertIs(controller.actions_snapshot()["routines"]["auto_mine"]["ready"], True)
             for chosen in (None, [], ["Gold"]):
-                refused = controller.start_action("auto_mine", {**body, "resources": chosen})
+                refused = controller.start_action("auto_mine", {"resources": chosen})
                 self.assertEqual(refused["reason"], "mining_resources_required")
-            self.assertTrue(controller.start_action("auto_mine", {**body, "resources": ["Water", "Water"]})["accepted"])
+            self.assertTrue(controller.start_action("auto_mine", {"resources": ["Water", "Water"]})["accepted"])
             wait_for(lambda: calls)
             self.assertEqual(calls, [("auto_mine", ["Water"])])
             self.assertTrue(controller.close())

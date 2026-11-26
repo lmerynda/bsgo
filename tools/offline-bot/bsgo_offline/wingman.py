@@ -179,12 +179,14 @@ class Wingman:
                 request = {"ship": ship}
             if routine == "travel":
                 request = {"sector": sector}
+            if routine == "auto_mine" and resources:
+                request = {"resources": list(resources)}
             if routine == "spectris_farm":
                 request = dict(preset or {"targets": ["Platforms", "Drones"]})
                 request.update({k: v for k, v in (("targets", targets and list(targets)), ("prey", prey),
                                                    ("max_hp", max_hp)) if v})
             return self.post("/api/manual-actions", {"action": "start", "routine": routine, "request": request})
-        context = a.get("visible_assessment_context" if routine in ("scan_nearby_unscanned", "scan_field", "auto_mine")
+        context = a.get("visible_assessment_context" if routine in ("scan_nearby_unscanned", "scan_field")
                         else "assessment_context") or {}
         now = a.get("server_monotonic")
         if not context.get("token") or not isinstance(now, (int, float)) or now >= context.get("expires_at", 0):

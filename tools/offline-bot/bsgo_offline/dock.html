@@ -257,9 +257,10 @@ const remoteDock=globalThis.location?.protocol==='https:';
 if(remoteDock) document.body.classList.add('remote');
 const ROUTINE={scan_view:'scan_nearby_unscanned',approach:'approach_current_target',auto_scan:'auto_scan_selected',scan_field:'scan_field',auto_mine:'auto_mine',spectris_farm:'spectris_farm'};
 // Scan this view and Scan field are armed by a still view, the others by the selected target.
-const VISIBLE=['scan_nearby_unscanned','scan_field','auto_mine'];
-// Armed with no scene token: they read their own images (Spectris farm's ship is parked, not stopped by us).
-const TOKENLESS=['spectris_farm'];
+const VISIBLE=['scan_nearby_unscanned','scan_field'];
+// Armed with no scene token: they read their own images (Spectris farm's ship is parked, not stopped
+// by us; Auto-mine brakes and mends the hull itself).
+const TOKENLESS=['spectris_farm','auto_mine'];
 // Which resources Auto-mine takes: the dashboard's one selection, the same the CLI shows and sets
 // (`wingman resources`); the toggles show it and write to it.
 const MINE=['Tylium','Water','Titanium'];
@@ -485,8 +486,8 @@ async function trigger(action,source){
     }
     const bound=TOKENLESS.includes(name)?{}:name==='approach_current_target'?checks[kind]:freshToken(kind);
     if(!bound){ notice(prefix+'Waiting for a still view. Stop the ship.'); return; }
-    const request=name==='spectris_farm'?(FARM_REQUEST[mode]||{targets:farmChoice()}):TOKENLESS.includes(name)?{}
-      :{assessment_token:bound.token,supervisor_assessment,...(name==='auto_mine'?{resources:mineChoice()}:{})};
+    const request=name==='spectris_farm'?(FARM_REQUEST[mode]||{targets:farmChoice()}):name==='auto_mine'?{resources:mineChoice()}:TOKENLESS.includes(name)?{}
+      :{assessment_token:bound.token,supervisor_assessment};
     const d=await post('/api/manual-actions',{action:'start',routine:name,request});
     if(d.accepted) lastActive=name;
     notice(d.accepted?`${LABEL[name]}.`:human(d.reason||d.error));

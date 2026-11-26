@@ -1229,7 +1229,9 @@ show and set it, `wingman resources` shows it and `wingman resources Water
 Titanium` sets it, `wingman status` lists it, and a start without resources takes
 it (`start auto_mine --resources ...` sets it too). API: `GET`/`POST
 /api/mining-resources` (`{"resources": [...]}`), and `mining_resources` in
-`/api/manual-actions`. At the start of every run it reads each weapon's tooltip
+`/api/manual-actions`. Starting needs only a resource, no still-scene token or
+ticks: a moving ship brakes (PageDown) before anything else, and a hull under half
+is mended in place first. At the start of every run it reads each weapon's tooltip
 (`loadout.py`), so a changed fit counts; the mining lasers' ranges set the distances.
 - **Picking.** Scanned rocks are found by their tint (`scanned_rocks`, with dark
   Water tints too) or, when a scan pass leaves one selected, by its marker icon.

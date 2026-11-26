@@ -1324,9 +1324,6 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             dispatcher.start()
             decide("galaxy_map_closed_at_start", closed=close_galaxy())
             time.sleep(1.)
-        start = latest()
-        if field(start, "speed") != 0:
-            raise RuntimeError("stopped_ship_with_half_hull_required")
         try:
             # The sector off the top bar, for the stats per sector (stats.py).
             result["sector"] = read_sector(capture())
@@ -1336,6 +1333,12 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             dispatcher = dispatcher_factory(backend, diagnostic.journal)
             diagnostic.attach_dispatcher(dispatcher)
             dispatcher.start()
+        if field(latest(), "speed") != 0:
+            # The user: starting should be dead simple. A moving ship brakes here; a hull under
+            # half is mended at the top of the loop.
+            decide("braking_at_start", speed=field(latest(), "speed"))
+            moving_state["on"] = True
+            stop_ship()
         rewards.switch(capture, lambda x, y: click(x, y, "combat_log_tab"))
         rescanned, empty_moves, restarts = False, 0, 0
         while not canceled() and (targets is None or len(result["targets"]) < targets):

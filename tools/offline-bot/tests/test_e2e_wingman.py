@@ -30,7 +30,7 @@ def scene():
 
 class Game:
     """Stands in for a routine's body: runs until told how to end, as a real run would."""
-    supports_visible_scan = supports_spectris_farm = supports_npc_fight = True
+    supports_visible_scan = supports_spectris_farm = supports_npc_fight = supports_auto_mine = True
 
     def __init__(self):
         self.started, self.finish, self.ending, self.cancels = Event(), Event(), {}, []

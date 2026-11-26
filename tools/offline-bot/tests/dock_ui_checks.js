@@ -209,7 +209,7 @@ const scenarios={
     assert.equal(small('auto_mine'),'Ready · Water');
     posts.length=0;await click('k-auto_mine');
     const start=posts.find(row=>row.body.action==='start');
-    assert.deepEqual(start.body.request.resources,['Water']);
+    assert.deepEqual(start.body.request,{resources:['Water']},'no still-scene token: the run brakes itself');
     assert.equal(start.body.routine,'auto_mine');
     // Set from the CLI: the toggles follow on the next poll.
     S.actions={...S.actions,mining_resources:['Water','Titanium']};await poll();
