@@ -466,6 +466,10 @@ class EasyLauncher:
                 flight_point_assessed=False,stats_db=None if self.synthetic else STATS_DB)
             runner.stats_directory=self.stats_directory
             def connected(controller,server):
+                if not self.synthetic:
+                    # A run Wingman ends by itself goes to a Claude Code session (escalate.py).
+                    from .escalate import Escalation
+                    controller.on_run_end=Escalation(self.runs_root/"claude-hand-over.json").handle
                 with self._lock:
                     self._controller=controller
                     self._observation_feed=getattr(controller,'observation_feed',None)

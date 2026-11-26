@@ -91,6 +91,29 @@ class WingmanTests(unittest.TestCase):
         self.assertTrue(self.game.started.wait(2))
         return reply
 
+    def test_a_run_that_fails_by_itself_is_handed_to_claude_and_a_user_stop_is_not(self):
+        from bsgo_offline.escalate import Escalation
+        launched = []
+        hand = Escalation(self.events / "hand-over.json", running=lambda: False,
+                          launch=lambda command, cwd: launched.append(command) or "backgrounded")
+        self.controller.on_run_end = hand.handle
+        self.start_farm()
+        self.assertTrue(self.wingman.stop("spectris_farm")["accepted"])
+        self.wait_for_idle()
+        self.game.started.clear(); self.game.finish.clear()
+        reply = self.wingman.start("auto_mine", resources=["Water"])
+        self.assertTrue(reply["accepted"], reply)
+        self.assertTrue(self.game.started.wait(2))
+        self.game.end(reason="no_rocks_in_view")
+        self.wait_for_idle()
+        deadline = time.monotonic() + 3
+        while not launched and time.monotonic() < deadline:
+            time.sleep(.02)
+        (command,) = launched  # the user's stop of the farm started nothing
+        self.assertIn("--bg", command)
+        self.assertIn("Routine: auto_mine.", command[-1])
+        self.assertIn("skipped", [row["kind"] for row in self.logged() if row["source"] == "escalation"])
+
     def test_a_run_shows_as_running_until_it_ends_then_its_switch_is_off(self):
         self.start_farm()
         self.assertEqual(self.owner()["owner"], "spectris_farm")

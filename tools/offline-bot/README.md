@@ -802,6 +802,26 @@ After a code change, `restart-dashboard.ps1` restarts the dashboard and panel
 like the desktop shortcut and reports the phase. It refuses while a routine owns
 game input unless `-Force` is given; a forced kill can leave G or F toggled on.
 
+### Hand-over to Claude Code when a run fails
+
+When Wingman ends a run by itself, the dashboard hands the run to Claude Code
+([escalate.py](bsgo_offline/escalate.py)). The run's `run_ended` starts a named
+background session: `claude --bg --name "Wingman: <routine> <cause>" --permission-mode auto`,
+in the repo, on the signed-in user's subscription. That session reads the event log
+(`wingman log --why --run <id>`), the run folder and a fresh shot. It fixes Wingman with a test
+and commits (never pushes), and restarts the dashboard. It puts the game right where Wingman's
+commands can (a map left open, UI Scale). It starts the routine again at most once, and only
+where it is safe. It ends with a report. `claude agents` lists the sessions, and
+`claude attach <id>` opens one to read or continue it.
+
+Handed over: Auto-mine, the farms, Auto-fight, Scan field, travel and ship change.
+Not handed over: a stop or pause by the user; an ending by threat or death (`hostile_near`,
+`under_attack`, `hull_lost`, a retreat), since no code fixes an overrun sector; a routine handed
+over in the last 15 minutes; more than 6 a day; or while an earlier hand-over is still working.
+Each decision is in the event log (`escalation started|skipped|failed`).
+`wingman handover [on|off]` shows or sets the switch, today's count and the last sessions
+(`claude-hand-over.json` in the runs folder).
+
 ### Wingman on a phone with Tailscale
 
 Keep the game and Wingman running on the Windows PC. The phone must be connected

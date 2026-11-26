@@ -8,6 +8,7 @@ panel applies (pause, ownership, still-scene tokens, delivery gates) still hold.
   python -m bsgo_offline.wingman fit | retry | enable | pause
   python -m bsgo_offline.wingman repair [on|off]            # show or set auto-repair (every farm)
   python -m bsgo_offline.wingman restock [on|off]           # show or set rocket ammo restock (every farm)
+  python -m bsgo_offline.wingman handover [on|off]          # show or set: failed runs go to a Claude Code session
   python -m bsgo_offline.wingman resources [Water Titanium]  # show or set what Auto-mine takes
   python -m bsgo_offline.wingman start scan_selected [--wait 20]
   python -m bsgo_offline.wingman start gemino_farm      # Spectris farm on blue NPCs of any HP
@@ -100,6 +101,14 @@ class Wingman:
         if state:
             return self.post("/api/ammo-restock", {"enabled": state == "on"})
         return self.get("/api/ammo-restock")
+
+    def handover(self, state=None):
+        """Show or set the hand-over of failed runs to Claude Code (escalate.py)."""
+        from .escalate import Escalation
+        hand = Escalation(Path(self.get("/api/startup")["runs_root"]) / "claude-hand-over.json")
+        data = hand.set_enabled(state == "on") if state else hand.state()
+        return {**data, "sessions": data["sessions"][-3:],
+                "open": "claude agents lists the sessions; claude attach <id> opens one"}
 
     def resources(self, names=None):
         """The resources Auto-mine takes, the dashboard's one selection (the panel's toggles show
@@ -259,6 +268,8 @@ def main(argv=None):
                                           help="auto-repair on or off; none: show")
     sub.add_parser("restock").add_argument("state", nargs="?", choices=("on", "off"),
                                            help="rocket ammo restock on or off; none: show")
+    sub.add_parser("handover").add_argument("state", nargs="?", choices=("on", "off"),
+                                            help="hand failed runs to Claude Code on or off; none: show")
     sub.add_parser("resources").add_argument("names", nargs="*", choices=("Tylium", "Water", "Titanium"),
                                              metavar="RESOURCE", help="Tylium, Water, Titanium; none: show")
     sub.choices["start"].add_argument("--targets", nargs="+", choices=("Platforms", "Drones"),
@@ -293,6 +304,7 @@ def main(argv=None):
     elif args.command == "resources": out = w.resources(args.names)
     elif args.command == "repair": out = w.repair(args.state)
     elif args.command == "restock": out = w.restock(args.state)
+    elif args.command == "handover": out = w.handover(args.state)
     elif args.command == "switch": out = w.switch(args.activity)
     elif args.command == "jump": out = w.jump(args.sector)
     elif args.command == "stop": out = {k: v for k, v in w.stop(args.routine).items() if k != "state"}

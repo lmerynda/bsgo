@@ -176,6 +176,8 @@ class ManualAssistController:
         self.focus_handover_capability = focus_handover_capability or focus_handover
         self.wheel_point_description = wheel_point_description
         self.selection_track_provider = selection_track_provider
+        # Called on its own thread with each run_ended detail (escalate.py hands failures to Claude Code).
+        self.on_run_end = None
         # The F11 toggle is the scan aid while the player flies (flying_scan).
         self._toggle = SelectedScanToggle(require_stopped=False)
         self._toggle_stop = Event()
@@ -788,11 +790,12 @@ class ManualAssistController:
                     "result": {"state": terminal, "reason": reason, "stop": stop, "stopped_by": cancel_text,
                                "cause": cause, "probe_evidence": plain(result)}, "error": driver_error or error}
                 ended = self._last[job["name"]]
-                event_log.emit("controller", event_log.RUN_END, job["id"], stop=stop, cause=cause,
+                detail = dict(stop=stop, cause=cause,
                     routine=job["name"], state=terminal, reason=reason, error=ended["error"],
                     stopped_by=cancel_text, routine_state=result.get("state"), routine_reason=result.get("reason"),
                     input_acknowledged=job["input_acknowledged"], clean=clean, shutdown=result.get("shutdown"),
                     ownership="released" if clean else "kept: cleanup unresolved")
+                event_log.emit("controller", event_log.RUN_END, job["id"], **detail)
                 if clean:
                     if job.get("toggle_request_id"):
                         self._toggle.record_result(job["toggle_request_id"],delivered=job["input_acknowledged"])
@@ -800,6 +803,10 @@ class ManualAssistController:
                         self._job = None
                 else:
                     job["state"] = "faulted"
+            if callable(self.on_run_end):
+                Thread(target=self.on_run_end, args=({**plain(detail), "run_id": job["id"],
+                       "run_folder": str(Path(job["status_path"]).parent) if job.get("status_path") else None},),
+                       daemon=True, name="run-end-hand-over").start()
 
     def _run_toggle(self, context, assessment, stop_event):
         try:
