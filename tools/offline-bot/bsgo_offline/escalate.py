@@ -103,8 +103,8 @@ class Escalation:
 
     @staticmethod
     def _launch(command, cwd):
-        done = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=120,
-                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        done = subprocess.run(command, cwd=cwd, capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if done.returncode:
             raise RuntimeError((done.stderr or done.stdout or "").strip()[-300:] or f"exit {done.returncode}")
         return done.stdout
@@ -112,7 +112,7 @@ class Escalation:
     def _running(self):
         """Whether a hand-over session is still working (`claude agents --json`)."""
         try:
-            done = subprocess.run([str(self.claude), "agents", "--json"], capture_output=True, text=True,
+            done = subprocess.run([str(self.claude), "agents", "--json"], capture_output=True, encoding="utf-8", errors="replace",
                                   timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             rows = json.loads(done.stdout or "[]")
         except (OSError, ValueError, subprocess.SubprocessError):

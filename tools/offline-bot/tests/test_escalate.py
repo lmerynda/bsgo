@@ -1,4 +1,5 @@
 """Failed runs go to a Claude Code session (escalate.py): what is handed over, and the guards."""
+import sys
 import unittest
 
 from support import scratch_directory
@@ -86,6 +87,13 @@ class EscalationTests(unittest.TestCase):
             hand = self.hand(directory, fail=True)
             self.assertEqual(hand.handle(failure())["why"], "launch_failed")
             self.assertEqual(hand.state()["count"], 0, "a launch that failed is not counted")
+
+
+    def test_the_sessions_utf8_output_is_kept_as_written(self):
+        # Live: claude.exe's "backgrounded · 95d768fb" was stored as "backgrounded Â· 95d768fb".
+        out = Escalation._launch([sys.executable, "-c", "import sys; sys.stdout.buffer.write("
+                                  "'backgrounded \u00b7 95d768fb za\\u017c\\u00f3\\u0142\\u0107'.encode('utf-8'))"], REPO)
+        self.assertEqual(out, "backgrounded · 95d768fb zażółć")
 
 
 if __name__ == "__main__":
