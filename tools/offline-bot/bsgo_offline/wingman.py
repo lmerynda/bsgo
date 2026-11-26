@@ -59,6 +59,29 @@ FARMS = {
 }
 
 
+SHELL_MENUS = ("searchhost.exe", "startmenuexperiencehost.exe")
+
+
+def shell_menu_in_front():
+    """Whether the Windows Start or Search menu holds the foreground."""
+    import ctypes
+    from ctypes import wintypes
+    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), ctypes.byref(pid))
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    process = kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not process:
+        return False
+    try:
+        name, size = ctypes.create_unicode_buffer(512), wintypes.DWORD(512)
+        if not kernel32.QueryFullProcessImageNameW(process, 0, name, ctypes.byref(size)):
+            return False
+        return Path(name.value).name.lower() in SHELL_MENUS
+    finally:
+        kernel32.CloseHandle(process)
+
+
 class Wingman:
     def __init__(self, port=None):
         self.base = dashboard_url(port)
@@ -130,6 +153,11 @@ class Wingman:
         user32 = ctypes.windll.user32
         # Live, one try half a second after the request was sometimes refused: retry for ~3 s.
         for _ in range(6):
+            if shell_menu_in_front():
+                # Live: an open Start/Search menu kept the front through every try below and
+                # refused the start. Escape only closes that menu.
+                user32.keybd_event(0x1B, 0, 0, 0); user32.keybd_event(0x1B, 0, 2, 0)
+                time.sleep(.3)
             # A synthetic Alt tap lets a background process take the foreground.
             user32.keybd_event(0x12, 0, 0, 0); user32.keybd_event(0x12, 0, 2, 0)
             user32.SetForegroundWindow(hwnd)
