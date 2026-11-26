@@ -57,6 +57,18 @@ class HudScaleTests(unittest.TestCase):
                 self.assertAlmostEqual(scale, expected, delta=.003)
                 self.assertIn("card00", evidence["anchors"])
 
+    def test_a_hud_at_half_size_is_measured(self):
+        # Live 2026-11-26: the game ran at 0.54, under the old 0.6 floor, and no hull or speed read.
+        native = image("oct12-native-squad.png")
+        for factor in (.54, .5):
+            with self.subTest(factor=factor):
+                small = native.resize((round(native.width * factor), round(native.height * factor)), Image.LANCZOS)
+                scale, evidence = detect_scale(small)
+                self.assertAlmostEqual(scale, factor, delta=.01)
+                self.assertIn("card00", evidence["anchors"])
+        tiny = native.resize((round(native.width * .45), round(native.height * .45)), Image.LANCZOS)
+        self.assertIsNone(detect_scale(tiny)[0])
+
     def test_red_bars_alone_anchor_the_scale_when_energy_is_empty(self):
         scale, evidence = detect_scale(image("oct25-4k-no-energy.png"))
         self.assertAlmostEqual(scale, MEASURED, delta=.003)
