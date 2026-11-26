@@ -43,7 +43,7 @@ ANCHORS = ([("red", 120 + COLUMN_OFFSET * c, 91 + ROW_PITCH * r, f"card{c}{r}") 
            + [("teal", 121 + COLUMN_OFFSET * c, 111 + ROW_PITCH * r, f"card{c}{r}") for c in (0, 1) for r in range(5)]
            + [("red", 922, 91, "target"), ("teal", 922, 111, "target")])
 TEAL_CORNERS = {(x, y) for colour, x, y, _ in ANCHORS if colour == "teal"}
-SCALES = (.5, 2.4)  # live 2026-11-26: the game ran at 0.54 and nothing read
+SCALES = (.6, 2.4)
 MIN_RUN = 24                  # px: shortest bar row accepted at any scale
 THRESHOLDS = (140, 160, 180)
 DIGITS = "0123456789/%"
