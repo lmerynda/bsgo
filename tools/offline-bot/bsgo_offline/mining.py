@@ -1333,12 +1333,19 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             dispatcher = dispatcher_factory(backend, diagnostic.journal)
             diagnostic.attach_dispatcher(dispatcher)
             dispatcher.start()
-        if field(latest(), "speed") != 0:
+        speed = field(latest(), "speed")
+        if speed != 0:
             # The user: starting should be dead simple. A moving ship brakes here; a hull under
-            # half is mended at the top of the loop.
-            decide("braking_at_start", speed=field(latest(), "speed"))
-            moving_state["on"] = True
-            stop_ship()
+            # half is mended at the top of the loop. Live 2026-11-26, right after a dashboard
+            # restart the speed did not read on a stopped ship, and waiting for a 0 ended the run
+            # (stop_not_observed): unread, one PageDown (nothing when stopped) and on; scan passes
+            # still wait for a still view.
+            decide("braking_at_start", speed=speed)
+            if type(speed) in (int, float):
+                moving_state["on"] = True
+                stop_ship()
+            else:
+                press("PageDown")
         rewards.switch(capture, lambda x, y: click(x, y, "combat_log_tab"))
         rescanned, empty_moves, restarts = False, 0, 0
         while not canceled() and (targets is None or len(result["targets"]) < targets):
