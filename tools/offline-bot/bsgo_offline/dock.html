@@ -371,6 +371,22 @@ function routines(){ return actions?.routines||{}; }
 function activeRoutine(){ const r=routines(); return owner() || Object.keys(r).find(n=>r[n]?.active===true) || null; }
 function context(kind){ return kind==='visible'?actions?.visible_assessment_context:actions?.assessment_context; }
 function hudMismatch(){ return connected() && game?.hud_layout?.status==='mismatch'; }
+// Why Wingman cannot read the game's HUD, in words the player can act on, or null.
+// Live 2026-11-26: the game's UI Scale was at 50% and the panel only said "Fresh stopped scene required".
+function hudProblem(){
+  if(!connected()) return null;
+  const f=actions?.current_observation?.fields||{}, h=f.hud_scale?.value||{};
+  if(h.reason==='hud_too_small'||h.reason==='hud_too_large'){
+    const size=h.reason==='hud_too_small'?'small':'large', x=typeof h.measured==='number'?` (${h.measured.toFixed(2)}×)`:'';
+    return {title:`HUD too ${size}`,line:`Unable to read the HUD: it is too ${size}${x}. In the game: Options → Video → UI Scale (150% for mining).`};
+  }
+  if(hudMismatch()) return {title:'HUD scale changed',line:human('hud_layout_mismatch')};
+  // A missed card on one frame is common (a bright rock behind it); only a hull that does not read either counts.
+  if(f.hull_current?.valid!==false) return null;
+  if(h.reason==='hud_bars_inconsistent') return {title:'Calibration error',line:'Calibration error: the HUD bars do not line up. Clear anything covering the top-left of the game, and check UI Scale (150% for mining).'};
+  if(h.reason==='own_ship_card_not_found') return {title:'Unable to read HUD',line:'Unable to read the HUD: your ship card (top left) is not visible. Undock, and keep the top-left corner clear.'};
+  return null;
+}
 function now(){ return typeof actions?.server_monotonic==='number'?actions.server_monotonic:null; }
 
 function bindCheck(){
@@ -391,11 +407,13 @@ function expireChecks(){
 
 // Other window sizes: the startup calibration measures the HUD scale; routines
 // with scaled readers then run, the rest still need 2560 × 1440.
+function knownSize(){ const size=startup?.game?.client_size; return !!size && SIZES.includes(size.join('x')); }
 function anySize(name){ return (startup?.game?.startup_layout?.scaled_routines||[]).includes(name); }
 function calibrated(){ const l=startup?.game?.startup_layout; return l?.control_supported!==false || l?.calibration?.method==='measured_hud_scale'; }
 function sizeBlock(name){
   if(startup?.game?.startup_layout?.control_supported!==false) return null;
-  if(!anySize(name)) return {ok:false,why:human('game_client_dimensions_not_control_validated')};
+  if(!anySize(name)){ const size=startup?.game?.client_size;
+    return {ok:false,why:(knownSize()?'':`Unknown resolution ${size?size.join(' × '):''}: `)+human('game_client_dimensions_not_control_validated')}; }
   if(!calibrated()) return {ok:false,why:'Calibrating the HUD. Keep your ship card visible.'};
   return null;
 }
@@ -406,6 +424,7 @@ function readiness(action){
   if(name==='spectris_farm' && mode==='spectris' && !farmChoice().length) return {ok:false,why:'Pick what to fire at.'};
   if(!connected()) return {ok:false,why:'Waiting for the game.'};
   const blocked=sizeBlock(name); if(blocked) return blocked;
+  const hud=hudProblem(); if(hud) return {ok:false,why:hud.line};
   const paused=control().enabled!==true || actions?.paused!==false;
   if(paused && !autoEnable()) return {ok:false,why:control().global_pause_present?'A pause switch is on. Use Enable actions.':'Enable actions first.'};
   if(actions?.actual_mode!=='manual' || actions?.mode_pending) return {ok:false,why:human('manual_mode_required')};
@@ -696,6 +715,7 @@ function npcReadiness(){
   if(active==='npc_fight') return {ok:true,running:true};
   if(!connected()) return {ok:false,why:'Waiting for the game.'};
   const blocked=sizeBlock('npc_fight'); if(blocked) return blocked;
+  const hud=hudProblem(); if(hud) return {ok:false,why:hud.line};
   const paused=control().enabled!==true || actions?.paused!==false;
   if(paused && !autoEnable()) return {ok:false,why:control().global_pause_present?'A pause switch is on. Use Enable actions.':'Enable actions first.'};
   if(actions?.actual_mode!=='manual' || actions?.mode_pending) return {ok:false,why:human('manual_mode_required')};
@@ -746,8 +766,8 @@ function render(){
     line=human(startup?.reason)||'Open the game window.';
     if(startup?.retry_available && !connecting) act={kind:'retry',text:'Find game window'};
   } else if(layout?.control_supported===false && !(layout.scaled_routines||[]).length){
-    tone='warn'; mark='i'; title='Watching only';
-    const size=startup?.game?.client_size; line=`The game window is ${size?size.join(' × '):'an unsupported size'}. Actions need 2560 × 1440.`;
+    const size=startup?.game?.client_size; tone='warn'; mark='i'; title=knownSize()?'Watching only':'Unknown resolution';
+    line=`${knownSize()?'The':'Unknown resolution: the'} game window is ${size?size.join(' × '):'an unsupported size'}. Actions need 2560 × 1440.`;
     act={kind:'fit',text:'Fit game to 2560 × 1440'};
   } else if(layout?.control_supported===false && !calibrated()){
     tone='warn'; mark='…'; title='Calibrating HUD';
@@ -770,8 +790,8 @@ function render(){
     tone='warn'; mark='II'; title='Actions paused'; line=remoteDock?'Enable actions to resume.':'Nothing acts until you enable actions. F8 pauses again.';
     act={kind:'enable',text:'Enable actions',disabled:!ctl.acknowledgment_token};
   } else { tone='ok'; mark='✓'; title='Ready'; line=READY_LINE[mode]; }
-  // A rescaled in-game HUD makes every reading look absent; name the real cause.
-  if(hudMismatch()){ tone='warn'; mark='!'; if(!active) title='HUD scale changed'; line=human('hud_layout_mismatch'); }
+  // An unreadable HUD makes every reading look absent; name the real cause, also over a run.
+  const hud=hudProblem(); if(hud){ tone='warn'; mark='!'; if(!active) title=hud.title; line=hud.line; }
   $('badge').className='badge '+tone; $('badge').textContent=mark; $('title').textContent=title; $('line').textContent=line;
   const sa=$('stateaction'); sa.hidden=!act; if(act){ sa.textContent=act.text; sa.dataset.kind=act.kind; sa.disabled=!!act.disabled||inFlight; }
   // Two sizes are supported: 2560 × 1440 windowed (Wingman can fit it exactly) and 4K full screen.

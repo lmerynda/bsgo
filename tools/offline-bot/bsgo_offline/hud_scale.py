@@ -115,21 +115,36 @@ def fits(bar, anchor, scale, slack):
             and abs((bottom - top + 1) / scale - BAR_HEIGHT) <= 4)
 
 
+# Searched only to name a HUD outside SCALES: live 2026-11-26 the game's UI Scale was at 50%,
+# the HUD measured 0.54 and the panel said nothing clearer than "Fresh stopped scene required".
+OUTSIDE = (.3, 3.5)
+
+
 def detect_scale(image):
     """The HUD factor relative to the native large HUD, with its evidence, or a reason.
 
     A rough factor comes from the own card's bars, searched in the corner; each
     other anchor is then looked for in a small window around where that factor
-    puts it, and all corners found refine the factor.
+    puts it, and all corners found refine the factor. A card found only outside
+    SCALES is reported as hud_too_small / hud_too_large with its `measured` factor.
     """
+    scale, evidence = _detect(image, SCALES)
+    if scale is None and evidence["reason"] == "own_ship_card_not_found":
+        wide, _ = _detect(image, OUTSIDE)
+        if wide is not None and not SCALES[0] <= wide <= SCALES[1]:
+            return None, {"reason": "hud_too_small" if wide < SCALES[0] else "hud_too_large", "measured": wide}
+    return scale, evidence
+
+
+def _detect(image, scales):
     rgb = np.asarray(image.convert("RGB"))
-    corner = rgb[:round(150 * SCALES[1]), :round(320 * SCALES[1])]
+    corner = rgb[:round(150 * scales[1]), :round(320 * scales[1])]
     own = find_bars(corner)
     guesses = []
     for bar in own:
         for anchor in (a for a in ANCHORS if a[3] == "card00"):
             sx, sy = bar[1] / anchor[1], bar[2] / anchor[2]
-            if (bar[0] == anchor[0] and SCALES[0] <= sx <= SCALES[1] and abs(sx - sy) <= .03 * sx
+            if (bar[0] == anchor[0] and scales[0] <= sx <= scales[1] and abs(sx - sy) <= .03 * sx
                     and fits(bar, anchor, (sx + sy) / 2, 3)):
                 guesses.append((sx + sy) / 2)
     if not guesses:
@@ -525,6 +540,7 @@ class HudScaleTracker:
         return {"scale": published,
                 "status": "confirmed" if confirmed else "confirming" if self._history else "unverified",
                 "reason": None if confirmed else evidence.get("reason") or "hud_scale_confirming",
+                "measured": None if confirmed else evidence.get("measured"),
                 "frame_scale": scale, "detections": len(self._history), "reach": reach,
                 "required": self.REQUIRED, "anchors": evidence.get("anchors")}
 

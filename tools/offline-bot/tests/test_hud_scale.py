@@ -57,6 +57,16 @@ class HudScaleTests(unittest.TestCase):
                 self.assertAlmostEqual(scale, expected, delta=.003)
                 self.assertIn("card00", evidence["anchors"])
 
+    def test_a_hud_outside_the_supported_scales_is_named_with_its_factor(self):
+        # Live 2026-11-26: the game's UI Scale at 50% drew the HUD at 0.54; the panel said nothing clearer.
+        native = image("oct12-native-squad.png")
+        small = native.resize((round(native.width * .54), round(native.height * .54)), Image.LANCZOS)
+        scale, evidence = detect_scale(small)
+        self.assertIsNone(scale)
+        self.assertEqual(evidence["reason"], "hud_too_small")
+        self.assertAlmostEqual(evidence["measured"], .54, delta=.01)
+        self.assertAlmostEqual(detect_scale(native)[0], 1., delta=.003)
+
     def test_red_bars_alone_anchor_the_scale_when_energy_is_empty(self):
         scale, evidence = detect_scale(image("oct25-4k-no-energy.png"))
         self.assertAlmostEqual(scale, MEASURED, delta=.003)

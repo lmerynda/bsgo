@@ -196,6 +196,28 @@ const scenarios={
     assert.deepEqual(posts,[{url:'/api/auto-repair',body:{enabled:true}}]);
     await poll();assert.equal(el('auto-repair').checked,true);
   },
+  async an_unreadable_hud_is_named_and_blocks_starts(){
+    // Live 2026-11-26: UI Scale at 50%; the panel only said "Fresh stopped scene required".
+    const hud=(reason,hull,extra={})=>readyActions({mining_resources:['Tylium'],
+      routines:{...readyActions().routines,auto_mine:{...idleRoutine},spectris_farm:{...idleRoutine}},
+      current_observation:{fields:{hud_scale:{valid:true,value:{scale:null,status:'unverified',reason,...extra}},
+        hull_current:hull?{valid:true,value:5005}:{valid:false,value:null}}}});
+    await boot(connected(),hud('hud_too_small',false,{measured:.5413}));
+    let s=status();assert.equal(s.title,'HUD too small');
+    assert.equal(s.line,'Unable to read the HUD: it is too small (0.54×). In the game: Options → Video → UI Scale (150% for mining).');
+    assert.equal(small('auto_mine'),s.line);
+    posts.length=0;await click('k-auto_mine');
+    assert.equal(posts.some(row=>row.body.action==='start'),false,'no run starts on an unreadable HUD');
+    S.actions=hud('hud_too_large',true,{measured:3.1});await poll();
+    assert.equal(status().title,'HUD too large');assert.match(status().line,/too large \(3\.10×\)/);
+    S.actions=hud('hud_bars_inconsistent',false);await poll();
+    assert.equal(status().title,'Calibration error');assert.match(small('auto_mine'),/^Calibration error: /);
+    S.actions=hud('own_ship_card_not_found',false);await poll();
+    assert.equal(status().title,'Unable to read HUD');assert.match(small('auto_mine'),/ship card \(top left\) is not visible/);
+    // A card missed while the hull still reads (a bright rock behind it) is no error.
+    S.actions=hud('own_ship_card_not_found',true);await poll();
+    assert.equal(status().title,'Ready');assert.equal(small('auto_mine'),'Ready · Tylium');
+  },
   async mining_needs_a_resource_and_sends_the_chosen_ones(){
     // The toggles show the dashboard's one selection (the CLI's too) and write to it.
     await boot(connected(),readyActions({mining_resources:['Tylium'],routines:{...readyActions().routines,auto_mine:{...idleRoutine}}}));
@@ -231,8 +253,9 @@ const scenarios={
     const startup=connected({enabled:false,paused:true,acknowledgment_token:'ack-1'});
     startup.game={startup_layout:{control_supported:false},client_size:[1920,1080]};
     await boot(startup,readyActions({paused:true}));
-    const s=status();assert.equal(s.title,'Watching only');assert.equal(s.act,'Fit game to 2560 × 1440');assert.match(s.line,/1920 × 1080/);
-    assert.equal(small('scan_view'),'Actions need the game at 2560 × 1440.');assert.equal(el('checksec').hidden,true);
+    const s=status();assert.equal(s.title,'Unknown resolution');assert.equal(s.act,'Fit game to 2560 × 1440');
+    assert.match(s.line,/^Unknown resolution: the game window is 1920 × 1080/);
+    assert.equal(small('scan_view'),'Unknown resolution 1920 × 1080: Actions need the game at 2560 × 1440.');assert.equal(el('checksec').hidden,true);
     assert.equal(el('rows').textContent,'Asteroids you scan will be listed here.');
     assert.equal(posts.length,0,'polling never resizes the game');
     await click('stateaction');

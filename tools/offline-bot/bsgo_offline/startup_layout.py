@@ -135,9 +135,13 @@ class StartupHudRecognizer:
             scale = status['scale']
             # Native only within NATIVE_BAND: live 2026-11-22, a HUD set to 1.0099 counted as native
             # under the 2% change band, and the fixed boxes, 3 px off, read no hull or speed.
-            if self.layout.control_supported and (scale is None or abs(scale - 1) <= NATIVE_BAND):
+            # A HUD found too small or too large keeps its reason for the panel (hud_scale.OUTSIDE).
+            outside = status.get('reason') in ('hud_too_small', 'hud_too_large')
+            if self.layout.control_supported and not outside and (scale is None or abs(scale - 1) <= NATIVE_BAND):
                 scale = None
-                status = {**status, 'scale': 1., 'status': 'native', 'reason': None}
+                # Unmeasured, the reason stays: the panel names it when the hull does not read either.
+                status = {**status, 'scale': 1., 'status': 'native',
+                          'reason': status.get('reason') if scale is None else None}
             scale_field = FieldValue(status, sample.acquired_at)
             if scale is not None:
                 scaled = self.scaled.read(source_image, scale)
