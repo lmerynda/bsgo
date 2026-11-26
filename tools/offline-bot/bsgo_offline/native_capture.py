@@ -125,8 +125,15 @@ class _Win32:
             ("ReleaseDC", integer, [handle, handle]),
             ("GetSystemMetrics", integer, [integer]),
             ("SetThreadDpiAwarenessContext", handle, [handle]),
+            ("ShowWindow", boolean, [handle, integer]),
         ]:
             _prototype(self.user32, name, result, args)
+        self.kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        for name, result, args in [
+            ("OpenProcess", handle, [uint, boolean, uint]), ("CloseHandle", boolean, [handle]),
+            ("QueryFullProcessImageNameW", boolean, [handle, uint, ctypes.c_wchar_p, ctypes.POINTER(uint)]),
+        ]:
+            _prototype(self.kernel32, name, result, args)
         for name, result, args in [
             ("CreateCompatibleDC", handle, [handle]),
             ("CreateCompatibleBitmap", handle, [handle, integer, integer]),
@@ -186,11 +193,8 @@ class _Win32:
     def ensure_unoccluded(self, geometry: WindowGeometry) -> None:
         # Sparse checks catch common overlapping windows, not every overlay or
         # compositor condition. The resulting image still needs recognition.
-        width, height = geometry.client_size
         x, y = geometry.screen_origin
-        positions = {(x, y), (x + width - 1, y), (x, y + height - 1),
-                     (x + width - 1, y + height - 1), (x + width // 2, y + height // 2)}
-        for px, py in positions:
+        for px, py in self._sampled_points(geometry):
             hit = self.user32.WindowFromPoint(_POINT(px, py))
             root = self.user32.GetAncestor(hit, 2) if hit else None
             if root != geometry.hwnd:
@@ -201,6 +205,47 @@ class _Win32:
                     self.user32.GetWindowTextW(root, title, len(title))
                 raise NativeCaptureError(f"Target client rectangle is occluded at a sampled point "
                                          f"({px - x}, {py - y}) by '{title.value or 'an untitled window'}'")
+
+    def _sampled_points(self, geometry: WindowGeometry):
+        width, height = geometry.client_size
+        x, y = geometry.screen_origin
+        return {(x, y), (x + width - 1, y), (x, y + height - 1),
+                (x + width - 1, y + height - 1), (x + width // 2, y + height // 2)}
+
+    def _program(self, window) -> str:
+        pid = ctypes.c_uint32()
+        if not self.user32.GetWindowThreadProcessId(window, ctypes.byref(pid)) or not pid.value:
+            return ""
+        process = self.kernel32.OpenProcess(0x1000, False, pid.value)  # query limited information
+        if not process:
+            return ""
+        try:
+            size = ctypes.c_uint32(1024)
+            path = ctypes.create_unicode_buffer(size.value)
+            if not self.kernel32.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size)):
+                return ""
+            return os.path.basename(path.value).lower()
+        finally:
+            self.kernel32.CloseHandle(process)
+
+    def minimize_covering(self, geometry: WindowGeometry, programs=("rustdesk.exe",)) -> list[str]:
+        """Minimize, without taking focus, windows of `programs` covering a sampled point of the
+        game. Live 2026-11-26: RustDesk's always-on-top connection panel (the user plays remotely
+        from the phone) sat over the game's top-right corner, and every start waited on it until
+        it expired. Its own minimize keeps the session; a click under it could hit Disconnect.
+        Other windows are left alone: they still block."""
+        names = []
+        for px, py in self._sampled_points(geometry):
+            hit = self.user32.WindowFromPoint(_POINT(px, py))
+            root = self.user32.GetAncestor(hit, 2) if hit else None
+            if root and root != geometry.hwnd and self._program(root) in programs:
+                self.user32.ShowWindow(root, 7)  # SW_SHOWMINNOACTIVE
+                length = self.user32.GetWindowTextLengthW(root)
+                title = ctypes.create_unicode_buffer(max(1, length + 1))
+                if length:
+                    self.user32.GetWindowTextW(root, title, len(title))
+                names.append(title.value)
+        return names
 
     def capture_rgb(self, geometry: WindowGeometry) -> bytes:
         from PIL import Image

@@ -334,7 +334,16 @@ def native_binding(hwnd, pid, profile, *, allow_focus_handover=False):
     def unoccluded(actual):
         # Geometry is in physical pixels; hit-testing must use the same space.
         with api.dpi_context():
-            api.ensure_unoccluded(actual)
+            try:
+                api.ensure_unoccluded(actual)
+            except Exception:
+                # A remote-desktop panel over the game is minimized, then the guard decides again.
+                cleared = api.minimize_covering(actual)
+                if not cleared:
+                    raise
+                event_log.emit("launcher", "covering_window_minimized", windows=cleared)
+                time.sleep(.3)
+                api.ensure_unoccluded(actual)
     handover = ExactWindowHandover(geometry,inspect=lambda h,p:inspect_window(h,expected_pid=p),
         foreground=api.foreground_hwnd,focus=focus,unoccluded=unoccluded)
     def source(interval, *, action=True):
