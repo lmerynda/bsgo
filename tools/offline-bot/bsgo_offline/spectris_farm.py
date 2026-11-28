@@ -39,6 +39,12 @@ toggle: live in Gemino (2026-11-13), F with rockets firing turned them all off, 
 second F locked them on the new selection while the old target's rockets still landed.
 So F goes again whenever the first left no rocket firing.
 
+Squad (Hatir, 2026-11-28): farming beside squadmates, each look also reads their "select their
+target" buttons (squad_targets.py) on the same frame. Their targets come first, ahead of the
+markers: one click on the button selects it, and the card checks are the same as for a marker
+(HP limit, rocket range, rockets in flight). A squadmate's target that could not be used is
+passed over for `pass_seconds`. Out of a squad there are no buttons and nothing changes.
+
 Prey "blue" selects blue markers (live in Gemino: Elite Vipers among the
 asteroids). Contacts use the same marker, range, target-card and arc checks.
 
@@ -68,6 +74,7 @@ from .ammo_restock import AmmoRestock
 from .auto_repair import AutoRepair
 from .program import Program, run_program
 from .spectris_vision import hostile_markers
+from .squad_targets import read_squad_targets
 from .weapon_slots import SIDES, side_states, slot_states
 
 PLATFORM_HP = 1250
@@ -134,6 +141,7 @@ class SpectrisFarm(Program):
         # 1650-HP drones in a row cost two minutes between kills. Within `pass_metres` only: drones
         # bunch at 2.3-2.6 km, and an 80 m band for 60 s hid small drones too (gaps grew to 99 s).
         self.pass_seconds, self.pass_metres, self.passed = pass_seconds, pass_metres, []  # [(distance, until)]
+        self.squad_passed = {}  # squadmate slot -> until: their target was clicked and not usable
         self.reset_view = False  # C pressed once since the last look that found something
         # Nothing beyond it is clicked or fired at. The rockets' tooltip (Type F1(M) 'Hounder' Heavy
         # Missile Battery, 2026-10-29): range 200 - 2688.89 m, 85 m/s, reload 9 s, arc 180 degrees.
@@ -151,7 +159,7 @@ class SpectrisFarm(Program):
         # latest stays `locked` (the rockets keep firing at it) until F moves them to the next.
         self.commits = []
         self.busy = False  # rockets firing at the last look: their going quiet is the locked target's death
-        self.counts = {"platforms": 0, "drones": 0, "clicks": 0, "stalled": 0, "committed": 0}
+        self.counts = {"platforms": 0, "drones": 0, "clicks": 0, "stalled": 0, "committed": 0, "squad_picks": 0}
         self.result.update(counts=self.counts)
 
     def loop(self):
@@ -236,7 +244,20 @@ class SpectrisFarm(Program):
         if not near:
             return None
         marker = min(near, key=lambda m: math.hypot(m["x"] - point[0], m["y"] - point[1]))
-        at = ship.click(marker["x"], marker["y"], "spectris_select")
+        return self.inspect(ship, marker, scale, "spectris_select")
+
+    def select_squad(self, ship, slot, scale):
+        """Click squadmate `slot`'s target button, re-found in a fresh image; as `select`."""
+        image = ship.capture()
+        button = next((b for b in read_squad_targets(image, scale).get("buttons", ()) if b["slot"] == slot), None)
+        if button is None:
+            return None
+        marker = {"x": button["point"][0], "y": button["point"][1], "distance": None, "squad_slot": slot}
+        return self.inspect(ship, marker, scale, "spectris_squad_select")
+
+    def inspect(self, ship, marker, scale, reason):
+        """Click `marker`; (marker, card, sides, snapshot) once the card has settled."""
+        at = ship.click(marker["x"], marker["y"], reason)
         self.counts["clicks"] += 1
         snapshot = ship.fresh(at + self.settle)
         card = ship.card(snapshot)
@@ -339,6 +360,9 @@ class SpectrisFarm(Program):
         self.passed = [(distance, until) for distance, until in self.passed if until > now]
         vision = {}
         seen = hostile_markers(image, scale, colour=self.prey, diagnostics=vision)
+        self.squad_passed = {slot: until for slot, until in self.squad_passed.items() if until > now}
+        squad = [{"x": b["point"][0], "y": b["point"][1], "distance": None, "squad_slot": b["slot"]}
+                 for b in read_squad_targets(image, scale).get("buttons", ()) if b["slot"] not in self.squad_passed]
         platform_priority = self.platforms and self.drones
         learning = self.platforms and len(self.known) < len(SIDES)
         can_probe_others = platform_priority or learning or self.drones and not self.engaged
@@ -363,13 +387,13 @@ class SpectrisFarm(Program):
                 others.append(marker)
             else:
                 excluded["target_policy"].append(marker)
-        candidates = ours + others
+        candidates = squad + ours + others
         self.look_id += 1
         self.trace({"event": "spectris_target_scan", "look_id": self.look_id, "colour": self.prey,
                     "frame_size": image.size, "hud_scale": scale, "vision": vision, "markers_seen": len(seen),
                     "rocket_range": self.rocket_range, "rocket_slots_by_side": self.sides,
                     "platform_launchers": self.platform_launchers, "platform_ranges": self.platform_ranges,
-                    "free_sides": free, "known": self.known, "learning": learning, "platform_priority": platform_priority,
+                    "free_sides": free, "known": self.known, "squad": squad, "squad_passed": sorted(self.squad_passed), "learning": learning, "platform_priority": platform_priority,
                     "engaged": self.engaged, "platforms_enabled": self.platforms, "drones_enabled": self.drones,
                     "candidate_count": len(candidates), "candidates": candidates[:self.clicks_per_look],
                     "excluded": {reason: {"count": len(markers), "sample": markers[:self.clicks_per_look]}
@@ -394,13 +418,19 @@ class SpectrisFarm(Program):
 
             def record_probe(outcome, **detail):
                 self.trace({**probe, "outcome": outcome, **detail})
+                if "squad_slot" in marker:
+                    if outcome.startswith("fire"):
+                        self.counts["squad_picks"] += 1
+                    elif outcome != "drone_deferred_for_platforms":
+                        self.squad_passed[marker["squad_slot"]] = time.monotonic() + self.pass_seconds
 
             if reuse:
                 _, _, sides = self.view(ship)
                 snapshot = ship.latest()
                 clicked, card = marker, ship.card(snapshot)
             else:
-                picked = self.select(ship, (marker["x"], marker["y"]), scale)
+                picked = (self.select_squad(ship, marker["squad_slot"], scale) if "squad_slot" in marker
+                          else self.select(ship, (marker["x"], marker["y"]), scale))
                 if picked is None:
                     record_probe("marker_lost_before_click")
                     continue
