@@ -684,6 +684,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         # One in firing range is taken at once; a farther one only once no other in view is nearer
         # (fewer and shorter flights: live in Hatir, flights 1.7-2 km long rammed rocks on the way).
         nearest = None
+        spot["far_wanted"] = []  # this view's wanted rocks past the pick range, for transit
         for row in rows[:8]:
             if canceled():
                 return None
@@ -699,6 +700,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 continue
             if target["distance"] > max_target_distance:
                 skipped["too_far"] += 1
+                if target["distance"] <= transit_range:
+                    spot["far_wanted"].append({"point": [row["x"], row["y"]], "distance": target["distance"]})
                 continue
             target = {**target, "resource": target["resource"] or row["resource"], "point": [row["x"], row["y"]],
                       "box": row.get("box")}
@@ -1104,21 +1107,26 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         return True
 
     def transit():
-        """Nothing in reach here: fly to the nearest rock this view's scan pass saw beyond the
-        scanner (up to `transit_range`), at cruise speed, and mine on there; tried before a beacon
+        """Nothing in reach here: fly to the nearest wanted rock this view showed scanned past the pick
+        range, else the nearest rock this view's scan pass saw beyond the scanner (up to
+        `transit_range`), at cruise speed, and mine on there; tried before a beacon
         jump. Live in Hatir, the beacon sat in open space 7 km from the belt, and a dry field beside
         scanned rocks 1.5-2.5 km off jumped there. Not twice without a rock between."""
         if not transit_range or transits[0] >= max_transits or transits[0] and sum(mined.values()) == transited_with[0]:
             return False
-        rows = sorted((row for row in spot.get("far", ()) if max_target_distance < row["distance"] <= transit_range),
-                      key=lambda row: row["distance"])
-        for row in rows[:3]:
+        # Wanted rocks this view showed scanned go first (live in Hatir: three Tylium rocks at 2.6 km
+        # stood in view while the run ended no_rocks_in_view), then the unscanned ones past the scanner.
+        rows = [sorted((row for row in found if max_target_distance < row["distance"] <= transit_range),
+                       key=lambda row: row["distance"])[:3] for found in (spot.get("far_wanted", ()), spot.get("far", ()))]
+        for row in rows[0] + rows[1]:
             if canceled():
                 return False
             at = click(row["point"][0], row["point"][1], "mining_transit_select")
             target = selected(fresh(at + .3))
             if target is None or target["distance"] <= max_target_distance:
                 continue
+            if target["resource"] is not None and target["resource"] not in resources:
+                continue  # a marker that reads another resource: not flown to
             if toward_platform(capture(), row["point"], target["distance"]):
                 skipped["by_platform"] += 1
                 continue
@@ -1132,7 +1140,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             stop_ship()
             rest = selected(latest())
             decide("transit_end", outcome=outcome, distance=rest["distance"] if rest else None)
-            spot.update(turns=0, scanned=0, first=None, turning=True, dark_turns=0, pitches=0, skip=[], far=[])
+            spot.update(turns=0, scanned=0, first=None, turning=True, dark_turns=0, pitches=0, skip=[], far=[],
+                        far_wanted=[])
             last_rock[0] = began[0] = time.monotonic()
             rock_times.clear()
             return True
@@ -1449,7 +1458,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     # Far rocks in this view, nothing wanted found, no rock for half the dry time:
                     # fly there now, while the pass's points still match the view (a turn makes
                     # them stale; live, the last views before a dry end showed none).
-                    if (spot.get("far") and not prefer[0]
+                    if ((spot.get("far") or spot.get("far_wanted")) and not prefer[0]
                             and time.monotonic() - last_rock[0] > dry_seconds / 2 and transit()):
                         rescanned, empty_moves = False, 0
                     continue

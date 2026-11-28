@@ -609,6 +609,19 @@ class MiningTests(unittest.TestCase):
             end = next(row for row in result["loop"]["decisions"] if row["kind"] == "transit_end")
             self.assertEqual(end["outcome"], "in_range")
 
+    def test_a_scanned_wanted_rock_past_the_pick_range_is_flown_to_before_the_run_ends(self):
+        # Live 2026-11-27 in Hatir: three scanned Tylium rocks stood in view at 2.6 km, past the 2 km
+        # pick range; transit flew only to unscanned rocks past the scanner, and the run ended
+        # no_rocks_in_view with them in sight.
+        with scratch_directory() as directory:
+            field = LaserField({(900, 300): {"identity": "asteroid:hp:4000", "distance": 400, "hp": 900,
+                                             "resource": "Tylium", "reach": {2, 3}}})
+            result, _ = self.run_mining(directory, field, targets=1, roam_moves=0,
+                                        laser_slots=(2, 3), read_slots=field.read_slots)
+            kinds = [row["kind"] for row in result["loop"]["decisions"]]
+            self.assertEqual(result["mined"], {"Tylium": 1}, kinds)
+            self.assertLess(kinds.index("transit"), kinds.index("lasers_on"))
+
     def test_far_rocks_one_view_saw_are_flown_to_before_the_view_turns_away(self):
         # Live in Hatir: views with far rocks came early; the last ones before the dry end had none,
         # and a turned view's points no longer match.
