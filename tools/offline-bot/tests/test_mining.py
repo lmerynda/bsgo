@@ -545,6 +545,35 @@ class MiningTests(unittest.TestCase):
             jumps = [row for row in result["loop"]["decisions"] if row["kind"] == "beacon_jump"]
             self.assertEqual(jumps[-1].get("reason"), "last_jump_gave_no_rock")
 
+    def test_a_map_closed_by_the_sector_click_is_not_opened_again_to_close_it(self):
+        # Live 2026-11-27 in Hatir after its outpost retreated: no sector circle, only the ship's arrow
+        # there; the click on it closed the map, the close's N opened it again, Escape left it open,
+        # and the run ended galaxy_map_left_open.
+        from pathlib import Path
+        from bsgo_offline.galaxy_map import sector_point
+        live = Image.open(Path(__file__).parent / "fixtures" / "galaxy_map" / "map-bonamist-2560.png").convert("RGB")
+        hatir = sector_point(live, "HATIR")
+        with scratch_directory() as directory:
+            field = Field({})
+            state = {"clicked_shut": 0}
+            def is_open():
+                keys = field.dispatcher.keys if field.dispatcher else []
+                return (keys.count("N") + state["clicked_shut"]) % 2 == 1
+            def on_click(point):
+                if is_open() and tuple(point) == hatir:
+                    state["clicked_shut"] += 1
+                else:
+                    Field.on_click(field, point)
+            def frame():
+                return live.copy() if is_open() else Image.new("RGB", (2560, 1440))
+            with patch("bsgo_offline.mining.read_sector", return_value="HATIR"):
+                result, _ = self.run_mining(directory, field, frame=frame, dry_seconds=.5, roam_moves=0,
+                                            dispatcher_hook=lambda d: setattr(d, "on_click", on_click))
+            self.assertIn(result["reason"], ("field_dry", "no_targets_in_reach"), result["reason"])
+            self.assertFalse(is_open(), "the map is left closed")
+            self.assertEqual(state["clicked_shut"], 2, "the jump's click, then the kept map's click")
+            self.assertEqual(field.dispatcher.keys.count("N"), 2, "one N for each look, none to close")
+
     def test_no_click_goes_while_a_game_dialog_shows(self):
         # Live at the Hatir beacon: a squadron invitation (No / Yes) came up under the clicks.
         from test_dialogs import frame as dialog_frame

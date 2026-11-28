@@ -1171,10 +1171,13 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             raise RuntimeError("galaxy_map_left_open")
 
     def close_galaxy():
-        """N closes the map, else Escape; True once it is gone."""
-        for key in ("N", "Escape"):
-            press(key)
-            time.sleep(map_settle)
+        """N closes the map, else Escape; True once it is gone. Looked at first: live in Hatir after
+        its outpost retreated, the click on the own sector closed the map, N opened it again and
+        Escape left it open."""
+        for key in (None, "N", "Escape"):
+            if key:
+                press(key)
+                time.sleep(map_settle)
             if not map_shown(capture()):
                 galaxy["open"] = False
                 return True
