@@ -238,7 +238,7 @@ class MiningTests(unittest.TestCase):
                     scope="synthetic", fire_from=120, fire_on=100, stop_at=70, max_target_distance=250,
                     turn_seconds=.05, turn_settle=.4, yield_delay=0, roam_moves=0)
             self.assertEqual(calls[0]["skip"], [])
-            self.assertEqual(calls[0]["scan_within"], 250, "no Z for rocks too far to fly to")
+            self.assertEqual(calls[0]["scan_within"], 4000, "Z out to the scanner reach")
             # The wanted Water rock is not learnt away; the rest are.
             self.assertEqual(calls[1]["skip"], [(100, 100), (200, 200), (300, 300)])
 
@@ -677,6 +677,35 @@ class MiningTests(unittest.TestCase):
             kinds = [row["kind"] for row in result["loop"]["decisions"]]
             self.assertEqual(result["mined"], {"Tylium": 1}, kinds)
             self.assertLess(kinds.index("transit"), kinds.index("lasers_on"))
+
+    def test_after_a_pass_the_far_wanted_rock_with_most_wanted_rocks_around_it_is_flown_to_at_once(self):
+        # The user, 2026-11-28: scan more first, then move slightly where there is most to mine. Over
+        # 21 runs, 347 rocks at 2-4 km were left unscanned and the ship turned away from them.
+        with scratch_directory() as directory:
+            field = LaserField({
+                (300, 300): {"identity": "asteroid:hp:4100", "distance": 400, "hp": 900, "resource": "Tylium",
+                             "reach": {2, 3}},
+                (1500, 700): {"identity": "asteroid:hp:4200", "distance": 420, "hp": 900, "resource": "Tylium",
+                              "reach": {2, 3}},
+                (1520, 710): {"identity": "asteroid:hp:4300", "distance": 430, "hp": 900, "resource": "Tylium",
+                              "reach": {2, 3}}})
+            result, passes = self.run_mining(directory, field, targets=1, laser_slots=(2, 3),
+                                             read_slots=field.read_slots)
+            kinds = [row["kind"] for row in result["loop"]["decisions"]]
+            self.assertEqual(result["targets"][0]["identity"], "asteroid:hp:4200", "the one with a neighbour, not the nearest")
+            self.assertEqual(result["mined"], {"Tylium": 1}, kinds)
+            self.assertNotIn("turned", kinds[:kinds.index("transit")])
+            self.assertEqual(len(passes), 1, "flown to from the view the pass scanned, long before the field is dry")
+
+    def test_a_wanted_rock_past_the_scanner_reach_is_not_flown_to_at_once(self):
+        # A slight move only: tint stays on rocks scanned before, up to the 10 km transit range.
+        with scratch_directory() as directory:
+            field = LaserField({(300, 300): {"identity": "asteroid:hp:4100", "distance": 400, "hp": 900,
+                                             "resource": "Tylium", "reach": {2, 3}}})
+            result, _ = self.run_mining(directory, field, targets=1, scan_reach=300,
+                                        laser_slots=(2, 3), read_slots=field.read_slots)
+            kinds = timeline(directory)
+            self.assertNotEqual(kinds[kinds.index("scanned") + 1], "transit", kinds)
 
     def test_far_rocks_one_view_saw_are_flown_to_before_the_view_turns_away(self):
         # Live in Hatir: views with far rocks came early; the last ones before the dry end had none,
@@ -1387,8 +1416,7 @@ class MiningRoamTests(unittest.TestCase):
                     field.selected = None
                 return original()
             field.observe = observe
-            with patch("bsgo_offline.mining.scanned_rocks", return_value=[]):
-                result, _ = self._run_mining(directory, field, frame=frame, roam_moves=0)
+            result, _ = self._run_mining(directory, field, frame=frame, roam_moves=0, tinted=False)
             kinds = [d["kind"] for d in result["loop"]["decisions"]]
             self.assertIn("selection_dropped", kinds)
             self.assertIn("turned", kinds)

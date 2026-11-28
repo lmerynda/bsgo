@@ -1280,8 +1280,11 @@ is mended in place first. At the start of every run it reads each weapon's toolt
   under way stops and mining goes on.
 - **Yield.** After a kill the yield is read off the chat's Combat Log tab (switch
   the chat to it): "+ 7873 X Tylium (Faction bonus: +715)" (`combat_log.py`).
-- **Nothing in reach.** It runs a scan pass: rocks it can mine or fly to get Z
-  (again when no result shows); points learnt from this spot (nothing there, not
+- **Nothing in reach.** It runs a scan pass: every rock the scanner reaches (4 km) gets Z
+  (again when no result shows within 1.2 km); wanted rocks it scanned only past the 2 km
+  pick range are flown to right after that pass, before any turn: the one with the most
+  wanted rocks within 1.2 km of it first, stopping 700 m short (the user, 2026-11-28: scan
+  more, then move slightly and mine; 21 runs had left 347 rocks at 2-4 km unscanned). Points learnt from this spot (nothing there, not
   wanted, too far, empty) are skipped by the next passes; a click that selects a
   non-asteroid (a planetoid) rules out its surroundings; small lit specks of
   debris are not proposed. Still nothing: it turns in place to the next view (up
@@ -1301,7 +1304,7 @@ is mended in place first. At the start of every run it reads each weapon's toolt
   reach it also **flies to a far rock** a scan pass saw beyond the scanner (up to 10 km,
   at cruise speed) or a scanned wanted rock in view past the 2 km pick range: from the pass's
   own view once no rock has come for 2.5 min, else when the run would end, before any beacon
-  jump; not twice without a rock between, at most 10 a run. Live: 2345 m flown, settled 1235 m
+  jump; not twice without a rock between. Live: 2345 m flown, settled 1235 m
   from the rock. With no far rock and no beacon it **moves on** up to 2.5 km toward the densest
   rocks in view and mines on there; three moves in a row without a rock end the run (the user,
   2026-11-28: 9 of 11 Hatir runs that had mined ended field_dry with no beacon to jump to).

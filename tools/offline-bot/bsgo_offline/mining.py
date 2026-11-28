@@ -12,7 +12,9 @@ PageUp gives full throttle, G goes on at `fire_on`
 Mining is watched by the target's HP; when the asteroid is gone G goes off
 (G is a toggle that stays on after a kill), and HP not falling for
 `stall_seconds` gives the target up. Energy is not waited for: it comes back in the breaks.
-With no target left in view, one visible scan pass scans it; still none and
+With no target left in view, one visible scan pass scans it out to `scan_reach` (the scanner's
+4 km); a view whose wanted rocks all lie past `max_target_distance` flies at once toward the one
+with the most other wanted rocks around it (transit). Still none and
 the stopped ship turns in place to the next view (a right-click on empty space at
 the edge) and does the same there, until it has looked all around (the first
 view comes back, or `turn_views` turns). Rocks are everywhere, so only then it
@@ -93,8 +95,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None, scan_while_mining=True,
                scan_every=20., galaxy_look=True, map_settle=2.5, max_reaims=2, dry_seconds=300.,
                mend_seconds=600., move_on_distance=2500., move_ons=3, yellow_resumes=3, cruise_speed=None,
-               beacon_jumps=20, jump_seconds=45., dialog_seconds=600., transit_range=10000., max_transits=10,
-               clear_wait=60.):
+               beacon_jumps=20, jump_seconds=45., dialog_seconds=600., transit_range=10000.,
+               clear_wait=60., scan_reach=4000.):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
     gate to keep letting G off / PageDown through (as Auto-fight's guns).
 
@@ -113,6 +115,14 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     `dry_seconds`: this long without a rock mined, with none to pick, the field counts as run dry.
     A slow spot that still gives rocks is not dry (the user, 2026-11-28: a run stopped 2.3 min after
     its last rock under the old fewer-than-5-in-10-minutes rule).
+
+    `scan_reach`: a scan pass scans rocks out to this far (the scanner reaches 4 km), not only those
+    within `max_target_distance`. The user, 2026-11-28: scan more first, then decide where to move
+    slightly and mine; over 21 runs 347 rocks at 2-4 km were left unscanned against 149 scanned. The
+    pass waits for the colour only within `fire_from`; the far rocks' tint shows on the next look,
+    whose clicks read their range. A fresh pass's view whose wanted rocks all lie past
+    `max_target_distance` flies at once toward the one with the most wanted rocks within `fire_from`
+    of it (transit), before turning away, and stops `stop_at` short of it.
 
     `move_on_distance`, `move_ons`: a dry field with no far rock to fly to and no beacon jump (Hatir
     Colonial-held or its outpost gone) moves on: up to this far toward the densest rocks in view, and
@@ -139,7 +149,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         raise ValueError("scope")
     if not resources:
         raise ValueError("resources")
-    if not 0 < stop_at < fire_on <= fire_from < max_target_distance:
+    if not 0 < stop_at < fire_on <= fire_from < max_target_distance <= scan_reach:
         raise ValueError("ranges")
     output, cancel_path = Path(output), Path(cancel_file).resolve()
     rewards = RewardLog(output)
@@ -184,7 +194,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     galaxy = {"open": False}
     jumps = [0]  # beacon jumps this run
     jumped_with = [0]  # rocks mined when the last jump was made
-    transits, transited_with = [0], [0]  # flights to a far rock this run; rocks mined at the last  # the galaxy map is up (look_at_galaxy, or found open at the start)
+    transits, transited_with = [0], [0]  # flights to a far rock this run; rocks mined at the last one
     next_scan = [0.]  # when a volley may run its next scan pass (scan_while_mining)
     resumed = [0]  # retreats from a yellow label that the run mined on after (yellow_resumes at most)
     last_rock = [time.monotonic()]  # the latest rock mined (or the start): `dry_seconds` without one ends the run
@@ -724,6 +734,10 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 continue
             if nearest is None or target["distance"] < nearest["distance"]:
                 nearest = target
+        for row in spot["far_wanted"]:
+            here = {"x": row["point"][0], "y": row["point"][1], "distance": row["distance"]}
+            row["around"] = sum(other is not row and gap(frame_size, other["point"], other["distance"], here)
+                                <= fire_from for other in spot["far_wanted"])
         if nearest is not None:
             # Selected again: the approach turns toward the rock selected now.
             at = click(nearest["point"][0], nearest["point"][1], "mining_select")
@@ -1121,18 +1135,22 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         guard["drain"].clear()
         return True
 
-    def transit():
+    def transit(within=None):
         """Nothing in reach here: fly to the nearest wanted rock this view showed scanned past the pick
         range, else the nearest rock this view's scan pass saw beyond the scanner (up to
         `transit_range`), at cruise speed, and mine on there; tried before a beacon
         jump. Live in Hatir, the beacon sat in open space 7 km from the belt, and a dry field beside
-        scanned rocks 1.5-2.5 km off jumped there. Not twice without a rock between."""
-        if not transit_range or transits[0] >= max_transits or transits[0] and sum(mined.values()) == transited_with[0]:
+        scanned rocks 1.5-2.5 km off jumped there. Not twice without a rock between. `within`: only
+        wanted rocks this near (a slight move), no unscanned ones."""
+        if not transit_range or transits[0] and sum(mined.values()) == transited_with[0]:
             return False
         # Wanted rocks this view showed scanned go first (live in Hatir: three Tylium rocks at 2.6 km
         # stood in view while the run ended no_rocks_in_view), then the unscanned ones past the scanner.
-        rows = [sorted((row for row in found if max_target_distance < row["distance"] <= transit_range),
-                       key=lambda row: row["distance"])[:3] for found in (spot.get("far_wanted", ()), spot.get("far", ()))]
+        # The one with the most wanted rocks around it first (the user, 2026-11-28: scan more, then
+        # move slightly where there is most to mine).
+        rows = [sorted((row for row in found if max_target_distance < row["distance"] <= (within or transit_range)),
+                       key=lambda row: (-row.get("around", 0), row["distance"]))[:3]
+                for found in (spot.get("far_wanted", ()), () if within else spot.get("far", ()))]
         for row in rows[0] + rows[1]:
             if canceled():
                 return False
@@ -1221,7 +1239,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         wait_focus()
         dialog_wait()
         outcome = pass_runner(output / f"scan-{result['scans'] + 1:03d}", colour_within=fire_from,
-                              skip=list(spot["skip"]) + list(skip), scan_within=max_target_distance,
+                              skip=list(spot["skip"]) + list(skip), scan_within=scan_reach,
                               stop_when=stop_when)
         result["scans"] += 1
         return outcome
@@ -1432,6 +1450,12 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                         result.update(state="recorded", reason="field_dry")
                         break
                     if rescanned:
+                        # Wanted rocks this fresh pass scanned past the reach: fly there now, while the
+                        # view still shows them (a turn leaves them behind). A slight move: within the
+                        # scanner's reach (tint stays on rocks scanned before, up to 10 km off).
+                        if spot.get("far_wanted") and transit(within=scan_reach):
+                            rescanned, empty_moves = False, 0
+                            continue
                         # Look all around before flying anywhere: moves cost more time than turns.
                         if spot["turning"] and spot["turns"] < turn_views:
                             if turn():
