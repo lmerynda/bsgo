@@ -816,8 +816,11 @@ where it is safe. It ends with a report. `claude agents` lists the sessions, and
 
 Handed over: Auto-mine, the farms, Auto-fight, Scan field, travel and ship change.
 Not handed over: a stop or pause by the user; an ending by threat or death (`hostile_near`,
-`under_attack`, `hull_lost`, a retreat), since no code fixes an overrun sector; a routine handed
-over in the last 15 minutes; more than 6 a day; or while an earlier hand-over is still working.
+`under_attack`, `hull_lost`, a retreat), since no code fixes an overrun sector; a travel or ship
+change that did its job (`arrived`, `ship_changed`); a routine handed over in the last 15 minutes;
+more than 6 a day; or while an earlier hand-over is still working. A hand-over that `claude agents`
+shows `blocked` or `done` no longer counts as working (one left blocked over a leftover shell held
+every later hand-over for 30 hours).
 Each decision is in the event log (`escalation started|skipped|failed`).
 `wingman handover [on|off]` shows or sets the switch, today's count and the last sessions
 (`claude-hand-over.json` in the runs folder).

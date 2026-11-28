@@ -24,6 +24,13 @@ REPO = Path(__file__).resolve().parents[3]
 PYTHON = REPO / "tools" / "model-runtimes" / "fastvlm-venv" / "Scripts" / "python.exe"
 ROUTINES = ("auto_mine", "spectris_farm", "npc_fight", "scan_field", "travel", "ship_change")
 DANGER = ("hostile_near", "under_attack", "hull_lost", "hull_below_half", "retreat")
+# Endings that did what was asked: travel and ship change end by themselves when done. Live 2026-11-27
+# a travel's "arrived" reached the hand-over, skipped only because another hand-over looked busy.
+DONE = ("arrived", "ship_changed", "ship_already")
+# `claude agents` states of a session that is no longer working: live 2026-11-26/27 a hand-over that had
+# reported and committed at 16:18 stayed "busy"/"blocked" over its leftover background shell, and every
+# failure for the next 30 hours was skipped as previous_hand_over_still_working.
+IDLE_STATES = ("done", "blocked")
 PER_DAY = 6
 COOLDOWN = 15 * 60
 NAME = "Wingman: "
@@ -66,6 +73,8 @@ class Escalation:
             return False, "routine_not_handed_over"
         if end.get("stop") != "auto":
             return False, "stopped_by_user"
+        if cause in DONE:
+            return False, "finished"
         if any(word in cause for word in DANGER):
             return False, "threat_or_death"
         today = datetime.fromtimestamp(self.clock()).date().isoformat()
@@ -117,8 +126,13 @@ class Escalation:
             rows = json.loads(done.stdout or "[]")
         except (OSError, ValueError, subprocess.SubprocessError):
             return False
-        return any(str(row.get("name") or "").startswith(NAME) and row.get("state") != "done"
-                   and row.get("status") == "busy" for row in rows)
+        return working(rows)
+
+
+def working(rows):
+    """Whether one of `claude agents --json`'s rows is a hand-over still at work."""
+    return any(str(row.get("name") or "").startswith(NAME) and row.get("status") == "busy"
+               and row.get("state") not in IDLE_STATES for row in rows)
 
 
 def prompt(end):

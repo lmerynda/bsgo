@@ -98,6 +98,29 @@ class EscalationTests(unittest.TestCase):
                                   "'backgrounded \u00b7 95d768fb za\\u017c\\u00f3\\u0142\\u0107'.encode('utf-8'))"], REPO)
         self.assertEqual(out, "backgrounded · 95d768fb zażółć")
 
+    def test_a_hand_over_left_blocked_after_its_report_does_not_hold_the_next_one(self):
+        from bsgo_offline.escalate import working
+        # `claude agents --json` rows, live 2026-11-27: the hand-over reported at 16:18 the day
+        # before and still showed busy/blocked over a leftover shell 30 hours later.
+        left = {"pid": 68032, "id": "995b778e", "kind": "background", "status": "busy", "state": "blocked",
+                "name": "Wingman: auto_mine RuntimeError: mining_select_not_delivered: skipped_dependency"}
+        other = {"pid": 70120, "kind": "interactive", "status": "busy", "name": "bsgo-f0"}
+        self.assertFalse(working([left, other]))
+        self.assertFalse(working([{**left, "state": "done"}]))
+        self.assertFalse(working([{**left, "status": "idle", "state": None}]))
+        self.assertTrue(working([{**left, "state": "working"}, other]))
+        self.assertTrue(working([{k: v for k, v in left.items() if k != "state"}]))
+        self.assertFalse(working([]))
+
+    def test_a_travel_or_ship_change_that_did_its_job_is_not_handed_over(self):
+        for routine, cause in (("travel", "arrived"), ("ship_change", "ship_changed"), ("ship_change", "ship_already")):
+            with self.subTest(cause=cause), scratch_directory() as directory:
+                hand = self.hand(directory)
+                self.assertEqual(hand.handle(failure(routine, cause))["why"], "finished")
+                self.assertEqual(self.calls, [])
+        with scratch_directory() as directory:
+            self.assertTrue(self.hand(directory).handle(failure("travel", "no_route"))["started"])
+
 
 if __name__ == "__main__":
     unittest.main()
