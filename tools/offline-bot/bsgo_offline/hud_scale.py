@@ -689,10 +689,19 @@ class ScaledHudReader:
         self.card = ScaledCardReader(self.font)
 
     def read(self, image, scale):
-        card = self.card.read(image, scale)
-        asteroid = card["present"] is True and card["kind"] == "asteroid"
         hull = ratio(self.font.text(image, scaled(OWN_HULL_TEXT, scale), scale, gap=1))
         energy = ratio(self.font.text(image, scaled(OWN_ENERGY_TEXT, scale), scale, gap=1))
+        return {**self.target(image, scale), "speed": read_speed(image, scale),
+                "hull_current": hull[0] if hull and hull[2] == "points" else None,
+                "hull_max": hull[1] if hull and hull[2] == "points" else None,
+                "energy_current": energy[0] if energy and energy[2] == "points" else None,
+                "energy_max": energy[1] if energy and energy[2] == "points" else None,
+                "hud_scale": scale}
+
+    def target(self, image, scale):
+        """The selected target's fields alone (the native reader's fallback reads only these)."""
+        card = self.card.read(image, scale)
+        asteroid = card["present"] is True and card["kind"] == "asteroid"
         points = asteroid and card["hp_unit"] == "points"
         portrait = None
         if asteroid:
@@ -705,13 +714,7 @@ class ScaledHudReader:
             from .selected_scan_vision import read_label_distance, read_selected_marker
             box, _, _ = read_selected_marker(image, selected_asteroid_verified=True, hud_scale=scale)
             distance = read_label_distance(image, box, scale, self.font) if box else None
-        return {"distance": distance, "speed": read_speed(image, scale),
-                "asteroid_selected": asteroid,
+        return {"distance": distance, "asteroid_selected": asteroid,
                 "target_max_hp": maximum, "target_current_hp": card["current_hp"] if points else None,
                 "target_identity": f"asteroid:hp:{maximum}" if maximum is not None else None,
-                "target_portrait": portrait,
-                "hull_current": hull[0] if hull and hull[2] == "points" else None,
-                "hull_max": hull[1] if hull and hull[2] == "points" else None,
-                "energy_current": energy[0] if energy and energy[2] == "points" else None,
-                "energy_max": energy[1] if energy and energy[2] == "points" else None,
-                "card": card, "hud_scale": scale}
+                "target_portrait": portrait, "card": card}

@@ -247,7 +247,7 @@ def native_card_fallback(fields, scaled, image, observed_at):
     if (fields.get("asteroid_selected") is None or fields["asteroid_selected"].value is not True
             or all(fields[name].valid for name in CARD_FALLBACK if name in fields)):
         return
-    raw = scaled.read(image, 1.)
+    raw = scaled.target(image, 1.)
     if not raw["asteroid_selected"] and not (fields["target_identity"].valid and raw["distance"] is not None):
         return  # no ASTEROID title read: only a range under the selected bracket is taken
     for name in CARD_FALLBACK:
