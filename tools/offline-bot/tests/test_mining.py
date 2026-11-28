@@ -497,7 +497,9 @@ class MiningTests(unittest.TestCase):
                 return original()
             field.observe = observe
             from test_npc_fight import KeyDispatcher
-            with patch("bsgo_offline.mining.read_sector", return_value="HATIR"):
+            # Live 2026-11-27 the start's read took Hatir for "H?I? ? ??"; the jump reads it again.
+            reads = iter(["H?I? ? ??"])
+            with patch("bsgo_offline.mining.read_sector", side_effect=lambda image: next(reads, "HATIR")):
                 result, _ = self.run_mining(directory, field, frame=frame, targets=1, dry_seconds=.5,
                                             jump_seconds=.1, roam_moves=0,
                                             dispatcher_hook=lambda d: setattr(d, "on_click", on_click))

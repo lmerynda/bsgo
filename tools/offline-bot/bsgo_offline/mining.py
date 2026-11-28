@@ -1044,7 +1044,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         beacon, that way they reset". Galaxy map (N), a click on the own sector, its card's
         Beacon row (free), the map closed; then the jump is waited out and the run mines on.
         False, the map closed, when any step does not show."""
-        if not beacon_jumps or jumps[0] >= beacon_jumps or result.get("sector") is None:
+        if not beacon_jumps or jumps[0] >= beacon_jumps or reread_sector() is None:
             return False
         if jumps[0] and sum(mined.values()) == jumped_with[0]:
             # The last jump gave no rock: live in Hatir, the beacon sat in open space 7 km from the
@@ -1146,6 +1146,16 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             rock_times.clear()
             return True
         return False
+
+    def reread_sector():
+        """The sector off the top bar now, before the map hides it. Live 2026-11-27 the start's read
+        took "H?I? ? ??" for Hatir (its "H?IR" a minute later), the map had no such circle, and
+        every reset jump of the run was skipped; a failed read keeps the last one."""
+        try:
+            result["sector"] = read_sector(capture()) or result.get("sector")
+        except Exception:
+            pass
+        return result.get("sector")
 
     def look_at_galaxy():
         """The field ran dry: the user resets it with a beacon jump from the galaxy map. The jump
