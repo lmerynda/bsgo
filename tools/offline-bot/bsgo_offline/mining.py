@@ -958,7 +958,15 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         # Only lasers that reach it already: the ship is not turned to the rock. Live in Hatir,
         # turning in place by big rocks twice cost about 2500 hull; the idle lasers go on other
         # rocks instead.
-        reach = reachable([slot for slot in laser_slots if slot not in busy_rings()])
+        idle = [slot for slot in laser_slots if slot not in busy_rings()]
+        reach = reachable(idle)
+        # The slots' stripes follow a new selection late: live 2026-11-27 in Hatir, each pick was
+        # read 0.4 s after its click with the last rock's stripes still on, and five Water rocks
+        # laser 5 reached were dropped as out_of_arcs. Read again until the stripes have settled.
+        settled = time.monotonic() + 1.
+        while not reach and time.monotonic() < settled and not canceled():
+            time.sleep(.15)
+            reach = reachable(idle)
         if not reach:
             tried.append(first["identity"])
             skipped["out_of_arcs"] += 1

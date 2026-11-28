@@ -187,6 +187,27 @@ class MiningTests(unittest.TestCase):
             self.assertNotIn("right", [button for _, button in field.dispatcher.buttons])
             self.assertEqual([key for key in field.dispatcher.keys if key != "click"], [])
 
+    def test_a_rock_is_mined_when_the_slots_stripes_follow_its_selection_late(self):
+        # Live 2026-11-27 in Hatir: slots read 0.4 s after the click still showed the last
+        # selection's stripes, and five Water rocks laser 5 reached were dropped as out_of_arcs.
+        with scratch_directory() as directory:
+            field = LaserField({(500, 500): {"identity": "asteroid:hp:5000", "distance": 100, "hp": 600,
+                                             "resource": "Water", "reach": {5}}})
+            changed = {"rock": None, "at": 0.}
+            plain = field.read_slots
+            def late_read_slots(image, scale):
+                if field.selected is not changed["rock"]:
+                    changed.update(rock=field.selected, at=time.monotonic())
+                slots = plain(image, scale)
+                if time.monotonic() - changed["at"] < .6:  # the last selection's stripes: none reach
+                    slots = {slot: dict(state, reach=False) for slot, state in slots.items()}
+                return slots
+            result, _ = self.run_mining(directory, field, resources=("Water",), targets=1,
+                                        laser_slots=(2, 3, 4, 5, 6, 7), read_slots=late_read_slots)
+            self.assertEqual(result["mined"], {"Water": 1})
+            self.assertEqual(result["targets"][0]["outcome"], "mined")
+            self.assertEqual(result["skipped"].get("out_of_arcs", 0), 0)
+
     def test_the_next_pass_from_this_spot_leaves_the_points_the_last_one_learnt(self):
         # Live: each pass from one spot re-clicked the same empty points and far rocks.
         with scratch_directory() as directory:
