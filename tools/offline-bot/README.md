@@ -1287,21 +1287,24 @@ is mended in place first. At the start of every run it reads each weapon's toolt
   debris are not proposed. Still nothing: it turns in place to the next view (up
   to 8, or a full circle), then flies up to 1 km toward a rock cluster, at most
   five empty moves in a row; with no cluster in view it pitches up, then down.
-  When nothing is left in reach, or the field runs dry (no rock for 5 min, or fewer
-  than 5 in the last 10 min), it **jumps to its own sector's beacon**, which resets every
+  When nothing is left in reach, or the field runs dry (5 min with no rock to pick; a slow
+  spot that still gives rocks is not dry), it **jumps to its own sector's beacon**, which resets every
   asteroid to unscanned, and mines on (at most 20 jumps a run): galaxy map (N), a click
   on the own sector (its place on the map from `galaxy_map.SECTORS`, Hatir so far, by the
   sector read off the top bar), the card's Beacon row ("Jump to: Beacon 0 Tylium": free),
   then 45 s for the jump (live: about 20 s of FTL charge, a loading screen, and a 10 s
   "Perform any action to enter the sector" count at the beacon by the Fortified Cylon
   Outpost). The first jump of a run keeps its frames in `mining/jump-01/`. When the map,
-  sector or card does not read, the map is closed and the run ends as before, keeping
-  `mining/galaxy-map.png`. After a jump that gave no rock it does not jump again that run
+  sector or card does not read, the map is closed, keeping `mining/galaxy-map.png`; after two
+  looks without the card (a sector that lost its outpost has no beacon) the run stops trying. After a jump that gave no rock it does not jump again that run
   (live, the Hatir beacon later sat in open space 7 km from the belt). With nothing in
   reach it also **flies to a far rock** a scan pass saw beyond the scanner (up to 10 km,
-  at cruise speed): from the pass's own view once no rock has come for 2.5 min, else when
-  the run would end, before any beacon jump; not twice without a rock between, at most 10 a run. Live: 2345 m
-  flown, settled 1235 m from the rock.
+  at cruise speed) or a scanned wanted rock in view past the 2 km pick range: from the pass's
+  own view once no rock has come for 2.5 min, else when the run would end, before any beacon
+  jump; not twice without a rock between, at most 10 a run. Live: 2345 m flown, settled 1235 m
+  from the rock. With no far rock and no beacon it **moves on** up to 2.5 km toward the densest
+  rocks in view and mines on there; three moves in a row without a rock end the run (the user,
+  2026-11-28: 9 of 11 Hatir runs that had mined ended field_dry with no beacon to jump to).
   N, Escape and clicks pass the hull gate while the map hides
   the HUD; a run that starts with the map up closes it first, and `wingman closemap`
   closes it while Wingman is idle.

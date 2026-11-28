@@ -18,7 +18,9 @@ the edge) and does the same there, until it has looked all around (the first
 view comes back, or `turn_views` turns). Rocks are everywhere, so only then it
 flies up to `roam_distance` toward a cluster of rocks picked at random
 (dense_heading) and looks around again (no cluster in view: it pitches up, then down twice, looking all
-around after each, and only then ends the run); `roam_moves` empty moves in a row end
+around after each, and only then ends the run). `dry_seconds` without a rock, or `roam_moves` empty
+moves in a row, try a far rock (transit), then the beacon jump, then a longer move on
+(`move_on_distance`) toward the densest rocks; `move_ons` such moves in a row without a rock end
 the run. A turn that does not change the view falls back to that move. A hull below half ends it at once; mining goes on while the
 hull regenerates. A blue (player) label within `player_range`, a yellow (NPC) one within
 `platform_range`, or over `hull_drop` hull lost in `hull_window` seconds, ends it too, in a
@@ -90,7 +92,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                retreat_seconds=150., retreat_calm=8., close_range=800, platform_range=2000, turn_clicks=10,
                laser_slots=(), read_slots=None, rock_seconds=180., brake_at=None, scan_while_mining=True,
                scan_every=20., galaxy_look=True, map_settle=2.5, max_reaims=2, dry_seconds=300.,
-               mend_seconds=600., dry_window=600., dry_rocks=5, yellow_resumes=3, cruise_speed=None,
+               mend_seconds=600., move_on_distance=2500., move_ons=3, yellow_resumes=3, cruise_speed=None,
                beacon_jumps=20, jump_seconds=45., dialog_seconds=600., transit_range=10000., max_transits=10,
                clear_wait=60.):
     """`weapons_state["on"]` / `moving_state["on"]` tell the caller's stop/pause
@@ -108,8 +110,14 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     `cruise_speed`: an approach holds about this speed (m/s) by pulsing PageUp and PageDown, instead
     of full throttle (30 m/s); None keeps full throttle.
 
-    `dry_seconds`: this long without a rock mined, with none to pick, the field counts as run dry; so
-    does one that gave fewer than `dry_rocks` in the last `dry_window` s (half the user's 1 a minute).
+    `dry_seconds`: this long without a rock mined, with none to pick, the field counts as run dry.
+    A slow spot that still gives rocks is not dry (the user, 2026-11-28: a run stopped 2.3 min after
+    its last rock under the old fewer-than-5-in-10-minutes rule).
+
+    `move_on_distance`, `move_ons`: a dry field with no far rock to fly to and no beacon jump (Hatir
+    Colonial-held or its outpost gone) moves on: up to this far toward the densest rocks in view, and
+    mines on there. The user, 2026-11-28: keep mining in the sector; stop only after `move_ons` moves
+    in a row found no rock.
 
     `beacon_jumps`: a dry field (or nothing in reach) jumps to the own sector's beacon from the galaxy
     map (beacon_jump), which resets every rock to unscanned, and the run mines on; at most this many a
@@ -180,7 +188,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     next_scan = [0.]  # when a volley may run its next scan pass (scan_while_mining)
     resumed = [0]  # retreats from a yellow label that the run mined on after (yellow_resumes at most)
     last_rock = [time.monotonic()]  # the latest rock mined (or the start): `dry_seconds` without one ends the run
-    began, rock_times = [time.monotonic()], []  # fewer than `dry_rocks` in `dry_window` s ends it too
+    moved_on = {"count": 0, "mined": 0}  # moves on in a row without a rock since (move_on), and rocks mined then
     limits = {"resources": list(resources), "fire_on": fire_on, "stop_at": stop_at,
               "max_target_distance": max_target_distance, "roam_distance": roam_distance,
               "turn_views": turn_views, "laser_slots": list(laser_slots),
@@ -1009,7 +1017,6 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     weapons_state["on"] = g_on["on"] or bool(lit)
                     mined[rock["resource"]] += 1
                     last_rock[0] = time.monotonic()
-                    rock_times.append(last_rock[0])
                     rock["entry"].update(outcome="mined", mined_at=round(time.time(), 1))
                     broken.append((time.monotonic() + yield_delay, rock))
                 else:
@@ -1052,8 +1059,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         beacon, that way they reset". Galaxy map (N), a click on the own sector, its card's
         Beacon row (free), the map closed; then the jump is waited out and the run mines on.
         False, the map closed, when any step does not show."""
-        if not beacon_jumps or jumps[0] >= beacon_jumps or reread_sector() is None:
-            return False
+        if not beacon_jumps or jumps[0] >= beacon_jumps or galaxy.get("no_card", 0) >= 2 or reread_sector() is None:
+            return False  # two looks without the sector's card: no beacon here (Hatir lost its outpost)
         if jumps[0] and sum(mined.values()) == jumped_with[0]:
             # The last jump gave no rock: live in Hatir, the beacon sat in open space 7 km from the
             # belt, and every jump would land there again.
@@ -1071,6 +1078,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             card = capture()
         scale = map_scale(image) if image is not None else None
         if not card_shown(card, point, scale):
+            galaxy["no_card"] = galaxy.get("no_card", 0) + 1
             decide("beacon_jump", done=False, map=galaxy["open"], sector=result["sector"], card=False)
             if galaxy["open"] and not close_galaxy():
                 raise RuntimeError("galaxy_map_left_open")
@@ -1108,8 +1116,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         spot.update(turns=0, scanned=0, first=None, turning=True, dark_turns=0, pitches=0, skip=[])
         prefer[0] = None
         tried.clear()
-        last_rock[0] = began[0] = time.monotonic()
-        rock_times.clear()
+        last_rock[0] = time.monotonic()
         guard["hull"].clear()
         guard["drain"].clear()
         return True
@@ -1150,8 +1157,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             decide("transit_end", outcome=outcome, distance=rest["distance"] if rest else None)
             spot.update(turns=0, scanned=0, first=None, turning=True, dark_turns=0, pitches=0, skip=[], far=[],
                         far_wanted=[])
-            last_rock[0] = began[0] = time.monotonic()
-            rock_times.clear()
+            last_rock[0] = time.monotonic()
             return True
         return False
 
@@ -1286,16 +1292,37 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         decide("turned", view=spot["turns"] + 1, around=around)
         return not around
 
-    def roam():
-        """Fly up to `roam_distance` toward a cluster of rocks picked at random (any
+    def move_on():
+        """A dry field with no far rock and no beacon: fly up to `move_on_distance` toward the
+        densest rocks in view and mine on there. False once `move_ons` moves in a row gave no rock,
+        or when no cluster shows to fly to."""
+        total = sum(mined.values())
+        if total != moved_on["mined"]:
+            moved_on.update(count=0, mined=total)  # a rock since the last move: the count starts over
+        if moved_on["count"] >= move_ons:
+            decide("move_on", done=False, reason="moves_without_rock", moves=moved_on["count"])
+            return False
+        if not regenerate():
+            return False
+        if not roam(distance=move_on_distance):
+            decide("move_on", done=False, reason="no_cluster_in_view")
+            return False
+        moved_on["count"] += 1
+        decide("move_on", done=True, moves=moved_on["count"])
+        last_rock[0] = time.monotonic()
+        return True
+
+    def roam(distance=None):
+        """Fly up to `distance` (`roam_distance`) toward a cluster of rocks picked at random (any
         field will do: rocks are everywhere); distance from the HUD speed."""
+        distance = distance or roam_distance
         image = capture()
         heading = dense_heading(image, choose=choose) if image is not None else None
-        if heading and toward_platform(image, (heading["x"], heading["y"]), roam_distance):
+        if heading and toward_platform(image, (heading["x"], heading["y"]), distance):
             # Another cluster, once: none (or the same) and this view has no move.
             again = dense_heading(image, choose=choose)
             heading = None if not again or (again["x"], again["y"]) == (heading["x"], heading["y"]) or \
-                toward_platform(image, (again["x"], again["y"]), roam_distance) else again
+                toward_platform(image, (again["x"], again["y"]), distance) else again
             if heading is None:
                 decide("platform_ahead")
                 return False
@@ -1314,7 +1341,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         last, travelled, speed = press("PageUp"), 0., 0.
         result["moves"] += 1
         deadline = time.monotonic() + approach_seconds
-        while time.monotonic() < deadline and travelled < roam_distance - 150:
+        while time.monotonic() < deadline and travelled < distance - 150:
             if canceled():
                 break
             snapshot = fresh(last)
@@ -1394,12 +1421,11 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 target = pick_target()
                 if target is None:
                     now = time.monotonic()
-                    recent = sum(at > now - dry_window for at in rock_times)
-                    if now - last_rock[0] > dry_seconds or now - began[0] > dry_window and recent < dry_rocks:
-                        # The user: when we run out of asteroids, jump to the beacon (they reset).
-                        # Live in Hatir, a spot mined for 75 min gave 0.5 rocks a minute, never quite none.
-                        decide("field_dry", minutes=round((now - last_rock[0]) / 60, 1), recent=recent)
-                        if transit() or beacon_jump():
+                    if now - last_rock[0] > dry_seconds:
+                        # The user: when we run out of asteroids, jump to the beacon (they reset); with
+                        # no beacon, move on in the sector.
+                        decide("field_dry", minutes=round((now - last_rock[0]) / 60, 1))
+                        if transit() or beacon_jump() or move_on():
                             rescanned, empty_moves = False, 0
                             continue
                         look_at_galaxy()
@@ -1413,7 +1439,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                                 continue
                             spot["turning"] = False  # all around, or turning does not change the view here
                         if empty_moves >= roam_moves:
-                            if transit() or beacon_jump():
+                            if transit() or beacon_jump() or move_on():
                                 rescanned, empty_moves = False, 0
                                 continue
                             look_at_galaxy()
@@ -1514,7 +1540,6 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     entry["mined_at"] = round(time.time(), 1)
                     mined[target["resource"]] += 1
                     last_rock[0] = time.monotonic()
-                    rock_times.append(last_rock[0])
                     entry["yield"] = read_yield(target["resource"])
                     decide("mined", resource=target["resource"], amount=entry["yield"])
                 else:

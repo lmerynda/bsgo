@@ -63,6 +63,13 @@ class Field:
                             {key: FieldValue(value, now) for key, value in values.items()}, window_id="42:17")
 
 
+def timeline(directory):
+    """Every decision a run made, in order, from its timeline.jsonl (the panel keeps only the last 12)."""
+    path = next((directory / "run").rglob("timeline.jsonl"))
+    return [row["decision"] for row in map(json.loads, path.read_text(encoding="utf-8").splitlines())
+            if "decision" in row]
+
+
 def rows(field, resources=None):
     return [{"x": p[0], "y": p[1], "area": 500, "resource": r["resource"], "box": [p[0], p[1], p[0]+20, p[1]+20]}
             for p, r in field.rocks.items() if r["hp"] > 0 and (resources is None or r["resource"] in resources)]
@@ -382,7 +389,7 @@ class MiningTests(unittest.TestCase):
             result, _ = self.run_mining(directory, field, dry_seconds=.5)
             self.assertEqual(result["reason"], "field_dry")
             kinds = [row["kind"] for row in result["loop"]["decisions"]]
-            self.assertEqual(kinds[-3:], ["field_dry", "galaxy_map", "ended"])
+            self.assertEqual(kinds[-4:], ["field_dry", "move_on", "galaxy_map", "ended"])
 
     def test_below_half_the_hull_the_run_waits_for_it_rather_than_ending(self):
         # Live in Hatir: a ram left 2411 of 5005 and the next click ended the run.
@@ -398,15 +405,41 @@ class MiningTests(unittest.TestCase):
             self.assertEqual(result["mined"], {"Tylium": 1})
             self.assertIn("mending", [row["kind"] for row in result["loop"]["decisions"]])
 
-    def test_a_field_giving_too_few_rocks_for_the_window_is_dry(self):
-        # Live in Hatir: 0.46 rocks a minute for 20 min, a rock every few minutes.
+    def test_a_dry_field_without_a_beacon_moves_on_and_mines_on(self):
+        # Live in Hatir 2026-11-24..27: 9 of 11 runs that had mined ended field_dry after the beacon
+        # jump found no card (Colonial-held, then outpost gone). The user, 2026-11-28: move on in the
+        # sector and keep mining.
         with scratch_directory() as directory:
-            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 60, "hp": 900, "resource": "Tylium"}})
-            result, _ = self.run_mining(directory, field, dry_window=1., dry_rocks=2, dry_seconds=60)
-            self.assertEqual(result["mined"], {"Tylium": 1})
-            self.assertEqual(result["reason"], "field_dry")
-            dry = [row for row in result["loop"]["decisions"] if row["kind"] == "field_dry"]
-            self.assertLessEqual(dry[-1]["recent"], 1)
+            field = Field({})
+            def on_click(point):
+                if tuple(point) == (1280, 300) and not field.rocks:  # the move's heading: rocks there
+                    field.rocks[(500, 500)] = {"identity": "asteroid:hp:5000", "distance": 60, "hp": 900,
+                                               "resource": "Tylium", "point": (500, 500)}
+                Field.on_click(field, point)
+            result, _ = self.run_mining(directory, field, targets=1, roam_moves=0, move_on_distance=200, move_ons=3,
+                                        dispatcher_hook=lambda d: setattr(d, "on_click", on_click))
+            kinds = [row["kind"] for row in result["loop"]["decisions"]]
+            self.assertEqual(result["mined"], {"Tylium": 1}, kinds)
+            moves = [row for row in result["loop"]["decisions"] if row["kind"] == "move_on"]
+            self.assertEqual(moves[0]["done"], True)
+
+    def test_moves_on_in_a_row_without_a_rock_end_the_run(self):
+        with scratch_directory() as directory:
+            field = Field({})
+            result, _ = self.run_mining(directory, field, roam_moves=0, move_on_distance=200, move_ons=2)
+            moves = [(row["done"], row.get("reason")) for row in result["loop"]["decisions"] if row["kind"] == "move_on"]
+            self.assertEqual(moves, [(True, None), (True, None), (False, "moves_without_rock")])
+            self.assertEqual(result["reason"], "no_targets_in_reach")
+
+    def test_a_slow_spot_that_still_gives_rocks_is_not_dry(self):
+        # The user, 2026-11-28: a run ended 2.3 min after its last rock under the old rule
+        # (fewer than 5 rocks in 10 minutes). Only `dry_seconds` with nothing to pick is dry.
+        with scratch_directory() as directory:
+            field = Field({(500, 500): {"identity": "asteroid:hp:5000", "distance": 60, "hp": 900, "resource": "Tylium"},
+                           (700, 500): {"identity": "asteroid:hp:5001", "distance": 60, "hp": 900, "resource": "Tylium"}})
+            result, _ = self.run_mining(directory, field, targets=2, dry_seconds=60)
+            self.assertEqual(result["mined"], {"Tylium": 2})
+            self.assertNotIn("field_dry", [row["kind"] for row in result["loop"]["decisions"]])
 
     def test_a_ram_noticed_after_the_approach_waits_for_the_hull_before_the_lasers(self):
         # Live in Hatir: the approach braked "in range", the ram came during the stop, and the
@@ -700,6 +733,8 @@ class MiningTests(unittest.TestCase):
 
     def _run_mining(self, directory, field, *, resources=("Tylium",), scans=None, frame=None, tinted=True,
                     dispatcher_hook=None, **kwargs):
+        """Ranges scaled down to tens of metres. A run with nothing left in reach ends there
+        (`move_ons` 0) unless a test gives the moves on it is about."""
         passes = []
         def scan(path, stop_when=None, **options):
             passes.append(path)
@@ -716,7 +751,7 @@ class MiningTests(unittest.TestCase):
                 configuration={}, profile="test", cancel_file=directory / "cancel",
                 scope="synthetic", stall_seconds=1, turn_seconds=.05, deceleration=10, roam_distance=170,
                 **{"fire_from": 120, "fire_on": 100, "stop_at": 70, "max_target_distance": 250,
-                   "frame_size": (2560, 1440), "yield_delay": 0, "turn_settle": .4, "retreat_seconds": 2, "map_settle": .05,
+                   "move_on_distance": 250, "move_ons": 0, "frame_size": (2560, 1440), "yield_delay": 0, "turn_settle": .4, "retreat_seconds": 2, "map_settle": .05,
                    "retreat_calm": .5, **kwargs})
         return result, passes
 
@@ -1312,7 +1347,7 @@ class MiningRoamTests(unittest.TestCase):
                 ImageDraw.Draw(image).rectangle((0, 0, 900, 1440), fill=(40, 42, 50))  # darker sky on the left
                 return image
             result, passes = self.run_mining(directory, field, frame=frame, roam_moves=0)
-            kinds = [d["kind"] for d in result["loop"]["decisions"]]
+            kinds = timeline(directory)
             self.assertEqual(kinds[:3], ["no_scanned_rock", "darker_view", "turned"])
             self.assertLess(field.dispatcher.buttons[0][0][0], 900, "the click turns toward the darker side")
             self.assertEqual(field.dispatcher.buttons[0][1], "right", "a right-click sets the stopped ship's heading")
@@ -1330,7 +1365,7 @@ class MiningRoamTests(unittest.TestCase):
                 ImageDraw.Draw(image).rectangle((1900, 300, 2000, 400), fill=(22, 22, 26))
                 return image
             result, _ = self.run_mining(directory, field, frame=frame, roam_moves=0)
-            self.assertIn("darker_view", [d["kind"] for d in result["loop"]["decisions"]])
+            self.assertIn("darker_view", timeline(directory))
 
     def test_a_turn_held_by_the_target_camera_drops_the_selection_and_turns_again(self):
         # Live, in empty sky the turn left the view as it was, twice, and the run ended.
@@ -1375,7 +1410,7 @@ class MiningRoamTests(unittest.TestCase):
             result, passes = self.run_mining(directory, field, frame=frame, scans=lambda: scanned, roam_moves=0,
                                              turn_settle=2.)
             self.assertEqual([row["kind"] for row in result["loop"]["decisions"]],
-                             ["no_scanned_rock", "scanned", "turned"] * 3 + ["galaxy_map", "ended"])
+                             ["no_scanned_rock", "scanned", "turned"] * 3 + ["move_on", "galaxy_map", "ended"])
             turns = [row for row in result["loop"]["decisions"] if row["kind"] == "turned"]
             self.assertEqual([row["around"] for row in turns], [False, False, True], "the first view came back")
             self.assertEqual(result["loop"]["spot"], {"turns": 3, "scanned": 6}, "two scanned rocks in each view")
@@ -1446,11 +1481,17 @@ class MiningRoamTests(unittest.TestCase):
                                              scans=lambda: {"reason": next(reasons)})
             self.assertEqual((len(passes), result["moves"]), (2, 0))
 
-    def test_empty_moves_in_a_row_end_the_run(self):
+    def test_empty_moves_in_a_row_move_on_and_moves_on_without_a_rock_end_the_run(self):
+        # The user, 2026-11-28: keep mining in the sector; stop only after moves on in a row found no rock.
         with scratch_directory() as directory:
             field = Field({})
-            result, passes = self.run_mining(directory, field, roam_moves=2)
-            self.assertEqual((result["reason"], result["moves"], len(passes)), ("no_targets_in_reach", 2, 3))
+            result, passes = self.run_mining(directory, field, roam_moves=2, move_ons=1)
+            # Two empty moves, a move on, two more empty moves, and the second move on is refused.
+            self.assertEqual((result["reason"], result["moves"], len(passes)), ("no_targets_in_reach", 5, 6))
+            moves_on = [row for row in map(json.loads, next((directory / "run").rglob("timeline.jsonl"))
+                        .read_text(encoding="utf-8").splitlines()) if row.get("decision") == "move_on"]
+            self.assertEqual([(row["done"], row.get("reason")) for row in moves_on],
+                             [(True, None), (False, "moves_without_rock")])
             self.assertTrue(result["final_stop_observed"])
 
 
