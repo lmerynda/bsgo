@@ -1356,6 +1356,15 @@ is mended in place first. At the start of every run it reads each weapon's toolt
   their kills (the report's `counts`) and journal every decision to the run's
   `timeline.jsonl`: `stats farm` gives runs, minutes, drones, platforms and drones per
   minute per day and per run (view `farm_stats`; starting target: 1 drone a minute).
+- **Benchmark.** Auto-mine is judged by rocks mined per hour on live runs, not by
+  simulated runs (the user, 2026-11-28). `stats bench [--since T] [--until T]` (local
+  time; default the last 7 days) gives hours running, rocks, rocks and yield per hour,
+  the hours the ship sat idle after runs Wingman ended itself (until the next start, at
+  most 60 min each) and the pace over running plus that idle time, with each sector's
+  pace and the auto stops' causes. Compare a change's live runs (`--since` its start)
+  with the runs before it (`--until`). A misread sector ("H?IR") is filed under the one
+  known sector it is close to, else as unknown. Week to 2026-11-28: 27.1 rocks/h
+  running, 21 of 27 runs ended themselves, 8.2 h idle after, 10.6 rocks/h overall.
 
 **Decision graph.** In Asteroids mode the panel draws the running loop, Auto-mine
 or Scan field, as a row of boxes left to right under a bracket back to the start

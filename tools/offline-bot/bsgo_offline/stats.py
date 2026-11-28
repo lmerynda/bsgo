@@ -8,10 +8,12 @@
   python -m bsgo_offline.stats farm [--days 7] [--last 10]        # farm runs per sector: drones per minute
   python -m bsgo_offline.stats rewards [--days 7]                # what the combat log paid, per day, mode and item
   python -m bsgo_offline.stats stops [--days 7] [--last 20] [--auto]  # how runs ended: manual or auto, and why
+  python -m bsgo_offline.stats bench [--since T] [--until T] [--days 7]  # Auto-mine's rocks per hour, with stops
 
 A run is a mode's report.json (Auto-mine's mining/, Spectris farm's, and so on) under the
 logs folder. Loaded per run:
-- runs: mode, sector, folder, start and end (UTC), state and reason; how it was stopped (stop:
+- runs: mode, sector (a misread top bar, "H?IR", taken as the one known sector it is close to,
+  else none), folder, start and end (UTC), state and reason; how it was stopped (stop:
   manual by the user, or auto by Wingman or the run itself), stopped_by and cause, from the
   stop.json the dashboard writes beside the mode's folder (none for runs outside the dashboard);
 - rocks: each rock Auto-mine took on: resource, distance, outcome, yield, when it broke;
@@ -27,6 +29,7 @@ minutes) with its sector; farm_stats each Spectris farm run's sector (Bonamist, 
 farms are all spectris_farm), minutes, kills and drones per minute (target: at least 1).
 """
 import argparse
+import bisect
 import json
 from pathlib import Path
 import sqlite3
@@ -36,7 +39,7 @@ from .run_timing import scan_pass, steps
 
 LOGS = Path(__file__).resolve().parents[3] / "logs"
 DB = LOGS / "wingman.sqlite"
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY, mode TEXT, sector TEXT, folder TEXT, started_utc TEXT,
     ended_utc TEXT, state TEXT, reason TEXT, loaded_mtime REAL, drones INTEGER, platforms INTEGER,
@@ -83,6 +86,22 @@ def connect(db=DB):
     return connection
 
 
+def known_sector(text):
+    """The galaxy map's name for a sector the top bar read, misread or not ("H?IR" -> "HATIR",
+    "NUNINN" -> "MUNINN"); None when too little was read to tell ("H???? ??") or when two sectors
+    are as close. Live, 1 in 3 of Hatir's mining runs filed under a misread name."""
+    import difflib
+    from .galaxy_map import SECTORS
+    text = (text or "").strip().upper()
+    if text in SECTORS:
+        return text
+    letters = text.replace("?", "")
+    scores = sorted(((difflib.SequenceMatcher(None, letters, name).ratio(), name) for name in SECTORS), reverse=True)
+    if letters and scores[0][0] >= .6 and scores[0][0] - scores[1][0] >= .1:
+        return scores[0][1]
+    return None
+
+
 def reports(logs):
     """Each run's report.json: a mode's own, not a scan pass's or the start-up weapon read's."""
     for report in sorted(Path(logs).rglob("report.json")):
@@ -103,7 +122,7 @@ def load(connection, report):
     stop_file = report.parent.parent / "stop.json"
     stop = json.loads(stop_file.read_text(encoding="utf-8")) if stop_file.exists() else {}
     connection.execute("INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                       (run_id, data.get("mode"), result.get("sector"), str(report.parent), started,
+                       (run_id, data.get("mode"), known_sector(result.get("sector")), str(report.parent), started,
                         data.get("ended_utc"), result.get("state"), result.get("reason"), report.stat().st_mtime,
                         counts.get("drones"), counts.get("platforms"),
                         stop.get("stop"), stop.get("stopped_by"), stop.get("cause")))
@@ -295,6 +314,65 @@ def stops(db=DB, days=7, last=20, auto_only=False):
     return {"counts": counts, "runs": latest}
 
 
+def bench(db=DB, since=None, until=None, days=7, lost_cap=60.):
+    """Auto-mine against the clock, for comparing one stretch of runs with another (a change's live
+    runs with the runs before it). The user, 2026-11-28: what counts is how many rocks we mine per
+    time; sound logic that mines a third as many is a big problem.
+
+    Runs started in [`since`, `until`) (local time, "2026-11-28 06:00"; default the last `days`
+    days): hours running, rocks, yield, and rocks and yield per hour running. A run Wingman ended
+    itself (stop auto) left the ship idle until the next run of any mode started: that gap, up to
+    `lost_cap` minutes (the user may have chosen to play instead), counts as lost, and
+    `rocks_per_hour_with_lost` spreads the rocks over running plus lost time. Each sector's pace and
+    the auto stops' causes come with it."""
+    connection = connect(db)
+    window, args = [], []
+    if since:
+        window.append("julianday(run_stats.started_utc) >= julianday(?, 'utc')"), args.append(since)
+    if until:
+        window.append("julianday(run_stats.started_utc) < julianday(?, 'utc')"), args.append(until)
+    if not since and not until:
+        window.append("julianday(run_stats.started_utc) >= julianday('now', ?)"), args.append(f"-{days} days")
+    rows = connection.execute(f"""
+        SELECT run_stats.sector, julianday(run_stats.ended_utc), minutes, rocks, yield, runs.stop, runs.cause
+        FROM run_stats JOIN runs USING (run_id)
+        WHERE run_stats.mode LIKE '%mining' AND {" AND ".join(window)} ORDER BY run_stats.started_utc""",
+        args).fetchall()
+    # When any run (of any mode) started: the ship's next use after an auto stop.
+    starts = [row[0] for row in connection.execute(
+        "SELECT julianday(started_utc) FROM runs WHERE started_utc IS NOT NULL ORDER BY 1")]
+    connection.close()
+    lost, causes, per_sector = 0., {}, {}
+    for sector, ended, minutes, rocks, _, stop, cause in rows:
+        place = per_sector.setdefault(sector, {"runs": 0, "minutes": 0., "rocks": 0})
+        place.update(runs=place["runs"] + 1, minutes=place["minutes"] + minutes, rocks=place["rocks"] + rocks)
+        if stop != "auto":
+            continue
+        # "field_dry", "RuntimeError: galaxy_map_left_open": an exception's name keeps its message.
+        parts = (cause or "unknown").split(":")
+        reason = ":".join(parts[:2]).strip() if parts[0].endswith("Error") else parts[0].strip()
+        causes[reason] = causes.get(reason, 0) + 1
+        following = bisect.bisect_right(starts, ended)
+        if following < len(starts):
+            lost += min(lost_cap, (starts[following] - ended) * 1440)
+    minutes = sum(row[2] for row in rows)
+    rocks = sum(row[3] for row in rows)
+    amount = sum(row[4] for row in rows)
+    hours = minutes / 60
+    return {"since": since, "until": until, "days": None if since or until else days, "runs": len(rows),
+            "hours_running": round(hours, 2), "rocks": rocks, "yield": amount,
+            "rocks_per_hour": round(rocks / hours, 1) if hours else None,
+            "yield_per_hour": round(amount / hours) if hours else None,
+            "auto_stops": sum(causes.values()), "hours_lost_after_auto_stops": round(lost / 60, 2),
+            "rocks_per_hour_with_lost": round(rocks / (hours + lost / 60), 1) if hours else None,
+            "auto_stop_causes": dict(sorted(causes.items(), key=lambda item: -item[1])),
+            "sectors": {sector or "unknown": {"runs": value["runs"], "hours": round(value["minutes"] / 60, 2),
+                                              "rocks": value["rocks"],
+                                              "rocks_per_hour": round(value["rocks"] / (value["minutes"] / 60), 1)
+                                              if value["minutes"] else None}
+                        for sector, value in sorted(per_sector.items(), key=lambda item: -item[1]["minutes"])}}
+
+
 def sectors(db=DB):
     """Per sector: mining runs, hours, rocks and the pace over all of them."""
     connection = connect(db)
@@ -324,6 +402,11 @@ def main(argv=None):
     stop_args.add_argument("--days", type=int, default=7)
     stop_args.add_argument("--last", type=int, default=20)
     stop_args.add_argument("--auto", action="store_true", help="only runs Wingman stopped itself")
+    bench_args = sub.add_parser("bench")
+    bench_args.add_argument("--since", help='local time, e.g. "2026-11-28 06:00"')
+    bench_args.add_argument("--until", help="local time; runs started before it")
+    bench_args.add_argument("--days", type=int, default=7, help="without --since/--until: the last this many days")
+    bench_args.add_argument("--lost-cap", type=float, default=60., help="most minutes counted lost after one auto stop")
     args = p.parse_args(argv)
     out = ({"loaded": ingest(args.logs, args.db)} if args.command == "ingest" else
            daily(args.db, args.days) if args.command == "daily" else
@@ -331,7 +414,9 @@ def main(argv=None):
            periods(args.db, args.hours) if args.command == "periods" else
            farm(args.db, args.days, args.last) if args.command == "farm" else
            rewards(args.db, args.days) if args.command == "rewards" else
-           stops(args.db, args.days, args.last, args.auto) if args.command == "stops" else sectors(args.db))
+           stops(args.db, args.days, args.last, args.auto) if args.command == "stops" else
+           bench(args.db, args.since, args.until, args.days, args.lost_cap) if args.command == "bench" else
+           sectors(args.db))
     json.dump(out, sys.stdout, indent=1)
     print()
     return 0
