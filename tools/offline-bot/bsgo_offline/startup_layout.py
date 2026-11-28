@@ -182,6 +182,8 @@ class StartupHudRecognizer:
                 fields = dict(result.fields)
                 evidence = dict(fields["ocr_evidence"].value)
                 reason = result.reason
+                if self.layout.control_supported:
+                    native_card_fallback(fields, self.scaled, source_image, sample.acquired_at)
         except Exception as exc:
             reason = 'mining_recognition_failed: ' + type(exc).__name__
             self.calibrator.reset(reason)
@@ -231,6 +233,26 @@ class StartupHudRecognizer:
                                    "native_profile_size" if self.layout.control_supported else "experimental_unvalidated"))
         fields["ocr_evidence"] = FieldValue(evidence, sample.acquired_at)
         return RecognitionResult(source_size, fields, healthy, reason)
+
+
+CARD_FALLBACK = ("distance", "target_identity", "target_max_hp", "target_current_hp")
+
+
+def native_card_fallback(fields, scaled, image, observed_at):
+    """A selected asteroid's range and HP from the scaled readers at factor 1, where the native
+    reader's fixed pixel layouts give none. Live 2026-11-27 in Hatir, most clicked rocks dropped:
+    a part-mined rock's HP ("1858/3446", the red fill ending under the digits) failed the native
+    separator check, and a planetoid behind the card hid its range; the range under the rock's
+    bracket and the scaled card text read both."""
+    if (fields.get("asteroid_selected") is None or fields["asteroid_selected"].value is not True
+            or all(fields[name].valid for name in CARD_FALLBACK if name in fields)):
+        return
+    raw = scaled.read(image, 1.)
+    if not raw["asteroid_selected"] and not (fields["target_identity"].valid and raw["distance"] is not None):
+        return  # no ASTEROID title read: only a range under the selected bracket is taken
+    for name in CARD_FALLBACK:
+        if name in fields and not fields[name].valid and raw.get(name) is not None:
+            fields[name] = FieldValue(raw[name], observed_at)
 
 
 def scaled_fields(raw, observed_at):

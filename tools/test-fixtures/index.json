@@ -9308,6 +9308,222 @@
     2560,
     1440
    ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/nov27-native-part-mined-1858-of-3446.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      320,
+      170
+     ],
+     "box": [
+      0,
+      0,
+      320,
+      170
+     ],
+     "sheet": "sheet-26.png"
+    },
+    {
+     "at": [
+      320,
+      0,
+      300,
+      135
+     ],
+     "box": [
+      820,
+      55,
+      1120,
+      190
+     ],
+     "sheet": "sheet-26.png"
+    },
+    {
+     "at": [
+      620,
+      0,
+      360,
+      500
+     ],
+     "box": [
+      60,
+      180,
+      420,
+      680
+     ],
+     "sheet": "sheet-26.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/nov27-native-part-mined-5189-of-5648.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      500,
+      320,
+      170
+     ],
+     "box": [
+      0,
+      0,
+      320,
+      170
+     ],
+     "sheet": "sheet-26.png"
+    },
+    {
+     "at": [
+      320,
+      500,
+      300,
+      135
+     ],
+     "box": [
+      820,
+      55,
+      1120,
+      190
+     ],
+     "sheet": "sheet-26.png"
+    },
+    {
+     "at": [
+      620,
+      500,
+      360,
+      500
+     ],
+     "box": [
+      60,
+      180,
+      420,
+      680
+     ],
+     "sheet": "sheet-26.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/nov27-native-planetoid-behind-card-2659.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      1000,
+      320,
+      170
+     ],
+     "box": [
+      0,
+      0,
+      320,
+      170
+     ],
+     "sheet": "sheet-26.png"
+    },
+    {
+     "at": [
+      320,
+      1000,
+      300,
+      135
+     ],
+     "box": [
+      820,
+      55,
+      1120,
+      190
+     ],
+     "sheet": "sheet-26.png"
+    },
+    {
+     "at": [
+      620,
+      1000,
+      360,
+      500
+     ],
+     "box": [
+      60,
+      180,
+      420,
+      680
+     ],
+     "sheet": "sheet-26.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/nov27-native-planetoid-behind-card-2388.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      1500,
+      320,
+      170
+     ],
+     "box": [
+      0,
+      0,
+      320,
+      170
+     ],
+     "sheet": "sheet-26.png"
+    },
+    {
+     "at": [
+      320,
+      1500,
+      300,
+      135
+     ],
+     "box": [
+      820,
+      55,
+      1120,
+      190
+     ],
+     "sheet": "sheet-26.png"
+    },
+    {
+     "at": [
+      620,
+      1500,
+      360,
+      500
+     ],
+     "box": [
+      60,
+      180,
+      420,
+      680
+     ],
+     "sheet": "sheet-26.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
   }
  }
 }

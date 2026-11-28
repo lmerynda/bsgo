@@ -527,5 +527,43 @@ class MarkerSearchTests(unittest.TestCase):
         self.assertEqual(selected_scan_vision._PHASE["missed"], 0)
 
 
+class NativeCardFallbackTests(unittest.TestCase):
+    """Native 2560 x 1440 frames from Hatir, 2026-11-26/27, kept to the own card, the target card
+    and the selected rock's bracket; values read by eye. Live, the native reader gave no rock HP or
+    no range on each, every click on such a rock counted as nothing selected, and runs ended
+    field_dry and no_rocks_in_view with wanted rocks in view."""
+    def setUp(self):
+        from bsgo_offline import selected_scan_vision
+        selected_scan_vision._PHASE.update(last=1., size=None, box=None, missed=0)
+
+    def read(self, name):
+        pixels = image(name)
+        reader = StartupHudRecognizer((2560, 1440), mining_enabled_provider=lambda: True)
+        for sequence in range(1, 4):
+            frame = NativeFrame(sequence, 1, PROFILE, time.monotonic(), *pixels.size, pixels.tobytes(),
+                                WindowGeometry(1, 2, "native fixture", pixels.size, (0, 0)))
+            fields = reader(frame).fields
+        self.assertEqual(fields["hud_scale"].value["status"], "native")
+        return tuple(fields[name].value for name in
+                     ("asteroid_selected", "target_identity", "target_current_hp", "distance"))
+
+    def test_a_part_mined_rock_reads_with_the_fill_edge_under_its_digits(self):
+        self.assertEqual(self.read("nov27-native-part-mined-1858-of-3446.png"),
+                         (True, "asteroid:hp:3446", 1858, 1236))
+        self.assertEqual(self.read("nov27-native-part-mined-5189-of-5648.png"),
+                         (True, "asteroid:hp:5648", 5189, 1281))
+
+    def test_a_planetoid_behind_the_card_leaves_the_range_under_the_bracket(self):
+        self.assertEqual(self.read("nov27-native-planetoid-behind-card-2659.png"),
+                         (True, "asteroid:hp:5827", 5827, 2659))
+        self.assertEqual(self.read("nov27-native-planetoid-behind-card-2388.png"),
+                         (True, "asteroid:hp:5702", 5702, 2388))
+
+    def test_no_range_is_made_up_where_no_label_shows(self):
+        frame = image("nov27-native-planetoid-behind-card-2659.png")
+        from bsgo_offline.selected_scan_vision import read_label_distance
+        self.assertIsNone(read_label_distance(Image.new("RGB", frame.size), (152, 533, 208, 577), 1., ScaledFont()))
+
+
 if __name__ == "__main__":
     unittest.main()

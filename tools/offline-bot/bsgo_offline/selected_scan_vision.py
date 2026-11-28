@@ -123,28 +123,42 @@ def read_label_distance(image, box, scale, font):
 
     The fallback when the target card's range sits on bright scenery (live: a white-lit
     asteroid behind the card hid it, and an approach 1 km out dropped its rock). The
-    label is neutral grey just under the bracket's lower-left corner; it is cut out by
-    colour (bright, or grey and less blue than a nebula) and read as digits."""
+    label is neutral grey under the bracket's lower-left part; it is cut out by colour
+    (bright, or grey and less blue than a nebula), and its digits are the blobs of digit
+    height standing on one line. How far under `box` the line sits follows the bracket,
+    which grows with the rock on screen: live 2026-11-27 at 2560 x 1440 a small far rock's
+    "2659" stood 5 px under `box`, where a fixed band 22-60 px under it found nothing,
+    and every rock picked under a planetoid behind the card dropped."""
+    import cv2
     from .hud_scale import despeckle
     k = scale / 1.2972
     x0, y0, x1, y1 = box
-    area = (int(x0 - 60 * k), int(y1 + 28 * k), int(x0 + 90 * k), int(y1 + 78 * k))
-    rgb = np.asarray(image.crop(area).convert("RGB")).astype(int)
+    left, top = max(0, int(x0 - 70 * k)), max(0, int(y1 - 10 * k))
+    rgb = np.asarray(image.crop((left, top, int(x1 + 80 * k), int(y1 + 80 * k))).convert("RGB")).astype(int)
     high, low = rgb.max(2), rgb.min(2)
     for mask in ((low > 140) & (high - low < 25), (high - low < 14) & (high > 110) & (high < 215)):
         mask = despeckle(mask, round(5 * scale * scale))
-        columns = np.flatnonzero(np.diff(np.r_[False, mask.any(0), False]))
-        text = ""
-        for left, right in zip(columns[::2], columns[1::2]):
-            rows = np.flatnonzero(mask[:, left:right].any(1))
-            glyph = mask[rows[0]:rows[-1] + 1, left:right]
-            if glyph.shape[0] < 12 * k:
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
+        # Digit-sized blobs (23 k tall at every HUD size); the bracket's strokes are wider or thinner.
+        blobs = sorted((x, y, w, h, i) for i, (x, y, w, h, _) in enumerate(stats) if i
+                       and 16 * k <= h <= 30 * k and 2 <= w <= 22 * k)
+        lines = []
+        for blob in blobs:
+            # Same bottom and height as the line's last digit, and close beside it.
+            line = next((line for line in lines if abs(line[-1][1] + line[-1][3] - blob[1] - blob[3]) <= 3 * k
+                         and abs(line[-1][3] - blob[3]) <= 3 * k
+                         and blob[0] - line[-1][0] - line[-1][2] <= 10 * k), None)
+            if line is None:
+                lines.append([blob])
+            else:
+                line.append(blob)
+        for line in sorted(lines, key=lambda line: line[0][1]):  # the nearest line under the bracket first
+            if not 3 <= len(line) <= 5:
                 continue
-            char = font.classify(glyph, scale, margin=0)
-            text += char if char and char.isdigit() else " "
-        numbers = [int(t) for t in text.split() if 3 <= len(t) <= 5 and t[0] != "0"]
-        if numbers:
-            return numbers[0]
+            text = "".join(font.classify(labels[y:y + h, x:x + w] == i, scale, margin=0) or "?"
+                           for x, y, w, h, i in line)
+            if text.isdigit() and text[0] != "0":
+                return int(text)
     return None
 
 
