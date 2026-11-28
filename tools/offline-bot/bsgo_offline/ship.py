@@ -24,8 +24,8 @@ HUD_LOST_SECONDS = 60.
 
 
 class HudWatch:
-    """Whether the game is still there: a run's own-ship hull, once read, must read again
-    within `seconds` (live 2026-11-24: the server dropped the connection, the game showed
+    """Whether the game is still there: a run's own-ship hull must read within `seconds` of the
+    run's first look and of its last reading (live 2026-11-24: the server dropped the connection, the game showed
     "CONNECTION LOST", and a farm waited 15 minutes on a screen with no HUD). Fog and
     explosions hide it for seconds, not a minute.
 
@@ -42,7 +42,12 @@ class HudWatch:
                 and 0 <= now - snapshot.acquired_at < 2):
             self.seen = now
             return None
-        if self.seen is None or now - self.seen < self.seconds:
+        if self.seen is None:
+            # Unread from the first look on: the clock starts here. A run started on the CONNECTION
+            # LOST screen waited for good, and so did one whose HUD went before its first look
+            # (a farm's start took 0.56 s in tests, longer than the HUD lasted).
+            self.seen = now
+        if now - self.seen < self.seconds:
             return None
         from .dialogs import connection_lost
         try:

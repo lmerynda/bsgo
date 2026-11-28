@@ -731,6 +731,14 @@ class SpectrisFarmTests(unittest.TestCase):
             result = self.farm(directory, scene, timeout=6.)
             self.assertTrue(result["reason"].startswith("hud_lost: "), result["reason"])
 
+    def test_a_farm_started_on_the_connection_lost_screen_ends_rather_than_waits(self):
+        # No hull read at all: the watch's clock starts at the run's first look.
+        with scratch_directory() as directory, patch("bsgo_offline.ship.HUD_LOST_SECONDS", 1.):
+            scene = Scene({})
+            scene.hull_gone_at = time.monotonic()
+            result = self.farm(directory, scene, view=self.connection_lost_screen(), timeout=6.)
+            self.assertTrue(result["reason"].startswith("game_disconnected: "), result["reason"])
+
     def test_a_hud_hidden_for_a_moment_does_not_end_the_farm(self):
         # Fog or an explosion hides the hull for seconds; only a minute without it ends a run.
         with scratch_directory() as directory, patch("bsgo_offline.ship.HUD_LOST_SECONDS", 1.5):
