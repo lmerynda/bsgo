@@ -125,6 +125,12 @@ class Scene:
                     for p, t in self.targets.items()
                     if t["hp"] > 0 and not t.get("hidden") and t.get("colour", "yellow") == colour]
 
+    def squad(self, image, scale=None):
+        """Squadmates' target buttons: a target with `squad_slot` shows one at its point."""
+        with self.lock:
+            return {"buttons": [{"slot": t["squad_slot"], "point": list(p)} for p, t in self.targets.items()
+                                if t.get("squad_slot") and t["hp"] > 0], "reason": None}
+
     def slot_states(self, image, scale):
         with self.lock:
             self.tick()
@@ -158,7 +164,7 @@ class SpectrisFarmTests(unittest.TestCase):
             return scene.observe()
         deadline = time.monotonic() + timeout
         with patch("bsgo_offline.spectris_farm.hostile_markers", side_effect=scene.markers), \
-                patch("bsgo_offline.spectris_farm.slot_states", side_effect=scene.slot_states):
+                patch("bsgo_offline.spectris_farm.slot_states", side_effect=scene.slot_states),                 patch("bsgo_offline.spectris_farm.read_squad_targets", side_effect=scene.squad):
             return run_spectris_farm(directory / "run", dispatcher_factory=dispatcher, observe=observe,
                 frame=frame, configuration={}, profile="test", frame_size=view.size if view is not None else (3840, 2160) if chat else (2650, 1883),
                 cancel_file=cancel,
@@ -466,6 +472,40 @@ class SpectrisFarmTests(unittest.TestCase):
             self.assertEqual(scene.targets[(1500, 1100)]["hp"], 0)
             self.assertEqual(scene.targets[(900, 700)]["hp"], 800, "yellow markers are not the prey")
             self.assertEqual(result["reason"], "stopped")
+
+    def test_a_target_only_a_squadmate_has_selected_is_fired_at_through_their_button(self):
+        # Hatir (2026-11-28): the squad fights by the outpost; their targets are often off screen
+        # or under another label, and their button selects the same target.
+        with scratch_directory() as directory:
+            button = (340, 120)
+            scene = Scene({button: {"max_hp": 1800, "side": "left", "distance": 1934, "colour": "blue",
+                                    "hidden": True, "squad_slot": 1}})
+            result = self.salvo_farm(directory, scene, timeout=6.,
+                                     stop_when=lambda scene: scene.targets[button]["hp"] <= 0)
+            self.assertEqual(scene.targets[button]["hp"], 0)
+            self.assertEqual(scene.steers, 0)
+            self.assertEqual(result["counts"]["squad_picks"], 1)
+
+    def test_a_squadmates_target_comes_before_the_markers(self):
+        with scratch_directory() as directory:
+            button, marker = (340, 120), (1500, 1100)
+            scene = Scene({marker: {"max_hp": 700, "side": "right", "distance": 1900, "colour": "blue", "dps": 1.},
+                           button: {"max_hp": 700, "side": "left", "distance": 2000, "colour": "blue",
+                                    "hidden": True, "squad_slot": 3, "dps": 1.}})
+            self.salvo_farm(directory, scene, timeout=3., stop_when=lambda scene: "F" in scene.dispatcher.keys)
+            self.assertIs(scene.selected, scene.targets[button])
+
+    def test_a_squadmates_target_out_of_rocket_range_is_clicked_once_then_left_for_a_while(self):
+        with scratch_directory() as directory:
+            button = (340, 120)
+            scene = Scene({button: {"max_hp": 700, "side": "left", "distance": 4100, "colour": "blue",
+                                    "hidden": True, "squad_slot": 2}})
+            clicks = []
+            on_click = scene.on_click
+            scene.on_click = lambda point: (clicks.append(tuple(point)), on_click(point))
+            self.salvo_farm(directory, scene, timeout=1.5)
+            self.assertEqual(clicks, [button])
+            self.assertNotIn("F", scene.dispatcher.keys)
 
     def salvo_farm(self, directory, scene, **kwargs):
         return self.farm(directory, scene, platforms=False, prey="blue", drone_max_hp=2000, salvos=True,
