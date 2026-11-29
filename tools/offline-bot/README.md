@@ -1254,8 +1254,8 @@ it (`start auto_mine --resources ...` sets it too). API: `GET`/`POST
 /api/mining-resources` (`{"resources": [...]}`), and `mining_resources` in
 `/api/manual-actions`. Starting needs only a resource, no still-scene token or
 ticks: a moving ship brakes (PageDown) before anything else, and a hull under half
-is mended in place first. At the start of every run it reads each weapon's tooltip
-(`loadout.py`), so a changed fit counts; the mining lasers' ranges set the distances.
+is mended in place first. It reads no weapons at the start: it assumes the Hel
+fit (lasers in slots 2-7, 1595 m reach, `loadout.MINE_*`), which sets the distances.
 - **Picking.** Scanned rocks are found by their tint (`scanned_rocks`, with dark
   Water tints too) or, when a scan pass leaves one selected, by its marker icon.
   A click must show an asteroid of a chosen resource on the HUD. One within

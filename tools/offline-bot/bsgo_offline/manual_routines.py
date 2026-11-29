@@ -227,17 +227,6 @@ class GuardedManualRoutines:
                 if self.scope == "native":
                     self._game_in_front()
                 time.sleep(1.)
-        def weapons():
-            """Each weapon's range off its tooltip, read at the start of every Auto-mine run: live,
-            a read kept from another fit (slot 8 at 89 m) gave a 79 m range. The farms read nothing
-            (loadout.FARM_*)."""
-            from .loadout import read_loadout
-            on_progress(output / "loadout" / "loadout")
-            read = read_loadout(output / "loadout", dispatcher_factory=dispatcher,
-                observe=self.snapshot_provider, frame=frame, configuration=self.configuration,
-                profile=self.profile, frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope,
-                focused=self._game_in_front if self.scope == "native" else None)
-            return read if any(w.get("range") for w in read.values()) else {}
         if name == "npc_fight":
             from .loadout import FARM_GUN_SLOTS, FARM_RANGE, FARM_ROCKET_SLOTS
             from .npc_fight import run_npc_fight
@@ -304,10 +293,8 @@ class GuardedManualRoutines:
                 frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope, moving_state=moving,
                 frame=frame, focused=self._game_in_front if self.scope == "native" else None)
         if name == "auto_mine":
-            from .loadout import laser_slots, mining_ranges
+            from .loadout import MINE_FIRE_FROM, MINE_FIRE_ON, MINE_LASER_SLOTS, MINE_STOP_AT
             from .mining import run_mining
-            loadout = weapons()
-            distances = mining_ranges(loadout)
             on_progress(output / "mining")
             guns, moving = {"on": False}, {"on": False}
             def mining_dispatcher(backend, journal):
@@ -317,8 +304,8 @@ class GuardedManualRoutines:
             return run_mining(output, resources=assessment.get("resources") or (), dispatcher_factory=mining_dispatcher,
                 observe=self.snapshot_provider, frame=frame, pass_runner=scan_view,
                 configuration=self.configuration, profile=self.profile, frame_size=self.frame_size,
-                cancel_file=cancel_file, scope=self.scope, weapons_state=guns, moving_state=moving, **distances,
-                laser_slots=laser_slots(loadout), brake_at=1000., cruise_speed=15.,
+                cancel_file=cancel_file, scope=self.scope, weapons_state=guns, moving_state=moving,
+                fire_from=MINE_FIRE_FROM, fire_on=MINE_FIRE_ON, stop_at=MINE_STOP_AT, laser_slots=MINE_LASER_SLOTS, brake_at=1000., cruise_speed=15.,
                 focused=self._game_in_front if self.scope == "native" else None)
         if name == "scan_nearby_unscanned":
             from .visible_scan_probe import run_visible_scan_pass

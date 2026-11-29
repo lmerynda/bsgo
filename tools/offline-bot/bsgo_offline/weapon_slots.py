@@ -14,7 +14,7 @@ Per slot:
   the laser cannot hit the selected target (out of its arc or its range), plain when
   it can. Measured 2026-10-29 in Hatir: red-stripe share ~.40 striped and ~.01 plain
   with the laser off, ~.30 against ~.12-.18 with it firing.
-`slot_centre` is where the mouse rests to show a slot's tooltip (weapon_tooltip).
+`slot_centre` is where a slot is clicked (ammo restock).
 """
 import numpy as np
 
