@@ -69,8 +69,14 @@ SLOTS = {"Jormung": {"W1": (188, -430), "W2": (73, -138), "W3": (313, -138), "W4
 # What each ship carries where, by weapon type, in fill order: the setup a gear move restores.
 LOADOUTS = {"Hel": [("Mining", ["W1", "W2", "W3", "W4", "W5", "W8", "W6", "W7"])],
             "Nidhogg": [("Missile launchers", ["W1", "W2", "W3"]), ("Cannons", ["W4", "W5", "W6", "W7", "W8"])],
-            "Jormung": [("Missile launchers", ["W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8"]),
-                        ("Cannons", ["W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8"])]}
+            # The user, 2026-11-29: three launchers all on the left side (flight HUD slots 1-3).
+            "Jormung": [("Missile launchers", ["W7", "W4", "W2"]),
+                        ("Cannons", ["W1", "W3", "W5", "W6", "W8"])]}
+
+# Diagram slot -> flight HUD slot. The Jormung's, live 2026-11-29: launchers fitted in W1-W3 came up
+# in HUD 3, 4, 6 and guns in W4-W8 in 1, 2, 5, 7, 8; which of each pair is left (W2 3 / W3 6, W4 2 /
+# W5 7) follows the left view, and W7 1 / W8 8 is inferred from it, not yet seen on its own.
+HUD_SLOTS = {"Jormung": {"W1": 4, "W2": 3, "W3": 6, "W4": 2, "W5": 7, "W6": 5, "W7": 1, "W8": 8}}
 
 
 def _grey(image, box, scale=None):
