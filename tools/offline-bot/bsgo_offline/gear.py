@@ -45,9 +45,13 @@ MATCH = .9
 
 # Each ship's weapon slots on the diagram (CENTRE). Named by place on the diagram, not by the
 # flight HUD's slot keys: W1 the left view's nose, W2/W3 its upper pair, W4/W5 its lower pair,
-# W6 the right view's nose, W7/W8 its pair. Measured on the Jormung (8 heavy weapon slots).
+# W6 the right view's nose, W7/W8 its pair (the Jormung; each ship's diagram differs).
 SLOTS = {"Jormung": {"W1": (188, -430), "W2": (73, -138), "W3": (313, -138), "W4": (66, 34),
-                     "W5": (320, 34), "W6": (755, -425), "W7": (608, -125), "W8": (897, -125)}}
+                     "W5": (320, 34), "W6": (755, -425), "W7": (608, -125), "W8": (897, -125)},
+         # The Hel (8 weapon slots; live 2026-11-29 mining lasers in W1-W5 and W8): the left view's
+         # nose, three pairs down it, and the right view's nose.
+         "Hel": {"W1": (188, -457), "W2": (96, -312), "W3": (283, -312), "W4": (96, -194),
+                 "W5": (283, -194), "W6": (96, -74), "W7": (283, -74), "W8": (760, -422)}}
 
 
 def _grey(image, box, scale=None):

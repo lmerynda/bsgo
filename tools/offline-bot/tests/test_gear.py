@@ -52,7 +52,7 @@ class GearScreenTests(unittest.TestCase):
         x, y = gear.slot_point(small, "Jormung", "W2")
         self.assertTrue(abs(x - (960 + (1343 - 1280) * .75)) <= 1 and abs(y - (540 + (601 - 720) * .75)) <= 1, (x, y))
         with self.assertRaises(KeyError):
-            gear.slot_point(live, "Hel", "W1")  # no diagram measured for it yet
+            gear.slot_point(live, "Nidhogg", "W1")  # no diagram measured for it yet
 
     def test_filled_slots_are_told_from_empty_ones(self):
         # The Jormung as found: weapons in W3, W7 and W8; with the Blitzer installed, W2 too.
@@ -77,7 +77,7 @@ class GearScreenTests(unittest.TestCase):
         ok = [{"fill": {"type": "Mining", "slots": ["W1", "W2"]}}, {"clear": {"slots": ["W3"]}},
               {"install": {"row": 0, "slot": "W2"}}, {"uninstall": {"slot": "W2"}}]
         self.assertEqual(gear.parse_ops("Jormung", ok), ok)
-        for ship, ops in (("Hel", ok), ("Jormung", []), ("Jormung", [{"sell": {"row": 0}}]),
+        for ship, ops in (("Nidhogg", ok), ("Jormung", []), ("Jormung", [{"sell": {"row": 0}}]),
                           ("Jormung", [{"fill": {"type": "Lasers", "slots": ["W1"]}}]),
                           ("Jormung", [{"clear": {"slots": ["W9"]}}]), ("Jormung", [{"install": {"row": 5, "slot": "W1"}}]),
                           ("Jormung", [{"install": {"row": -1, "slot": "W1"}}]), ("Jormung", ok * 5)):
