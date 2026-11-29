@@ -346,9 +346,9 @@ def _confirm(ship, expected, settle, sleep):
         # times running, while a move in from a nearby point then the click took (pointer enter).
         s = station.scale_of(image)
         ship.hover(round(button[0] + APPROACH[0] * s), round(button[1] + APPROACH[1] * s), reason="gear_near_confirm")
-        sleep(.2)
+        sleep(1.2)
         ship.hover(*button, reason="gear_on_confirm")
-        sleep(.6)
+        sleep(1.2)  # live: 0.2 s beside and 0.6 s on it went unheard; 1.2 s each took (the probe's pace)
         ship.click(*button, "gear_" + expected)
         # Off the panel: live 2026-11-29 the mouse left on a hold row showed its tooltip over the ship
         # diagram, and an emptied slot read as still filled.
