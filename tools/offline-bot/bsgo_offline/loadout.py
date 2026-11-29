@@ -3,10 +3,13 @@ before starting a farm or Auto-mine. The user, 2026-11-29: "we just fire stuff a
 range", "we can just assume that we can do it". If a fit changes, change it here.
 """
 
-# Farms and Auto-fight (as read live on 2026-11-28/29): rockets of 2805, 2805 and 2750 m
-# (Damage 55, Reload 7.71 s) in slots 1-3, guns of 2000 m (optimal 1320 m) in 4-8.
-FARM_ROCKET_SLOTS = (1, 2, 3)
-FARM_GUN_SLOTS = (4, 5, 6, 7, 8)
+# Farms and Auto-fight: rockets of 2805, 2805 and 2750 m (Damage 55, Reload 7.71 s), guns of 2000 m
+# (optimal 1320 m).
+# The farm fit as Wingman installs it (gear.LOADOUTS, launchers into the diagram's W1-W3): on the
+# flight HUD the launchers come up in slots 3, 4 and 6 and the guns in 1, 2, 5, 7 and 8 (live
+# 2026-11-29 on the Jormung, read by the ammo under each slot: 2034 missiles, 9259 heavy rounds).
+FARM_ROCKET_SLOTS = (3, 4, 6)
+FARM_GUN_SLOTS = (1, 2, 5, 7, 8)
 FARM_RANGE = 2700.  # NPCs within this are fired at
 FARM_ROCKET_DAMAGE, FARM_ROCKET_RELOAD = 55., 7.71
 

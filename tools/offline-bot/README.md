@@ -667,7 +667,7 @@ be flipping weapons off after every single firing"): G (guns, lasers) and F
 outline and presses a key only to change it: on when a target is chosen or the
 game dropped it mid-fight, off only when a target is given up alive or the run
 ends. A target that dies stops them in the game; nothing is pressed. Guns are
-slots 4-8 and rockets 1-3 (the fit the user sets up, `loadout.FARM_*`), and it
+slots 1, 2, 5, 7, 8 and rockets 3, 4, 6 (the fit as gear moves install it, `loadout.FARM_*`), and it
 fights targets within 2.7 km. Every
 key and click waits a random 100–500 ms after the previous input. A stop or pause
 once a weapon is on still turns it off. NPCs and players are not
