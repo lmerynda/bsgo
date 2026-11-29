@@ -321,6 +321,16 @@ def _keep(label):
 
 
 def _confirm(ship, expected, settle, sleep):
+    # Until the dialog has settled: live 2026-11-29 the confirm moves came the moment the ~2 s drag
+    # ended, as the dialog faded in, and its button then ignored every click; a click on a dialog
+    # that had sat open for a while took at once.
+    seen = 0
+    for _ in range(20):
+        sleep(.3)
+        seen = seen + 1 if dialog(ship.capture()) == expected else 0
+        if seen >= 2:
+            break
+    sleep(1.)
     image = ship.capture()
     shown = dialog(image)
     if shown != expected:
