@@ -115,6 +115,20 @@ class GearScreenTests(unittest.TestCase):
             used.unlink()
             self.assertIsNone(gear._carried_row(cannons, folder), "nothing carried: nothing taken")
 
+    def test_the_shop_and_the_hangar_are_told_apart_whatever_the_hold_count_or_a_tooltip(self):
+        # Live 2026-11-29: with HOLD (181/200) on one line the old whole-tab-bar crop failed, the
+        # shop passed for shut, and the ship change clicked thumbnails' places on it (an UPGRADE
+        # button opened; cancelled, nothing spent). A hold row's tooltip also covered the tabs.
+        for name in ("shop-hold-one-line", "shop-under-tooltip"):
+            self.assertTrue(gear.shop_open(frame(name)), name)
+            self.assertFalse(station.hangar_open(frame(name)), name)
+        for name in ("station-hangar", "station-hangar-other-ship"):
+            self.assertTrue(station.hangar_open(frame(name)), name)
+            self.assertFalse(gear.shop_open(frame(name)), name)
+        self.assertFalse(station.hangar_open(frame("upgrade-window")))
+        self.assertFalse(gear.shop_open(frame("upgrade-window")))
+        self.assertIsNone(gear.dialog(frame("upgrade-window")), "an upgrade window is no install dialog")
+
     def test_nothing_that_sells_or_spends_has_a_place(self):
         names = [name.lower() for name in vars(gear) if name.isupper()]
         for word in ("sell", "junk", "requisition", "upgrade", "uninstall_all"):

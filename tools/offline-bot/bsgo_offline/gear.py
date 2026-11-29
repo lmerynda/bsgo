@@ -32,7 +32,11 @@ OFF_MENU = (-324, 324)                # CENTRE: an empty part of the list, clear
 REST = (-1364, -659)                  # CENTRE: outside the shop panel, where no tooltip shows
 CONFIRM = (-110, 287)                 # CENTRE: INSTALL / UNINSTALL in their dialogs
 CANCEL = (110, 287)                   # CENTRE
-TABS_BOX = (-898, -555, -187, -505)   # CENTRE: the three tab words (the shop is open)
+# The shop is told by words that never change: the STORE and LOCKER tab words and the SELL ALL
+# JUNK ITEMS button. Live 2026-11-29 the whole tab bar did not do: HOLD (181/200) went onto one
+# line, the shop passed for shut, and the ship change clicked its hangar thumbnails on it.
+SHOP_WORDS = {"store": (-824, -545, -697, -515), "locker": (-372, -545, -229, -515),
+              "junk": (-902, 457, -555, 526)}
 TITLE_BOX = (-208, -381, 208, -341)   # CENTRE: a dialog's title line
 # The Weapons category's submenu (it opens while the mouse rests on the icon), CENTRE.
 TYPES = {"Cannons": (-732, -102), "Missile launchers": (-732, -59), "Torpedo launchers": (-732, -16),
@@ -91,17 +95,17 @@ def _score(image, box, name, scale=None, crops=CROPS):
 
 
 def learn(image, name, scale=None, crops=CROPS):
-    """Keep `name`'s crop (tabs, install, uninstall) from a frame that shows it."""
+    """Keep `name`'s crop (a SHOP_WORDS name, install, uninstall) from a frame that shows it."""
     from PIL import Image
-    box = TABS_BOX if name == "tabs" else TITLE_BOX
+    box = SHOP_WORDS.get(name, TITLE_BOX)
     Path(crops).mkdir(parents=True, exist_ok=True)
     Image.fromarray(_grey(image, box, scale).astype(np.uint8)).save(Path(crops) / f"{name}.png")
 
 
 def shop_open(image, scale=None, crops=CROPS):
-    """Whether the Item Shop shows (its STORE / HOLD / LOCKER tabs)."""
-    score = _score(image, TABS_BOX, "tabs", scale, crops)
-    return score is not None and score >= MATCH
+    """Whether the Item Shop shows: two of its three fixed words (a tooltip may cover one)."""
+    seen = [_score(image, box, name, scale, crops) for name, box in SHOP_WORDS.items()]
+    return sum(1 for score in seen if score is not None and score >= MATCH) >= 2
 
 
 def dialog(image, scale=None, crops=CROPS):

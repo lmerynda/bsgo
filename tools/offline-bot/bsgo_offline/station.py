@@ -34,6 +34,11 @@ SLOTS = tuple((round((x * 1.7582 - 1280) / .865), -487) for x in (547, 612, 680,
     + tuple((round((x * 1.7582 - 1280) / .865), -369) for x in (557, 648, 748, 848, 938, 1042))
 NAMES = Path(__file__).with_name("data") / "ship-names"   # <ship>.png: a name crop at HUD factor 1
 NAME_MATCH = .92  # live: the same name 1.0; "Advanced Spectre" against the Hel 0.77
+# CENTRE: the two thin red rails of the hangar description's scrollbar, its positive proof (live
+# 2026-11-29: 0.67-0.73 red on every hangar frame, whichever ship is chosen; 0.0 on the Item Shop,
+# an upgrade window and the station lobby).
+RAILS = ((-476, -486, -472, 440), (-450, -486, -446, 440))
+RAIL_RED = .5
 
 
 def scale_of(image, scale=None):
@@ -106,9 +111,12 @@ def hangar_open(image, scale=None):
     """Whether the hangar panel shows: a ship's name atop its description (live: 0.019-0.095 of
     the box over 180 grey open, 0.0 closed). The Hangar button toggles it: click only when shut.
     The Item Shop also lights that box (live 2026-11-29: the ship change took it for the hangar and
-    clicked the thumbnails' places on it, one an UPGRADE button), so it must be shut."""
+    clicked the thumbnails' places on it, one an UPGRADE button), so it must be shut, and the
+    hangar's own scrollbar rails must show."""
     from .gear import shop_open
-    return image is not None and not shop_open(image, scale) and float((name_crop(image, scale) > 180).mean()) >= .01
+    if image is None or shop_open(image, scale) or float((name_crop(image, scale) > 180).mean()) < .01:
+        return False
+    return all(red_share(crop(image, rail, "CENTRE", scale)) >= RAIL_RED for rail in RAILS)
 
 
 def name_score(image, ship, scale=None, names=NAMES):

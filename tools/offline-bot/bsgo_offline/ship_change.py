@@ -218,6 +218,10 @@ class ShipChange(Program):
         slots = self.slots or station.SLOTS
         found, scores = None, []
         for index, slot in enumerate(slots):
+            if not station.hangar_open(ship.capture()):
+                # Each click only on the hangar: a thumbnail's place is an UPGRADE button elsewhere.
+                self.keep(ship.capture(), "hangar-gone")
+                return self.fail("hangar_not_open", slot=index)
             x, y = station.point(image, slot, "CENTRE")
             ship.click(x, y, "hangar_ship")
             self.sleep(self.settle)
