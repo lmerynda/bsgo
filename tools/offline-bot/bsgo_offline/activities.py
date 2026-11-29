@@ -113,12 +113,12 @@ def move_gear(client, plan, gear_seconds=420.):
         result = _finished(client, "gear_change", gear_seconds)
         return {"gear": ship, "done": result.get("done"), "reason": result.get("reason"),
                 "failed": result.get("reason") != "gear_changed"}
-    carry = "new"  # the first source starts the carried set afresh; later ones add to it
+    # Clears add to the carried set and only the finished fill forgets it, so a switch that stopped
+    # half way (live 2026-11-29: six of the Nidhogg's eight weapons out) carries on when run again.
     for source in plan["gear_from"]:
         if source == plan["ship"]:
             continue
-        clear = [{"clear": {"slots": list(SLOTS[source]), "carry": carry}}]
-        carry = "add"
+        clear = [{"clear": {"slots": list(SLOTS[source]), "carry": "add"}}]
         for row in (command(source), gear(source, clear)):
             yield row
             if row.get("failed") or row.get("accepted") is False:
@@ -130,7 +130,8 @@ def move_gear(client, plan, gear_seconds=420.):
     # Its own weapons go to the hold first (they are not carried, so they stay there): the user,
     # 2026-11-29, wants all of the moved set on it, and the Jormung kept 3 of its own in 8 slots.
     yield gear(plan["ship"], [{"clear": {"slots": list(SLOTS[plan["ship"]])}}]
-               + [{"fill": {"type": kind, "slots": slots, "carried": True}} for kind, slots in LOADOUTS[plan["ship"]]])
+               + [{"fill": {"type": kind, "slots": slots, "carried": True}} for kind, slots in LOADOUTS[plan["ship"]]]
+               + [{"forget": {}}])
 
 
 class ActivitySwitch:

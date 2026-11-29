@@ -341,10 +341,12 @@ def parse_ops(ship_name, ops):
     if not isinstance(ops, list) or not 0 < len(ops) <= 16:
         raise ValueError("ops")
     for index, op in enumerate(ops):
-        kinds = [kind for kind in ("install", "uninstall", "clear", "fill") if isinstance(op, dict) and kind in op]
+        kinds = [kind for kind in ("install", "uninstall", "clear", "fill", "forget") if isinstance(op, dict) and kind in op]
         if len(kinds) != 1 or not isinstance(op[kinds[0]], dict):
-            raise ValueError(f"op {index}: install, uninstall, clear or fill")
+            raise ValueError(f"op {index}: install, uninstall, clear, fill or forget")
         detail = op[kinds[0]]
+        if kinds[0] == "forget":
+            continue
         if kinds[0] in ("clear", "fill"):
             slots = detail.get("slots")
             if not isinstance(slots, list) or not slots or any(slot not in SLOTS[ship_name] for slot in slots):
@@ -390,7 +392,12 @@ class GearChange(Program):
             open_hold_weapons(ship)
             self.keep(ship, "hold-weapons")
             for index, op in enumerate(self.ops):
-                if "clear" in op:
+                if "forget" in op:
+                    # The carried set is done with (a switch's fill took what fitted).
+                    for old in self.carried.glob("*.png") if self.carried.exists() else ():
+                        old.unlink()
+                    label = "forget-carried"
+                elif "clear" in op:
                     carry = op["clear"].get("carry")
                     if carry == "new" and self.carried.exists():
                         for old in self.carried.glob("*.png"):
