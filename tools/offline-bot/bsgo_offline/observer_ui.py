@@ -27,7 +27,7 @@ DOCK_HTML = Path(__file__).with_name("dock.html")
 MAX_JSON_BYTES = 8 * 1024 * 1024
 MANUAL_ROUTINES = ("scan_nearby_unscanned", "auto_scan_selected", "scan_selected",
                    "approach_current_target", "npc_fight", "scan_field", "auto_mine", "spectris_farm",
-                   "ship_change", "travel")
+                   "ship_change", "travel", "ui_probe")
 
 
 @dataclass(frozen=True)
@@ -68,7 +68,7 @@ class UnattachedManualActions:
 
     def actions_snapshot(self):
         routines = {name: {"kind": "toggle" if name in ("scan_nearby_unscanned", "auto_scan_selected", "scan_field", "auto_mine",
-                                                        "spectris_farm", "ship_change", "travel") else "once",
+                                                        "spectris_farm", "ship_change", "travel", "ui_probe") else "once",
                            "available": False, "ready": False,
                            "reason": "controller_not_attached", "active": False,
                            "state": "unavailable", "phase": None, "processing": None,

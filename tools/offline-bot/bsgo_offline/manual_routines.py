@@ -273,6 +273,13 @@ class GuardedManualRoutines:
                 observe=self.snapshot_provider, frame=frame, configuration=self.configuration,
                 profile=self.profile, frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope,
                 focused=self._game_in_front if self.scope == "native" else None)
+        if name == "ui_probe":
+            from .ui_probe import run_ui_probe
+            on_progress(output / "ui_probe")
+            return run_ui_probe(output, assessment["steps"], dispatcher_factory=dispatcher,
+                observe=self.snapshot_provider, frame=frame, configuration=self.configuration,
+                profile=self.profile, frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope,
+                focused=self._game_in_front if self.scope == "native" else None)
         if name == "travel":
             from .travel import run_travel
             on_progress(output / "travel")

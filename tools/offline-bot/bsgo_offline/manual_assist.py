@@ -30,7 +30,9 @@ ROUTINES = {"scan_nearby_unscanned": ("toggle", "selection_and_scanner"),
             # Beacon jump in the own sector, dock, command another ship, undock; see ship_change.py.
             "ship_change": ("toggle", "navigation_and_station"),
             # Galaxy-map jumps to a named sector, hop by hop; see travel.py.
-            "travel": ("toggle", "navigation")}
+            "travel": ("toggle", "navigation"),
+            # A scripted look at a screen: clicks and keys, a frame after each; see ui_probe.py.
+            "ui_probe": ("toggle", "station")}
 # Scanning and mining run while the hull regenerates; below half they stop.
 HULL_FLOOR = .5
 
@@ -40,7 +42,7 @@ def hull_ok(current, maximum):
 
 
 # Routines armed with no scene token: they read their own images; pause, ownership and focus still gate them.
-TOKENLESS = ("npc_fight", "spectris_farm", "ship_change", "travel", "auto_mine")
+TOKENLESS = ("npc_fight", "spectris_farm", "ship_change", "travel", "auto_mine", "ui_probe")
 # Routines armed by a still-scene token rather than a selected target.
 VISIBLE_SCANS = ("scan_nearby_unscanned", "scan_field")
 NAVIGATION_ROUTINES = ("approach_current_target", "scan_field", "auto_mine")
@@ -639,6 +641,14 @@ class ManualAssistController:
                 rejection = rejection or "ship_required"
             else:
                 assessment = {"ship": chosen}
+        if name == "ui_probe":
+            from .ui_probe import parse_steps
+            steps = (request or {}).get("steps")
+            try:
+                parse_steps(steps)  # checked here, so a bad script is refused before it owns input
+                assessment = {"steps": steps}
+            except ValueError:
+                rejection = rejection or "steps_required"
         if name == "travel":
             from .galaxy_map import SECTORS
             chosen = (request or {}).get("sector")
