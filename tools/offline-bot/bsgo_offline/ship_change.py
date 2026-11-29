@@ -236,6 +236,14 @@ class ShipChange(Program):
             return self.fail("ship_not_in_hangar", scores=scores)
         index, shown = found
         self.decide("ship_found", slot=index, score=scores[-1])
+        if not station.command_offered(shown):
+            # The ship flown now: DONE where COMMAND would be, and no confirm. Nothing to click.
+            self.decide("ship_flown_now")
+            self.done("ship")
+            if not self.undock:
+                self.result.update(state="recorded", reason="ship_changed_docked")
+                return None
+            return "undock"
         x, y = station.point(shown, station.COMMAND, "CENTRE")
         ship.click(x, y, "command_ship")
         self.sleep(self.settle)

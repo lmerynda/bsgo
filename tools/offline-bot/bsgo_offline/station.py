@@ -39,6 +39,22 @@ NAME_MATCH = .92  # live: the same name 1.0; "Advanced Spectre" against the Hel 
 # an upgrade window and the station lobby).
 RAILS = ((-476, -486, -472, 440), (-450, -486, -446, 440))
 RAIL_RED = .5
+COMMAND_BOX = (-367, 444, -113, 486)  # CENTRE: around the COMMAND button
+COMMAND_CROP = Path(__file__).with_name("data") / "station" / "command.png"
+COMMAND_MATCH = .9  # live: 1.0 when it shows; 0.28 at most for the ship flown now (DONE instead)
+
+
+def command_offered(image, scale=None):
+    """Whether the chosen hangar ship offers COMMAND (not the ship flown now, which shows DONE)."""
+    from PIL import Image
+    if image is None or not COMMAND_CROP.exists():
+        return False
+    known = np.asarray(Image.open(COMMAND_CROP).convert("L"), dtype=np.float32)
+    rgb = crop(image, COMMAND_BOX, "CENTRE", scale)
+    seen = np.asarray(Image.fromarray(rgb.mean(axis=2).astype(np.uint8)).resize(known.shape[::-1]), dtype=np.float32)
+    a, b = known - known.mean(), seen - seen.mean()
+    norm = float(np.sqrt((a * a).sum() * (b * b).sum()))
+    return bool(norm) and float((a * b).sum() / norm) >= COMMAND_MATCH
 
 
 def scale_of(image, scale=None):
