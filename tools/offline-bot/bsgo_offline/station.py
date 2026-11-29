@@ -104,8 +104,11 @@ def name_crop(image, scale=None):
 
 def hangar_open(image, scale=None):
     """Whether the hangar panel shows: a ship's name atop its description (live: 0.019-0.095 of
-    the box over 180 grey open, 0.0 closed). The Hangar button toggles it: click only when shut."""
-    return image is not None and float((name_crop(image, scale) > 180).mean()) >= .01
+    the box over 180 grey open, 0.0 closed). The Hangar button toggles it: click only when shut.
+    The Item Shop also lights that box (live 2026-11-29: the ship change took it for the hangar and
+    clicked the thumbnails' places on it, one an UPGRADE button), so it must be shut."""
+    from .gear import shop_open
+    return image is not None and not shop_open(image, scale) and float((name_crop(image, scale) > 180).mean()) >= .01
 
 
 def name_score(image, ship, scale=None, names=NAMES):

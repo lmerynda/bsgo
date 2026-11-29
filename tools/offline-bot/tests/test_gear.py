@@ -84,6 +84,13 @@ class GearScreenTests(unittest.TestCase):
             with self.assertRaises(ValueError, msg=(ship, ops)):
                 gear.parse_ops(ship, ops)
 
+    def test_the_item_shop_is_never_taken_for_the_hangar(self):
+        # Live 2026-11-29: the ship change read this frame as the hangar and clicked the thumbnails'
+        # places on the shop (one an UPGRADE button; nothing was spent).
+        image = frame("shop-taken-for-hangar")
+        self.assertTrue(gear.shop_open(image))
+        self.assertFalse(station.hangar_open(image))
+
     def test_nothing_that_sells_or_spends_has_a_place(self):
         names = [name.lower() for name in vars(gear) if name.isupper()]
         for word in ("sell", "junk", "requisition", "upgrade", "uninstall_all"):

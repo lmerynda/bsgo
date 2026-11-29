@@ -188,7 +188,16 @@ class ShipChange(Program):
         return self.fail("dock_failed")
 
     def state_hangar(self, ship):
+        from .gear import ITEM_SHOP, shop_open
         image = ship.capture()
+        if shop_open(image):
+            # Its own bar button shuts it (a toggle); the hangar is not looked for under it.
+            ship.click(*station.point(image, ITEM_SHOP, "BOTTOM"), "close_item_shop")
+            self.sleep(self.settle)
+            image = ship.capture()
+            if shop_open(image):
+                self.keep(image, "shop-open")
+                return self.fail("item_shop_not_closed")
         if not station.hangar_open(image):
             x, y = station.point(image, station.HANGAR, "BOTTOM")
             ship.click(x, y, "hangar")  # a toggle: it would shut an open hangar
