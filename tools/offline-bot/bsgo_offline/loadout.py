@@ -3,7 +3,8 @@ before starting a farm or Auto-mine. The user, 2026-11-29: "we just fire stuff a
 range", "we can just assume that we can do it". If a fit changes, change it here.
 """
 
-# Farms and Auto-fight (Jormung as read live on 2026-11-28/29): rockets of 2805, 2805 and 2750 m
+# Farms and Auto-fight (the Hatir Auto-fight ship, Nidhogg, as read live on 2026-11-28/29; the
+# Jormung was stripped for the Nidhogg's gear on 2026-11-29): rockets of 2805, 2805 and 2750 m
 # (Damage 55, Reload 7.71 s) in slots 1-3, guns of 2000 m (optimal 1320 m) in 4-8.
 FARM_ROCKET_SLOTS = (1, 2, 3)
 FARM_GUN_SLOTS = (4, 5, 6, 7, 8)
