@@ -117,6 +117,10 @@ class GuardedManualRoutines:
         return True
 
     @property
+    def supports_ui_probe(self):
+        return True
+
+    @property
     def supports_auto_mine(self):
         # Its scan passes are the visible scan's.
         return self.supports_visible_scan
