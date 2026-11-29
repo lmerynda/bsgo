@@ -30,6 +30,7 @@ ROW_PITCH = 188                       # HUD units between rows
 HOLD_DROP = (-555, 35)                # CENTRE: an empty part of the hold list (a slot dragged here uninstalls)
 OFF_MENU = (-324, 324)                # CENTRE: an empty part of the list, clear of the Weapons submenu
 REST = (-1364, -659)                  # CENTRE: outside the shop panel, where no tooltip shows
+APPROACH = (-98, -32)                 # HUD units from a button: where the mouse comes in from
 CONFIRM = (-110, 287)                 # CENTRE: INSTALL / UNINSTALL in their dialogs
 CANCEL = (110, 287)                   # CENTRE
 # The shop is told by words that never change: the STORE and LOCKER tab words and the SELL ALL
@@ -322,6 +323,11 @@ def _confirm(ship, expected, settle, sleep):
     for _ in range(3):
         # Rest on the button, then click: live 2026-11-29 a click straight onto a fresh UNINSTALL
         # went unheard and the dialog stayed. Clicked again only while the dialog still shows.
+        # In from beside it: live a teleport onto the button and a click there went unheard three
+        # times running, while a move in from a nearby point then the click took (pointer enter).
+        s = station.scale_of(image)
+        ship.hover(round(button[0] + APPROACH[0] * s), round(button[1] + APPROACH[1] * s), reason="gear_near_confirm")
+        sleep(.2)
         ship.hover(*button, reason="gear_on_confirm")
         sleep(.6)
         ship.click(*button, "gear_" + expected)
