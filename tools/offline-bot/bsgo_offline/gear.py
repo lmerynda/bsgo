@@ -312,6 +312,14 @@ def fill_slots(ship, ship_name, kind, slots, settle=1.5, sleep=None, keep=None, 
     return filled
 
 
+KEEP = None  # set by GearChange: keep(label) saves a frame, for the run's evidence
+
+
+def _keep(label):
+    if KEEP is not None:
+        KEEP(label)
+
+
 def _confirm(ship, expected, settle, sleep):
     image = ship.capture()
     shown = dialog(image)
@@ -320,7 +328,8 @@ def _confirm(ship, expected, settle, sleep):
             ship.click(*station.point(image, CANCEL, "CENTRE"), "gear_cancel")
         raise GearError(f"{expected}_dialog_not_shown")
     button = station.point(image, CONFIRM, "CENTRE")
-    for _ in range(3):
+    for attempt in range(3):
+        _keep(f"{expected}-dialog-{attempt}")
         # Rest on the button, then click: live 2026-11-29 a click straight onto a fresh UNINSTALL
         # went unheard and the dialog stayed. Clicked again only while the dialog still shows.
         # In from beside it: live a teleport onto the button and a click there went unheard three
@@ -419,6 +428,8 @@ class GearChange(Program):
             self.shots += 1
 
     def state_run(self, ship):
+        global KEEP
+        KEEP = lambda label: self.keep(ship, label)
         try:
             open_hold_weapons(ship)
             self.keep(ship, "hold-weapons")
@@ -455,6 +466,8 @@ class GearChange(Program):
             self.decide("gear_failed", cause=str(exc))
             self.result.update(state="recorded", reason=str(exc))
             return None
+        finally:
+            KEEP = None
         self.result.update(state="recorded", reason="gear_changed")
         return None
 
