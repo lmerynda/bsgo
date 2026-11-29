@@ -77,6 +77,12 @@ class ShipChange(Program):
     # States.
     def state_start(self, ship):
         image = ship.capture()
+        # A tooltip left by the mouse (live 2026-11-29: a hold row's, over the station bar after a
+        # stopped gear run) hides what is read: off to an empty corner of the view first.
+        from .gear import REST
+        ship.hover(*station.point(image, REST, "CENTRE"), reason="ship_change_rest")
+        self.sleep(.8)
+        image = ship.capture()
         self.keep(image, "start")
         if station.docked(image):
             self.decide("where", docked=True)
@@ -84,7 +90,7 @@ class ShipChange(Program):
                 return "undock" if self.undock else self.stay_docked()
             return "hangar"
         hull_max = ship.field(ship.latest(), "hull_max")
-        if self.ship_name is not None and hull_max == SHIP_HULL.get(self.ship_name):
+        if self.ship_name is not None and hull_max is not None and hull_max == SHIP_HULL.get(self.ship_name):
             self.decide("where", docked=False, hull_max=hull_max, already=True)
             self.result.update(state="recorded", reason="ship_already")
             return None

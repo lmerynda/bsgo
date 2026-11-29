@@ -173,6 +173,10 @@ def open_hold_weapons(ship, settle=1.5, sleep=None):
     import time
     sleep = sleep or time.sleep
     image = ship.capture()
+    # A tooltip left by the mouse hides the bar and the tabs: off the panel first.
+    ship.hover(*station.point(image, REST, "CENTRE"), reason="gear_rest")
+    sleep(.8)
+    image = ship.capture()
     if not station.docked(image):
         raise GearError("not_docked")
     if not shop_open(image):
