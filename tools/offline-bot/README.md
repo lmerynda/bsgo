@@ -610,6 +610,18 @@ rows), sectors within ~12 LY that are nearer the destination are tried (Colonial
 and the first in range is jumped to (Sector row); the destination itself on its Beacon row. All 47
 named sectors of the map are measured (galaxy_map.SECTORS, in map-height units: 30.2 LY each); each jump waited out until the top bar names another sector and the hull reads. A ship
 already flown (its hull maximum: Hel 5005, Jormung 7147) is not docked for.
+`wingman start ship_change` with no `--ship` only docks (the beacon jump if needed) and stays docked.
+
+**Gear changes** (building blocks; not yet part of Switch): docked, `wingman start gear_change --ship
+Jormung --ops '[{"install": {"row": 0, "slot": "W2"}}, {"uninstall": {"slot": "W2"}}]'` (gear.py)
+opens the Item Shop (not Ship Customization: that is paint, decals and the name), its HOLD tab and
+the Weapons category, then drags a hold row's item onto a ship slot (or a slot's item onto the hold
+list) and clicks INSTALL / UNINSTALL only while that dialog is recognised (learnt crops in
+data/gear). SELL, SELL ALL JUNK, REQUISITION and UPGRADE are never clicked and have no place in the
+code. Slots are named by place on the shop's ship diagram (W1-W8), measured for the Jormung only.
+Right-click on a hold item opens its detail window, nothing else. `wingman start ui_probe --steps
+'[...]'` runs a short script of clicks, drags, keys and hovers with a frame after each, for mapping
+new screens.
 Lasers (G, one per side at the rear) join only once the watched target fires back:
 a rocket's launch does not aggro an NPC, only its hit does, so a full volley is in
 flight before the first lands. G goes on when the hull drops more than 20 within
