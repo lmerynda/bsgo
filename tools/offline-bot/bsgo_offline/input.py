@@ -444,6 +444,18 @@ class RecordingInputBackend:
             return [{"kind": "mouse_click", "button": button, "x": x, "y": y}], set(self._held)
         return self._command(build, **context)[0]
 
+    def drag_mouse(self, x: int, y: int, to_x: int, to_y: int, *, button: str = "left",
+                   **context) -> ActionRecord:
+        """Press at (x, y), move to (to_x, to_y), release: one record (the end point in metadata)."""
+        def build():
+            self._point(x, y)
+            self._point(to_x, to_y)
+            if button not in _BUTTONS:
+                raise InputRejected(f"unsupported mouse button: {button!r}")
+            return [{"kind": "mouse_drag", "button": button, "x": x, "y": y}], set(self._held)
+        context["metadata"] = {**dict(context.get("metadata") or {}), "to_x": to_x, "to_y": to_y}
+        return self._command(build, **context)[0]
+
     def wheel_mouse(self, x: int, y: int, *, steps: int, **context) -> ActionRecord:
         """Request exactly one signed wheel notch at a pinned frame point."""
         def build():

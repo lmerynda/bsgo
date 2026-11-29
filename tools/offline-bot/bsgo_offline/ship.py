@@ -259,6 +259,14 @@ class Ship:
             return self._delivered(record, record, reason)
         return self._retried(send)
 
+    def drag(self, x, y, to_x, to_y, reason, button="left"):
+        """Press at (x, y), move to (to_x, to_y), release (an item into a slot)."""
+        def send():
+            self.wait_focus()
+            record = self.backend.drag_mouse(x, y, to_x, to_y, button=button, reason=reason)
+            return self._delivered(record, record, reason)
+        return self._retried(send)
+
     def click(self, x, y, reason, button="left"):
         def send():
             self.wait_focus()

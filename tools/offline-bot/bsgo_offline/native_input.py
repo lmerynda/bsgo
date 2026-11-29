@@ -414,6 +414,54 @@ class NativeInputDispatcher:
             self.backend.report_delivery(record, result.outcome)
             return result
 
+    def _absolute(self, x, y):
+        """A client point as SendInput absolute coordinates, after its own guard."""
+        if (type(x) is not int or type(y) is not int
+                or not 0 <= x < self.expected_size[0] or not 0 <= y < self.expected_size[1]):
+            raise NativeDispatchError("invalid client point")
+        point = (self.expected_origin[0] + x, self.expected_origin[1] + y)
+        self._guard(point)
+        left, top, width, height = self._api.virtual_desktop()
+        if width < 2 or height < 2 or not left <= point[0] < left + width or not top <= point[1] < top + height:
+            raise NativeDispatchError("point outside valid virtual desktop")
+        return round((point[0] - left) * 65535 / (width - 1)), round((point[1] - top) * 65535 / (height - 1))
+
+    def _drag(self, record, tag, steps=12, hold=.25, step_seconds=.03):
+        """Press at the record's point, move to its to_x/to_y in `steps`, release. Both ends are
+        guarded (focus, cover); the button is owned from the down, so any failure releases it."""
+        meta = dict(record.metadata)
+        button = record.button
+        if button not in _BUTTON_FLAGS:
+            raise NativeDispatchError("unsupported mouse button")
+        down, up = _BUTTON_FLAGS[button]
+        start = self._absolute(record.x, record.y)
+        end_client = (meta.get("to_x"), meta.get("to_y"))
+        self._absolute(*end_client)  # the drop point is checked before anything is pressed
+        if self.backend.canceled:
+            return self._delivery(record, "skipped_canceled", 0, 0)
+        if not self.backend.delivery_allowed(record):
+            return self._delivery(record, "skipped_dependency", 0, 0)
+        move = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK
+        total = 2 + steps + 1
+        sent = self._api.send((_mouse(move, tag, *start),))
+        self._buttons.add(button)  # from here a failure releases it (emergency path)
+        sent += self._api.send((_mouse(down, tag),))
+        time.sleep(hold)
+        for i in range(1, steps + 1):
+            x = round(record.x + (end_client[0] - record.x) * i / steps)
+            y = round(record.y + (end_client[1] - record.y) * i / steps)
+            sent += self._api.send((_mouse(move, tag, *self._absolute(x, y)),))
+            time.sleep(step_seconds)
+        time.sleep(hold)
+        released = self._api.send((_mouse(up, tag),))
+        sent += released
+        if released:
+            self._buttons.discard(button)
+        result = self._delivery(record, "injected" if sent == total else "partial", total, sent)
+        if sent != total:
+            self._fail(f"SendInput inserted {sent}/{total} drag events")
+        return result
+
     def _send_mouse_with_hold(self, events, button, record):
         """Keep an inserted down across render frames; always release our hold.
 
@@ -547,6 +595,8 @@ class NativeInputDispatcher:
                     else:
                         encoding = self._keys[record.key]
                     events = (_keyboard(encoding, record.kind == "key_up", tag),)
+                elif record.kind == "mouse_drag":
+                    return self._drag(record, tag)
                 elif record.kind in ("mouse_move", "mouse_click", "mouse_wheel"):
                     if (type(record.x) is not int or type(record.y) is not int
                             or not 0 <= record.x < self.expected_size[0]

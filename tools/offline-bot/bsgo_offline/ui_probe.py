@@ -3,7 +3,7 @@
 For mapping screens before a routine is written for them (the user, 2026-11-29: gear changes
 while docked, tried first on a low-level weapon from the hold). Each step is one of
   {"click": [x, y]}  (optionally "button": "right"), {"double": [x, y]}, {"hover": [x, y]},
-  {"key": "Escape"}, {"wait": seconds}
+  {"key": "Escape"}, {"wait": seconds}, {"drag": [x, y, to_x, to_y]}
 in the game client's own pixels, each optionally with a "label". The run keeps
 frames/NN-<label>.png: the start, then one after every step. Nothing is read or decided; a
 step is sent only through the guarded dispatcher (stop file, focus). Docked there is no hull,
@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .program import Program, run_program
 
-KINDS = ("click", "double", "hover", "key", "wait")
+KINDS = ("click", "double", "hover", "key", "wait", "drag")
 MAX_STEPS = 40
 
 
@@ -31,6 +31,9 @@ def parse_steps(steps):
         if kind in ("click", "double", "hover"):
             if not (isinstance(value, list) and len(value) == 2 and all(type(v) is int and v >= 0 for v in value)):
                 raise ValueError(f"step {index}: {kind} needs [x, y]")
+        elif kind == "drag":
+            if not (isinstance(value, list) and len(value) == 4 and all(type(v) is int and v >= 0 for v in value)):
+                raise ValueError(f"step {index}: drag needs [x, y, to_x, to_y]")
         elif kind == "key":
             if not isinstance(value, str) or not value:
                 raise ValueError(f"step {index}: key")
@@ -76,6 +79,8 @@ class UiProbe(Program):
                 ship.click(*value, "probe_double")
                 time.sleep(.12)
                 ship.click(*value, "probe_double")
+            elif kind == "drag":
+                ship.drag(*value, "probe_drag")
             elif kind == "hover":
                 ship.hover(*value, reason="probe_hover")
             elif kind == "key":
