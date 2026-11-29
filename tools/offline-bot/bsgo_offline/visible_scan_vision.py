@@ -310,7 +310,7 @@ def _clear_point(image, rows):
     return clear
 
 
-def dense_heading(image, *, radius=350, minimum=3, choose=None):
+def dense_heading(image, *, radius=350, minimum=3, choose=None, straight=False):
     """An empty-space point inside the densest cluster of proposed rocks, or None.
 
     Scanned rocks are coloured and never proposed, so the proposals are the
@@ -319,7 +319,8 @@ def dense_heading(image, *, radius=350, minimum=3, choose=None):
     dark pixels; a click on a rock would select it instead. Returns
     {"x", "y", "rocks"} in image pixels; radius is native px. With `choose`
     (such as `random.choice`) any cluster of at least `minimum` rocks may be
-    taken instead of the densest: rocks are everywhere, so any field will do.
+    taken instead of the densest: rocks are everywhere, so any field will do. With `straight` the
+    cluster needing the smallest turn is taken (along the belt).
     """
     rows = visible_rock_candidates(image)
     if len(rows) < minimum:
@@ -334,6 +335,17 @@ def dense_heading(image, *, radius=350, minimum=3, choose=None):
     if choose:
         distinct = {tuple(sorted((row["x"], row["y"]) for row in cluster)): cluster for cluster in clusters}
         cluster = choose([distinct[key] for key in sorted(distinct)])
+    elif straight:
+        # Along the belt: the cluster nearest the middle of the view, the smallest turn, so the ship
+        # keeps on in one direction. The user, 2026-11-29: from the beacon "we can easily scan 150
+        # asteroids there by moving with the belt, not towards the center of the map" (turning to
+        # the densest cluster each time, the Hel drifted off and was destroyed).
+        middle = (image.width / 2, image.height / 2)
+        def turn(cluster):
+            cx = sum(row["x"] for row in cluster) / len(cluster)
+            cy = sum(row["y"] for row in cluster) / len(cluster)
+            return (cx - middle[0]) ** 2 + (cy - middle[1]) ** 2
+        cluster = min(clusters, key=turn)
     else:
         cluster = max(clusters, key=len)
     cx = sum(row["x"] for row in cluster) / len(cluster)

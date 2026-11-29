@@ -156,7 +156,7 @@ def run_field_scan(output, *, pass_runner, dispatcher_factory, observe, configur
             image = frame()
         except Exception:
             return None
-        return dense_heading(image) if image is not None else None
+        return dense_heading(image, straight=True) if image is not None else None  # along the belt
 
     def move():
         snapshot = latest()
