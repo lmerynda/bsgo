@@ -54,6 +54,36 @@ class GearScreenTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             gear.slot_point(live, "Hel", "W1")  # no diagram measured for it yet
 
+    def test_filled_slots_are_told_from_empty_ones(self):
+        # The Jormung as found: weapons in W3, W7 and W8; with the Blitzer installed, W2 too.
+        filled = lambda name: [slot for slot in gear.SLOTS["Jormung"] if gear.slot_filled(frame(name), "Jormung", slot)]
+        self.assertEqual(filled("hold-weapons"), ["W3", "W7", "W8"])
+        self.assertEqual(filled("blitzer-in-W2"), ["W2", "W3", "W7", "W8"])
+        self.assertEqual(filled("station-lobby"), [], "no shop: nothing reads as filled")
+
+    def test_hold_rows_are_there_only_while_the_filtered_list_has_items(self):
+        rows = lambda name: [gear.row_present(frame(name), row) for row in range(4)]
+        self.assertEqual(rows("hold-weapons"), [True, True, False, False], "the Blitzer and a point defence")
+        self.assertEqual(rows("mining-list-empty"), [False] * 4, "no mining lasers in the hold")
+
+    def test_the_weapon_types_sit_down_the_submenu_in_its_order(self):
+        live = Image.new("RGB", (2560, 1440))
+        points = [station.point(live, gear.TYPES[kind], "CENTRE") for kind in gear.TYPES]
+        self.assertEqual(points[0], (647, 632))
+        self.assertEqual(points[-1], (647, 853), "Mining, the last line")
+        self.assertEqual([y for _, y in points], sorted(y for _, y in points))
+
+    def test_ops_are_checked_before_anything_is_clicked(self):
+        ok = [{"fill": {"type": "Mining", "slots": ["W1", "W2"]}}, {"clear": {"slots": ["W3"]}},
+              {"install": {"row": 0, "slot": "W2"}}, {"uninstall": {"slot": "W2"}}]
+        self.assertEqual(gear.parse_ops("Jormung", ok), ok)
+        for ship, ops in (("Hel", ok), ("Jormung", []), ("Jormung", [{"sell": {"row": 0}}]),
+                          ("Jormung", [{"fill": {"type": "Lasers", "slots": ["W1"]}}]),
+                          ("Jormung", [{"clear": {"slots": ["W9"]}}]), ("Jormung", [{"install": {"row": 5, "slot": "W1"}}]),
+                          ("Jormung", [{"install": {"row": -1, "slot": "W1"}}]), ("Jormung", ok * 5)):
+            with self.assertRaises(ValueError, msg=(ship, ops)):
+                gear.parse_ops(ship, ops)
+
     def test_nothing_that_sells_or_spends_has_a_place(self):
         names = [name.lower() for name in vars(gear) if name.isupper()]
         for word in ("sell", "junk", "requisition", "upgrade", "uninstall_all"):

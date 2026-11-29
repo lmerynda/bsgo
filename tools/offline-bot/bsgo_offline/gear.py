@@ -32,6 +32,12 @@ CONFIRM = (-110, 287)                 # CENTRE: INSTALL / UNINSTALL in their dia
 CANCEL = (110, 287)                   # CENTRE
 TABS_BOX = (-898, -555, -187, -505)   # CENTRE: the three tab words (the shop is open)
 TITLE_BOX = (-208, -381, 208, -341)   # CENTRE: a dialog's title line
+# The Weapons category's submenu (it opens while the mouse rests on the icon), CENTRE.
+TYPES = {"Cannons": (-732, -102), "Missile launchers": (-732, -59), "Torpedo launchers": (-732, -16),
+         "Flak": (-732, 27), "Point defense": (-732, 69), "Deployable": (-732, 112), "Mining": (-732, 154)}
+SLOT_LABEL = (-69, 52, 69, 81)        # from a slot: the UPGRADE label a filled slot has under it
+ROW_NAME = (46, -40, 671, -23)        # from a row's icon: its name line
+BRIGHT = .03                          # live: a label or name 0.095-0.21 of its box over 170, an empty one 0.0
 CROPS = Path(__file__).with_name("data") / "gear"   # tabs.png, install.png, uninstall.png at HUD factor 1
 MATCH = .9
 
@@ -93,6 +99,25 @@ def slot_point(image, ship, slot, scale=None):
     return station.point(image, SLOTS[ship][slot], "CENTRE", scale)
 
 
+def _bright(image, centre, box):
+    """The share of `box` (HUD units from the pixel `centre`) whose darkest channel is over 170."""
+    s = station.scale_of(image)
+    left, top = round(centre[0] + box[0] * s), round(centre[1] + box[1] * s)
+    right, bottom = round(centre[0] + box[2] * s), round(centre[1] + box[3] * s)
+    rgb = np.asarray(image.convert("RGB").crop((left, top, right, bottom)), dtype=np.int16)
+    return float((rgb.min(axis=2) > 170).mean()) if rgb.size else 0.
+
+
+def slot_filled(image, ship_name, slot):
+    """Whether `slot` holds an item (its UPGRADE label shows under it)."""
+    return _bright(image, slot_point(image, ship_name, slot), SLOT_LABEL) >= BRIGHT
+
+
+def row_present(image, row):
+    """Whether the hold list has an item on `row` (its name line)."""
+    return _bright(image, row_point(image, row), ROW_NAME) >= BRIGHT
+
+
 class GearError(RuntimeError):
     """A gear step that did not show what it should; nothing further is clicked."""
 
@@ -117,6 +142,51 @@ def open_hold_weapons(ship, settle=1.5, sleep=None):
     ship.hover(*row_point(image, 2), reason="gear_off_menu")  # the category's submenu folds away
     sleep(.5)
     return ship.capture()
+
+
+def choose_type(ship, kind, settle=1.2, sleep=None):
+    """Show only the hold's weapons of `kind` (TYPES): rest on Weapons, click the submenu line."""
+    import time
+    sleep = sleep or time.sleep
+    image = ship.capture()
+    if not shop_open(image):
+        raise GearError("item_shop_not_open")
+    ship.hover(*station.point(image, WEAPONS, "CENTRE"), reason="gear_weapons_menu")
+    sleep(1.)
+    ship.click(*station.point(image, TYPES[kind], "CENTRE"), "gear_type")
+    ship.hover(*row_point(image, 3), reason="gear_off_menu")
+    sleep(settle)
+    return ship.capture()
+
+
+def clear_slots(ship, ship_name, slots, settle=1.5, sleep=None):
+    """Uninstall each of `slots` that holds an item; the slots emptied."""
+    emptied = []
+    for slot in slots:
+        if slot_filled(ship.capture(), ship_name, slot):
+            uninstall(ship, ship_name, slot, settle, sleep)
+            if slot_filled(ship.capture(), ship_name, slot):
+                raise GearError(f"{slot}_still_filled")
+            emptied.append(slot)
+    return emptied
+
+
+def fill_slots(ship, ship_name, kind, slots, settle=1.5, sleep=None):
+    """Install the hold's `kind` weapons, first row each time, into each empty slot of `slots`
+    until the list runs out; the slots filled."""
+    filled = []
+    image = choose_type(ship, kind, sleep=sleep)
+    for slot in slots:
+        if slot_filled(image, ship_name, slot):
+            continue
+        if not row_present(image, 0):
+            break
+        install(ship, 0, ship_name, slot, settle, sleep)
+        image = ship.capture()
+        if not slot_filled(image, ship_name, slot):
+            raise GearError(f"{slot}_not_filled")
+        filled.append(slot)
+    return filled
 
 
 def _confirm(ship, expected, settle, sleep):
@@ -164,10 +234,17 @@ def parse_ops(ship_name, ops):
     if not isinstance(ops, list) or not 0 < len(ops) <= 16:
         raise ValueError("ops")
     for index, op in enumerate(ops):
-        kinds = [kind for kind in ("install", "uninstall") if isinstance(op, dict) and kind in op]
+        kinds = [kind for kind in ("install", "uninstall", "clear", "fill") if isinstance(op, dict) and kind in op]
         if len(kinds) != 1 or not isinstance(op[kinds[0]], dict):
-            raise ValueError(f"op {index}: install or uninstall")
+            raise ValueError(f"op {index}: install, uninstall, clear or fill")
         detail = op[kinds[0]]
+        if kinds[0] in ("clear", "fill"):
+            slots = detail.get("slots")
+            if not isinstance(slots, list) or not slots or any(slot not in SLOTS[ship_name] for slot in slots):
+                raise ValueError(f"op {index}: slots")
+            if kinds[0] == "fill" and detail.get("type") not in TYPES:
+                raise ValueError(f"op {index}: type")
+            continue
         if detail.get("slot") not in SLOTS[ship_name]:
             raise ValueError(f"op {index}: slot")
         if kinds[0] == "install" and (type(detail.get("row")) is not int or not 0 <= detail["row"] < 5):
@@ -203,7 +280,13 @@ class GearChange(Program):
             open_hold_weapons(ship)
             self.keep(ship, "hold-weapons")
             for index, op in enumerate(self.ops):
-                if "install" in op:
+                if "clear" in op:
+                    emptied = clear_slots(ship, self.ship_name, op["clear"]["slots"])
+                    label = "clear-" + ("-".join(emptied) or "none")
+                elif "fill" in op:
+                    filled = fill_slots(ship, self.ship_name, op["fill"]["type"], op["fill"]["slots"])
+                    label = "fill-" + ("-".join(filled) or "none")
+                elif "install" in op:
                     install(ship, op["install"]["row"], self.ship_name, op["install"]["slot"])
                     label = f"install-{op['install']['slot']}"
                 else:
