@@ -82,7 +82,7 @@ class UiProbe(Program):
                 ship.press(value, reason="probe_key")
             else:
                 time.sleep(value)
-            self.decide("step", index=index, kind=kind, value=value)
+            self.decide("step", index=index, action=kind, value=value)
             time.sleep(self.settle)
             self.keep(ship, step["label"])
         self.result.update(state="recorded", reason="probed")
