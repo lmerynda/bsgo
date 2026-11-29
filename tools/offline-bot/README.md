@@ -569,8 +569,8 @@ With Platforms and Drones enabled, Wingman checks for platforms across the
 visible in-range markers before starting a drone engagement. It gives
 previously seen platforms the first look and can fire at a platform at a new range.
 Launcher 4 fires at the left platform and launcher 5 at the right. The farms
-read no weapon tooltips: they assume the fit the user sets up (rockets in slots
-1-3, guns in 4-8, `loadout.FARM_*`) and fire at NPCs within 2.7 km.
+read no weapon tooltips: they assume the farm fit (rockets in slots
+3, 4, 6, guns in 1, 2, 5, 7, 8, `loadout.FARM_*`) and fire at NPCs within 2.7 km.
 
 For a missed target, inspect `spectris_farm/trace/trace-*.jsonl` in the run folder.
 The `spectris_target_scan` event records numeric label reads, icon and HUD
