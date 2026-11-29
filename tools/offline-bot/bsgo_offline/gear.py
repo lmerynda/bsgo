@@ -28,6 +28,7 @@ WEAPONS = (-990, -149)                # CENTRE: the category column's Weapons ic
 FIRST_ROW = (-880, -428)              # CENTRE: the first hold row's item icon
 ROW_PITCH = 188                       # HUD units between rows
 HOLD_DROP = (-555, 35)                # CENTRE: an empty part of the hold list (a slot dragged here uninstalls)
+OFF_MENU = (-324, 324)                # CENTRE: an empty part of the list, clear of the Weapons submenu
 CONFIRM = (-110, 287)                 # CENTRE: INSTALL / UNINSTALL in their dialogs
 CANCEL = (110, 287)                   # CENTRE
 TABS_BOX = (-898, -555, -187, -505)   # CENTRE: the three tab words (the shop is open)
@@ -124,7 +125,8 @@ class GearError(RuntimeError):
 
 
 def open_hold_weapons(ship, settle=1.5, sleep=None):
-    """Docked: the Item Shop, its HOLD tab, the Weapons category. `ship` is the program's ship."""
+    """Docked: the Item Shop and its HOLD tab (a weapon type is chosen by choose_type). `ship` is
+    the program's ship."""
     import time
     sleep = sleep or time.sleep
     image = ship.capture()
@@ -138,10 +140,6 @@ def open_hold_weapons(ship, settle=1.5, sleep=None):
             raise GearError("item_shop_not_open")
     ship.click(*station.point(image, TABS["hold"], "CENTRE"), "gear_hold_tab")
     sleep(settle)
-    ship.click(*station.point(image, WEAPONS, "CENTRE"), "gear_weapons")
-    sleep(settle)
-    ship.hover(*row_point(image, 2), reason="gear_off_menu")  # the category's submenu folds away
-    sleep(.5)
     return ship.capture()
 
 
@@ -155,6 +153,15 @@ def choose_type(ship, kind, settle=1.2, sleep=None):
     if not shop_open(image):
         raise GearError("item_shop_not_open")
     line = station.point(image, TYPES[kind], "CENTRE")
+    # A menu left open from before ignores clicks (live: the first filter of a run did nothing while
+    # the second worked): off it first, until it has folded, so the click is on a fresh one.
+    ship.hover(*station.point(image, OFF_MENU, "CENTRE"), reason="gear_off_menu")
+    for _ in range(10):
+        sleep(.5)
+        if _bright(ship.capture(), line, TYPE_LINE) < BRIGHT:
+            break
+    else:
+        raise GearError("type_menu_stays_open")
     ship.hover(*station.point(image, WEAPONS, "CENTRE"), reason="gear_weapons_menu")
     for _ in range(10):
         sleep(.5)
@@ -162,10 +169,16 @@ def choose_type(ship, kind, settle=1.2, sleep=None):
             break
     else:
         raise GearError("type_menu_not_shown")
+    sleep(1.)  # the menu fades in: a click as its line first shows went unheard (live)
     ship.click(*line, "gear_type")
-    ship.hover(*row_point(image, 3), reason="gear_off_menu")
+    # Rest before moving: live, a move 0.16 s after the click (onto the menu) left the filter unset.
     sleep(settle)
-    return ship.capture()
+    ship.hover(*station.point(image, OFF_MENU, "CENTRE"), reason="gear_off_menu")
+    sleep(settle)
+    image = ship.capture()
+    if _bright(image, line, TYPE_LINE) >= BRIGHT:
+        raise GearError("type_not_taken")  # the menu still open: the list may hold every weapon
+    return image
 
 
 def clear_slots(ship, ship_name, slots, settle=1.5, sleep=None):
@@ -180,7 +193,7 @@ def clear_slots(ship, ship_name, slots, settle=1.5, sleep=None):
     return emptied
 
 
-def fill_slots(ship, ship_name, kind, slots, settle=1.5, sleep=None):
+def fill_slots(ship, ship_name, kind, slots, settle=1.5, sleep=None, keep=None):
     """Install the hold's `kind` weapons, first row each time (the filter applied anew), into each
     empty slot of `slots` until the list runs out; the slots filled."""
     filled = []
@@ -190,9 +203,13 @@ def fill_slots(ship, ship_name, kind, slots, settle=1.5, sleep=None):
         # Again for every slot: live 2026-11-29 the list fell back to every weapon after an install,
         # and the next row 0 was a point-defence battery, not a cannon.
         image = choose_type(ship, kind, sleep=sleep)
+        if keep:
+            keep(f"{kind}-for-{slot}")
         if not row_present(image, 0):
             break
         install(ship, 0, ship_name, slot, settle, sleep)
+        if keep:
+            keep(f"installed-{slot}")
         image = ship.capture()
         if not slot_filled(image, ship_name, slot):
             raise GearError(f"{slot}_not_filled")
@@ -295,7 +312,8 @@ class GearChange(Program):
                     emptied = clear_slots(ship, self.ship_name, op["clear"]["slots"])
                     label = "clear-" + ("-".join(emptied) or "none")
                 elif "fill" in op:
-                    filled = fill_slots(ship, self.ship_name, op["fill"]["type"], op["fill"]["slots"])
+                    filled = fill_slots(ship, self.ship_name, op["fill"]["type"], op["fill"]["slots"],
+                                        keep=lambda label: self.keep(ship, label))
                     label = "fill-" + ("-".join(filled) or "none")
                 elif "install" in op:
                     install(ship, op["install"]["row"], self.ship_name, op["install"]["slot"])
