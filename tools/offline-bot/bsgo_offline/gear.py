@@ -35,6 +35,7 @@ TITLE_BOX = (-208, -381, 208, -341)   # CENTRE: a dialog's title line
 # The Weapons category's submenu (it opens while the mouse rests on the icon), CENTRE.
 TYPES = {"Cannons": (-732, -102), "Missile launchers": (-732, -59), "Torpedo launchers": (-732, -16),
          "Flak": (-732, 27), "Point defense": (-732, 69), "Deployable": (-732, 112), "Mining": (-732, 154)}
+TYPE_LINE = (-110, -9, 110, 9)        # around a submenu line: its word (live 0.08-0.25 shown, 0.0 not)
 SLOT_LABEL = (-69, 52, 69, 81)        # from a slot: the UPGRADE label a filled slot has under it
 ROW_NAME = (46, -40, 671, -23)        # from a row's icon: its name line
 BRIGHT = .03                          # live: a label or name 0.095-0.21 of its box over 170, an empty one 0.0
@@ -145,15 +146,23 @@ def open_hold_weapons(ship, settle=1.5, sleep=None):
 
 
 def choose_type(ship, kind, settle=1.2, sleep=None):
-    """Show only the hold's weapons of `kind` (TYPES): rest on Weapons, click the submenu line."""
+    """Show only the hold's weapons of `kind` (TYPES): rest on Weapons until the submenu shows its
+    line, then click it. Live 2026-11-29 a click 1 s after the hover found no menu yet, the list
+    stayed on every weapon, and a fill of Cannons also installed a point-defence battery."""
     import time
     sleep = sleep or time.sleep
     image = ship.capture()
     if not shop_open(image):
         raise GearError("item_shop_not_open")
+    line = station.point(image, TYPES[kind], "CENTRE")
     ship.hover(*station.point(image, WEAPONS, "CENTRE"), reason="gear_weapons_menu")
-    sleep(1.)
-    ship.click(*station.point(image, TYPES[kind], "CENTRE"), "gear_type")
+    for _ in range(10):
+        sleep(.5)
+        if _bright(ship.capture(), line, TYPE_LINE) >= BRIGHT:
+            break
+    else:
+        raise GearError("type_menu_not_shown")
+    ship.click(*line, "gear_type")
     ship.hover(*row_point(image, 3), reason="gear_off_menu")
     sleep(settle)
     return ship.capture()
