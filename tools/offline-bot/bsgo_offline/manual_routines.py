@@ -213,9 +213,9 @@ class GuardedManualRoutines:
             finally:
                 source.close()
         def weapons():
-            """Each weapon's range off its tooltip, read at the start of every run that needs it:
-            live, a read kept from the mining fit (slot 8 at 89 m) gave the rocket ship a 79 m
-            rocket range, and Spectris farm saw no target in range."""
+            """Each weapon's range off its tooltip, read at the start of every Auto-mine run: live,
+            a read kept from another fit (slot 8 at 89 m) gave a 79 m range. The farms read nothing
+            (loadout.FARM_*)."""
             from .loadout import read_loadout
             on_progress(output / "loadout" / "loadout")
             read = read_loadout(output / "loadout", dispatcher_factory=dispatcher,
@@ -224,13 +224,8 @@ class GuardedManualRoutines:
                 focused=self._game_in_front if self.scope == "native" else None)
             return read if any(w.get("range") for w in read.values()) else {}
         if name == "npc_fight":
-            from .loadout import laser_slots
+            from .loadout import FARM_GUN_SLOTS, FARM_RANGE, FARM_ROCKET_SLOTS
             from .npc_fight import run_npc_fight
-            read = weapons()  # which slots G (an optimal range on the tooltip) and F fire
-            guns_slots = laser_slots(read)
-            slots = {"gun_slots": guns_slots, "rocket_slots": tuple(s for s in range(1, 9) if s not in guns_slots)}                 if read else {}
-            # Its own folder: the loadout read already wrote output/loadout (live, the run then
-            # faulted on "diagnostic_directory_must_be_empty").
             fight = output / "npc_fight"
             on_progress(fight)
             guns = {"on": False}
@@ -241,22 +236,17 @@ class GuardedManualRoutines:
             return run_npc_fight(fight, dispatcher_factory=fight_dispatcher, configuration=self.configuration,
                 profile=self.profile, frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope,
                 guns_state=guns, observe=self.snapshot_provider, repair_enabled=repair_enabled,
-                frame=frame, **slots, stats_directory=getattr(self, "stats_directory", None),
+                frame=frame, gun_slots=FARM_GUN_SLOTS, rocket_slots=FARM_ROCKET_SLOTS,
+                max_range=FARM_RANGE, stats_directory=getattr(self, "stats_directory", None),
                 focused=self._game_in_front if self.scope == "native" else None)
         if name == "spectris_farm":
-            from .loadout import laser_slots, rocket_range, rocket_salvo
-            from .spectris_farm import BASE_ROCKET_RANGE, PLATFORM_LAUNCHERS, run_spectris_farm
-            read = weapons()
-            reach = rocket_range(read, BASE_ROCKET_RANGE)
-            platform_ranges = {int(slot): stats["range"] for slot, stats in read.items()
-                               if int(slot) in PLATFORM_LAUNCHERS.values() and stats.get("range")}
+            from .loadout import (FARM_GUN_SLOTS, FARM_RANGE, FARM_ROCKET_DAMAGE, FARM_ROCKET_RELOAD,
+                                  FARM_ROCKET_SLOTS)
+            from .spectris_farm import run_spectris_farm
             # Drones only (Gemino's blue NPCs): each gets the salvos its HP needs, then the next one.
-            damage, reload = rocket_salvo(read, 55., 9.)
             salvo = {"salvos": "Platforms" not in (assessment.get("targets") or ()),
-                     "salvo_damage": damage, "reload": reload}
-            # Slots that read with an optimal range are lasers/guns (G); every other slot holds rockets.
-            lasers = laser_slots(read)
-            slots = {"laser_slots": lasers, "rocket_slots": tuple(s for s in range(1, 9) if s not in lasers)}                 if read else {}
+                     "salvo_damage": FARM_ROCKET_DAMAGE, "reload": FARM_ROCKET_RELOAD}
+            slots = {"laser_slots": FARM_GUN_SLOTS, "rocket_slots": FARM_ROCKET_SLOTS}
             on_progress(output / "spectris_farm")
             targets = assessment.get("targets") or ()
             limit = {"drone_max_hp": assessment["max_hp"]} if assessment.get("max_hp") else {}
@@ -267,7 +257,7 @@ class GuardedManualRoutines:
             return run_spectris_farm(output, platforms="Platforms" in targets, drones="Drones" in targets,
                 prey=assessment.get("prey", "yellow"), **limit, **slots, **salvo, repair_enabled=repair_enabled,
                 restock_enabled=restock_enabled,
-                rocket_range=reach, platform_ranges=platform_ranges,
+                rocket_range=FARM_RANGE,
                 dispatcher_factory=dispatcher, observe=self.snapshot_provider,
                 frame=frame, configuration=self.configuration, profile=self.profile, frame_size=self.frame_size,
                 cancel_file=cancel_file, scope=self.scope,

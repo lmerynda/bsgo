@@ -184,8 +184,7 @@ class SpectrisFarmTests(unittest.TestCase):
         with scratch_directory() as directory:
             scene = Scene({(900, 1300): {"max_hp": 1250, "side": "left", "distance": 2990, "dps": 6000.},
                            (1700, 1400): {"max_hp": 1250, "side": "right", "distance": 2930, "dps": 6000.}})
-            result = self.farm(directory, scene, drones=False, rocket_range=2750.,
-                               platform_ranges={4: 2750., 5: 2688.89}, timeout=2.5)
+            result = self.farm(directory, scene, drones=False, rocket_range=3000., timeout=2.5)
             keys = [key for key in scene.dispatcher.keys if key != "click"]
             self.assertEqual(sorted(keys), ["4", "5"])
             self.assertNotIn("F", keys)
@@ -196,29 +195,6 @@ class SpectrisFarmTests(unittest.TestCase):
             self.assertEqual([(row["side"], row["slot"]) for row in decisions
                               if row["decision"] == "platform_fired"], [("left", 4), ("right", 5)])
             self.assertEqual(result["counts"]["platforms"], 2)
-
-    def test_each_platform_uses_its_launchers_range_with_the_ship_bonus(self):
-        with scratch_directory() as directory:
-            left, right = (900, 1300), (1700, 1400)
-            scene = Scene({left: {"max_hp": 1250, "side": "left", "distance": 3000, "dps": 6000.},
-                           right: {"max_hp": 1250, "side": "right", "distance": 2960}})
-            result = self.farm(directory, scene, drones=False, rocket_range=2750.,
-                               platform_ranges={4: 2750., 5: 2688.89}, timeout=2.)
-            self.assertEqual(result["loop"]["limits"]["rocket_range"], 3025.)
-            self.assertEqual(result["loop"]["limits"]["platform_ranges"], {"left": 3025., "right": 2957.78})
-            keys = [key for key in scene.dispatcher.keys if key != "click"]
-            self.assertEqual(keys, ["4"])
-            self.assertEqual(scene.targets[left]["hp"], 0)
-            self.assertEqual(scene.targets[right]["hp"], 1250)
-
-    def test_a_drone_past_tooltip_range_is_eligible_with_the_ship_bonus(self):
-        with scratch_directory() as directory:
-            drone = (1500, 1100)
-            scene = Scene({drone: {"max_hp": 800, "side": "right", "distance": 3000}})
-            result = self.farm(directory, scene, platforms=False, rocket_range=2750.,
-                               stop_when=lambda s: s.targets[drone]["hp"] <= 0)
-            self.assertIn("F", scene.dispatcher.keys)
-            self.assertEqual(result["counts"]["drones"], 1)
 
     def test_platforms_down_are_counted_and_a_small_drone_comes_next_not_a_strong_one(self):
         with scratch_directory() as directory:
@@ -257,7 +233,7 @@ class SpectrisFarmTests(unittest.TestCase):
         with scratch_directory() as directory:
             scene = Scene({(1800, 1100): {"max_hp": 1250, "side": "right", "distance": 3409},
                            (1700, 1400): {"max_hp": 1250, "side": "right", "distance": 2532}})
-            result = self.farm(directory, scene, timeout=1.5, drones=False)
+            result = self.farm(directory, scene, timeout=1.5, drones=False, rocket_range=3000.)
             self.assertEqual(scene.targets[(1800, 1100)]["hp"], 1250)
             self.assertLess(scene.targets[(1700, 1400)]["hp"], 1250)
             self.assertEqual(result["loop"]["known"], {"right": 2532})
@@ -268,7 +244,7 @@ class SpectrisFarmTests(unittest.TestCase):
                            (1400, 1100): {"max_hp": 1250, "side": "left", "distance": 2600},
                            (1700, 1100): {"max_hp": 1250, "side": "right", "distance": 2812, "label_distance": 2700},
                            (1800, 1100): {"max_hp": 1250, "side": "right", "distance": 3000}})
-            result = self.farm(directory, scene, timeout=2., drones=False, rocket_range=2500.)
+            result = self.farm(directory, scene, timeout=2., drones=False, rocket_range=2750.)
             trace = directory / "run" / "spectris_farm" / "trace"
             first_look = [row["payload"] for row in iter_trace_events(trace, result["run_id"])
                           if row["payload"].get("look_id") == 1]
@@ -684,7 +660,7 @@ class SpectrisFarmTests(unittest.TestCase):
             platform, drone = (900, 1300), (1500, 1100)
             scene = Scene({drone: {"max_hp": 880, "side": "left", "distance": 2400},
                            platform: {"max_hp": 4250, "side": "left", "distance": 2798, "dps": 6000.}})
-            result = self.farm(directory, scene, platform_hp=4250, drone_max_hp=2000, all_rockets=True,
+            result = self.farm(directory, scene, platform_hp=4250, drone_max_hp=2000, all_rockets=True, rocket_range=3000.,
                                stop_when=lambda s: s.targets[drone]["hp"] <= 0)
             decisions = [row["kind"] for row in result["loop"]["decisions"]
                          if row["kind"].endswith(("_fired", "_down"))]
@@ -700,7 +676,7 @@ class SpectrisFarmTests(unittest.TestCase):
         with scratch_directory() as directory:
             platform = (900, 1300)
             scene = Scene({platform: {"max_hp": 4250, "side": "left", "distance": 2798, "dps": 6000.}})
-            result = self.farm(directory, scene, view=label(["51", "BONAMIST"]), platform_hp=4250, all_rockets=True,
+            result = self.farm(directory, scene, view=label(["51", "BONAMIST"]), platform_hp=4250, all_rockets=True, rocket_range=3000.,
                                stop_when=lambda s: s.targets[platform]["hp"] <= 0)
             self.assertEqual(result["sector"], "51 BONAMIST")
             ingest(directory, directory / "stats.sqlite")

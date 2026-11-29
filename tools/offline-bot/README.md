@@ -568,9 +568,9 @@ selected prey colour, range, target card, and weapons arc guide what it fires at
 With Platforms and Drones enabled, Wingman checks for platforms across the
 visible in-range markers before starting a drone engagement. It gives
 previously seen platforms the first look and can fire at a platform at a new range.
-Launcher 4 fires at the left platform and launcher 5 at the right. Spectris
-adds the ship's 10% range bonus to the tooltip range and uses each platform
-launcher's own limit.
+Launcher 4 fires at the left platform and launcher 5 at the right. The farms
+read no weapon tooltips: they assume the fit the user sets up (rockets in slots
+1-3, guns in 4-8, `loadout.FARM_*`) and fire at NPCs within 2.7 km.
 
 For a missed target, inspect `spectris_farm/trace/trace-*.jsonl` in the run folder.
 The `spectris_target_scan` event records numeric label reads, icon and HUD
@@ -648,9 +648,9 @@ be flipping weapons off after every single firing"): G (guns, lasers) and F
 (rockets) are toggles, so it reads their state off the weapon slots' white
 outline and presses a key only to change it: on when a target is chosen or the
 game dropped it mid-fight, off only when a target is given up alive or the run
-ends. A target that dies stops them in the game; nothing is pressed. Which slots
-are guns (an optimal range on the tooltip) and which rockets comes from the
-loadout read at the start; without it the loop keeps its own on/off record. Every
+ends. A target that dies stops them in the game; nothing is pressed. Guns are
+slots 4-8 and rockets 1-3 (the fit the user sets up, `loadout.FARM_*`), and it
+fights targets within 2.7 km. Every
 key and click waits a random 100–500 ms after the previous input. A stop or pause
 once a weapon is on still turns it off. NPCs and players are not
 distinguished, and a squadmate targeting a friendly is only left once it takes

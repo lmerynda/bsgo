@@ -72,15 +72,13 @@ import time
 from .ammo_plates import rocket_ammo
 from .ammo_restock import AmmoRestock
 from .auto_repair import AutoRepair
+from .loadout import FARM_RANGE
 from .program import Program, run_program
 from .spectris_vision import hostile_markers
 from .squad_targets import read_squad_targets
 from .weapon_slots import SIDES, side_states, slot_states
 
 PLATFORM_HP = 1250
-# Until the start-up read of the rockets' tooltip (loadout.py): their 2026-10-29 range, 200 - 2688.89 m.
-BASE_ROCKET_RANGE = 2680.
-ROCKET_RANGE_MULTIPLIER = 1.10  # ship bonus absent from the weapon tooltip
 PLATFORM_LAUNCHERS = {"left": 4, "right": 5}
 
 
@@ -93,7 +91,7 @@ class SpectrisFarm(Program):
 
     def __init__(self, *, platform_hp=PLATFORM_HP, drone_max_hp=1000, platforms=True, drones=True, clicks_per_look=8,
                  look_interval=5., relook=8., poll=2., stall_seconds=120., settle=.4, follow=40, same_platform=80,
-                 rocket_range=BASE_ROCKET_RANGE, platform_ranges=None, hull_rest=.8, misclick=200,
+                 rocket_range=FARM_RANGE, hull_rest=.8, misclick=200,
                  pass_seconds=30., pass_metres=20, prey="yellow", hit=20, hit_window=8., rocket_speed=85.,
                  repair_at=1000, repair_wait=60., repair_enabled=lambda: True,
                  rocket_slots=tuple(range(1, 9)), laser_slots=(), salvos=False, salvo_rockets=4,
@@ -112,17 +110,14 @@ class SpectrisFarm(Program):
         self.auto_repair = AutoRepair(enabled=repair_enabled, at=repair_at, wait=repair_wait)
         self.restock = AmmoRestock(enabled=restock_enabled, below=restock_below, batch=restock_batch)
         self.ammo = None  # the shared rocket pool at the last look
-        # Which slots hold rockets and which the lasers G fires, from the loadout read at the start
-        # (lasers show an optimal range). Live in Gemino the lasers sat in 1 and 8 and rockets in
+        # Which slots hold rockets and which the lasers G fires: the fit the user set up
+        # (loadout.FARM_*). Live in Gemino the lasers sat in 1 and 8 and rockets in
         # 2-7: the farm took the lasers' outline for busy rockets and fired no rocket for 39 s.
         self.rocket_slots, self.laser_slots = tuple(rocket_slots), tuple(laser_slots)
         self.sides = {side: tuple(slot for slot in slots if slot in self.rocket_slots)
                       for side, slots in SIDES.items()}
         self.platform_launchers = {side: slot for side, slot in PLATFORM_LAUNCHERS.items()
                                    if slot in self.rocket_slots}
-        base_ranges = platform_ranges or {}
-        self.platform_ranges = {side: round((base_ranges.get(slot) or rocket_range) * ROCKET_RANGE_MULTIPLIER, 2)
-                                for side, slot in self.platform_launchers.items()}
         self.slots = {}  # the latest slot_states
         self.platform_hp, self.drone_max_hp = platform_hp, drone_max_hp
         self.all_rockets = all_rockets  # every target gets every rocket (F); see the module notes
@@ -147,7 +142,7 @@ class SpectrisFarm(Program):
         # Missile Battery, 2026-10-29): range 200 - 2688.89 m, 85 m/s, reload 9 s, arc 180 degrees.
         # Live, the spot's pair was at 2295 and 2532 m and
         # a third platform at 3409 m lit the right slots gold too: gold is the arc, not the range.
-        self.rocket_range = round(rocket_range * ROCKET_RANGE_MULTIPLIER, 2)
+        self.rocket_range = rocket_range
         self.hull_rest, self.misclick = hull_rest, misclick
         self.engaged = {}        # side -> "platform" | "drone" while its slots fire at it
         self.drone = None        # the drone being watched: {"side", "best", "drop_at", ...}
@@ -171,7 +166,7 @@ class SpectrisFarm(Program):
                 "inspected": list(self.inspected),
                 "limits": {"platform_hp": self.platform_hp, "drone_max_hp": self.drone_max_hp,
                            "platforms": self.platforms, "drones": self.drones, "rocket_range": self.rocket_range,
-                           "platform_launchers": self.platform_launchers, "platform_ranges": self.platform_ranges,
+                           "platform_launchers": self.platform_launchers,
                            "prey": self.prey, "salvos": self.salvos and {
                                "rockets": self.salvo_rockets, "damage": self.salvo_damage,
                                "buffer": self.salvo_buffer, "reload": self.reload}}}
@@ -392,7 +387,7 @@ class SpectrisFarm(Program):
         self.trace({"event": "spectris_target_scan", "look_id": self.look_id, "colour": self.prey,
                     "frame_size": image.size, "hud_scale": scale, "vision": vision, "markers_seen": len(seen),
                     "rocket_range": self.rocket_range, "rocket_slots_by_side": self.sides,
-                    "platform_launchers": self.platform_launchers, "platform_ranges": self.platform_ranges,
+                    "platform_launchers": self.platform_launchers,
                     "free_sides": free, "known": self.known, "squad": squad, "squad_passed": sorted(self.squad_passed), "learning": learning, "platform_priority": platform_priority,
                     "engaged": self.engaged, "platforms_enabled": self.platforms, "drones_enabled": self.drones,
                     "candidate_count": len(candidates), "candidates": candidates[:self.clicks_per_look],
@@ -482,7 +477,7 @@ class SpectrisFarm(Program):
                 known_side = self.platform_side(clicked) if len(arc) > 1 else None
                 side = known_side if known_side in arc else arc[0]
                 launcher = self.platform_launchers.get(side)
-                reach = self.platform_ranges.get(side)
+                reach = self.rocket_range if launcher is not None else None
                 known = self.known.get(side)
                 distance = card.get("distance")
                 probe.update(platform_launcher=launcher, platform_range=reach)
@@ -721,7 +716,7 @@ def run_spectris_farm(output, **kwargs):
     options = {key: kwargs.pop(key) for key in ("restock_enabled", "restock_below", "restock_batch", "salvos", "salvo_rockets", "salvo_damage", "salvo_buffer",
                                                  "reload", "switch_margin", "platform_hp", "drone_max_hp", "platforms", "drones", "clicks_per_look",
                                                  "look_interval", "relook", "poll", "stall_seconds", "settle", "follow",
-                                                 "same_platform", "rocket_range", "platform_ranges", "hull_rest", "misclick", "hit", "hit_window", "rocket_speed", "repair_at", "repair_wait", "repair_enabled", "rocket_slots", "laser_slots",
+                                                 "same_platform", "rocket_range", "hull_rest", "misclick", "hit", "hit_window", "rocket_speed", "repair_at", "repair_wait", "repair_enabled", "rocket_slots", "laser_slots",
                                                  "pass_seconds", "pass_metres", "prey", "all_rockets")
                if key in kwargs}
     return run_program(SpectrisFarm(**options), output, **kwargs)

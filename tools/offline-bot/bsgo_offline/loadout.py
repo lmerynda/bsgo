@@ -1,17 +1,29 @@
-"""Wingman's start-up read of the ship's weapons: each slot's tooltip, once per game window.
+"""Auto-mine's start-up read of the ship's weapons: each slot's tooltip, and the farms' fixed fit.
 
 A program on the ship layer: rest the mouse on each weapon slot until its
 tooltip shows, read it (weapon_tooltip), then move the mouse off the HUD. The
 result, per slot, is the weapon's maximum range and optimal range (None where
 the tooltip has none, such as rockets' optimal range, or the slot is empty), its
-minimum damage and its reload. Modes take their ranges from it: Spectris farm its
-rocket range and salvo maths, mining its firing distances. Nothing is clicked or pressed.
+minimum damage and its reload. Auto-mine takes its laser slots and firing distances from it.
+Nothing is clicked or pressed.
+
+The farms (Spectris farm and its Gemino, Bonamist and Hatir uses, and Auto-fight) read nothing:
+the user sets the ship up before starting one, and they assume this fit. The user, 2026-11-29:
+"we just fire stuff at NPCs below 2,7k range", "we can just assume that we can do it".
 """
 import time
 
 from .program import Program, run_program
 from .weapon_slots import PLATES, slot_centre
 from .weapon_tooltip import TooltipFont, ranges, read_tooltip
+
+
+# Jormung as read live on 2026-11-28/29: rockets of 2805, 2805 and 2750 m (Damage 55, Reload
+# 7.71 s) in slots 1-3, guns of 2000 m (optimal 1320 m) in 4-8.
+FARM_ROCKET_SLOTS = (1, 2, 3)
+FARM_GUN_SLOTS = (4, 5, 6, 7, 8)
+FARM_RANGE = 2700.  # NPCs within this are fired at
+FARM_ROCKET_DAMAGE, FARM_ROCKET_RELOAD = 55., 7.71
 
 
 class ReadLoadout(Program):
@@ -63,25 +75,6 @@ def read_loadout(output, **kwargs):
     """{slot: {"range", "optimal"}}; run_program's keyword arguments."""
     result = run_program(ReadLoadout(), output, **kwargs)
     return result.get("weapons") or {}
-
-
-def rocket_range(weapons, default):
-    """The longest maximum range over the missile slots that read, else `default`: past a shorter
-    launcher's range the others still fire. Live in Gemino, rockets of 2689 and 2750 m."""
-    lasers = laser_slots(weapons)
-    reach = [w["range"] for slot, w in weapons.items() if w.get("range") and int(slot) not in lasers]
-    return max(reach) if reach else default
-
-
-def rocket_salvo(weapons, default_damage, default_reload):
-    """(minimum damage of one rocket, reload in seconds) over the missile slots that read: the
-    lowest damage and the longest reload, so a salvo count made from them is never short. Live in
-    Gemino (2026-10-29 tooltip): Damage 55 - 150, Reload 9 s."""
-    lasers = laser_slots(weapons)
-    rockets = [w for slot, w in weapons.items() if int(slot) not in lasers and w.get("range")]
-    damage = [w["damage"] for w in rockets if w.get("damage")]
-    reload = [w["reload"] for w in rockets if w.get("reload")]
-    return (min(damage) if damage else default_damage), (max(reload) if reload else default_reload)
 
 
 def gun_optimal(weapons):

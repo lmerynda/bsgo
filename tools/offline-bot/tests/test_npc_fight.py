@@ -340,10 +340,8 @@ class NpcFightTests(unittest.TestCase):
             routines = GuardedManualRoutines(source_factory=None, recognizer_factory=None,
                 dispatcher_factory=factory, profile="largehud-20261003", window_id="1:2",
                 frame_size=(2560, 1440), scope="synthetic", snapshot_provider=scene)
-            def read_loadout(output, **kwargs):
-                (Path(output) / "loadout").mkdir(parents=True)  # as the real read: it leaves its folder
-                return {}
-            with patch("bsgo_offline.loadout.read_loadout", side_effect=read_loadout):
+            # No slots: the loop keeps its own on/off record (this scene draws no weapon slots).
+            with patch("bsgo_offline.loadout.FARM_GUN_SLOTS", ()), patch("bsgo_offline.loadout.FARM_ROCKET_SLOTS", ()):
                 result = routines("npc_fight", output=directory / "run", cancel_file=cancel,
                     expected_target=None, assessment={}, on_progress=lambda path: None,
                     on_delivery=delivered, may_deliver=lambda: not paused[0])
