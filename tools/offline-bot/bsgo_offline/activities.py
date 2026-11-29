@@ -119,7 +119,8 @@ def move_gear(client, plan, gear_seconds=420.):
         if source == plan["ship"]:
             continue
         clear = [{"clear": {"slots": list(SLOTS[source]), "carry": "add"}}]
-        for row in (command(source), gear(source, clear)):
+        for step in (lambda: command(source), lambda: gear(source, clear)):  # each only after the last held
+            row = step()
             yield row
             if row.get("failed") or row.get("accepted") is False:
                 return

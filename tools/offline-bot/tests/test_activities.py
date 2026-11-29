@@ -25,7 +25,10 @@ class Dashboard:
                     "hops": [{"to": "MUNINN"}, {"to": "HATIR"}] if self.travel == "arrived" else []}}}
         if routine == "ship_change":
             # As the panel reports it: the routine's own fields under probe_evidence.
-            reason = "ship_changed_docked" if self.last.get("stay") else self.ship_change
+            if self.ship_change != "ship_changed":
+                reason = self.ship_change  # a failure stays a failure
+            else:
+                reason = "ship_changed_docked" if self.last.get("stay") else "ship_changed"
             return {"result": {"reason": reason, "sector": None,
                                "probe_evidence": {"reason": reason, "sector": self.sector}}}
         if routine == "gear_change":
@@ -59,6 +62,12 @@ class ActivityTests(unittest.TestCase):
         self.assertEqual([op["fill"]["type"] for op in starts[3][3][1:-1]], ["Missile launchers", "Cannons"])
         self.assertEqual(starts[3][3][-1], {"forget": {}}, "the carried set is forgotten only once filled")
         self.assertEqual((out["accepted"], out["reason"]), (True, "fly_to_the_spot"))
+
+    def test_a_failed_command_starts_no_gear_step(self):
+        dashboard = Dashboard(sector="227 GEMINO", ship_change="ship_not_in_hangar")
+        out = switch(dashboard, "gemino_farm")
+        self.assertEqual((out["accepted"], out["reason"]), (False, "ship_not_in_hangar"))
+        self.assertEqual([call[1] for call in dashboard.calls], ["ship_change"])
 
     def test_a_gear_step_that_fails_ends_the_switch_before_undocking(self):
         dashboard = Dashboard(sector="227 GEMINO", gear="install_dialog_not_shown")
