@@ -181,6 +181,13 @@ def open_hold_weapons(ship, settle=1.5, sleep=None):
     ship.hover(*station.point(image, REST, "CENTRE"), reason="gear_rest")
     sleep(.8)
     image = ship.capture()
+    if dialog(image) is not None:
+        # One left open by a stopped run: cancelled, nothing confirmed.
+        ship.click(*station.point(image, CANCEL, "CENTRE"), "gear_cancel_left_dialog")
+        sleep(settle)
+        image = ship.capture()
+        if dialog(image) is not None:
+            raise GearError("left_dialog_not_closed")
     if not station.docked(image):
         raise GearError("not_docked")
     if not shop_open(image):
@@ -239,11 +246,14 @@ def clear_slots(ship, ship_name, slots, settle=1.5, sleep=None, carried=None):
     for slot in slots:
         image = ship.capture()
         if slot_filled(image, ship_name, slot):
+            icon = slot_icon(image, ship_name, slot)
+            uninstall(ship, ship_name, slot, settle, sleep)
             if carried is not None:
+                # Kept only once it is out (live: an unheard UNINSTALL left the icon of an item still
+                # fitted, which a fill could then have taken a spare of its kind for).
                 Path(carried).mkdir(parents=True, exist_ok=True)
                 taken = len(list(Path(carried).glob("*.png")))
-                slot_icon(image, ship_name, slot).save(Path(carried) / f"{taken:02d}-{ship_name}-{slot}.png")
-            uninstall(ship, ship_name, slot, settle, sleep)
+                icon.save(Path(carried) / f"{taken:02d}-{ship_name}-{slot}.png")
             if slot_filled(ship.capture(), ship_name, slot):
                 raise GearError(f"{slot}_still_filled")
             emptied.append(slot)
@@ -308,13 +318,20 @@ def _confirm(ship, expected, settle, sleep):
         if shown is not None:
             ship.click(*station.point(image, CANCEL, "CENTRE"), "gear_cancel")
         raise GearError(f"{expected}_dialog_not_shown")
-    ship.click(*station.point(image, CONFIRM, "CENTRE"), "gear_" + expected)
-    # Off the panel: live 2026-11-29 the mouse left on a hold row showed its tooltip over the ship
-    # diagram, and an emptied slot read as still filled.
-    ship.hover(*station.point(image, REST, "CENTRE"), reason="gear_rest")
-    sleep(settle)
-    if dialog(ship.capture()) is not None:
-        raise GearError(f"{expected}_dialog_still_open")
+    button = station.point(image, CONFIRM, "CENTRE")
+    for _ in range(3):
+        # Rest on the button, then click: live 2026-11-29 a click straight onto a fresh UNINSTALL
+        # went unheard and the dialog stayed. Clicked again only while the dialog still shows.
+        ship.hover(*button, reason="gear_on_confirm")
+        sleep(.6)
+        ship.click(*button, "gear_" + expected)
+        # Off the panel: live 2026-11-29 the mouse left on a hold row showed its tooltip over the ship
+        # diagram, and an emptied slot read as still filled.
+        ship.hover(*station.point(image, REST, "CENTRE"), reason="gear_rest")
+        sleep(settle)
+        if dialog(ship.capture()) is None:
+            return
+    raise GearError(f"{expected}_dialog_still_open")
 
 
 def install(ship, row, ship_name, slot, settle=1.5, sleep=None):
