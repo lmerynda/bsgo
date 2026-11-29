@@ -8,6 +8,12 @@ outpost here is in reach now, the far one may not be).
 
 `switch` drives the dashboard's own API through a client (wingman.Wingman), so the panel's
 Switch button (/api/activity, run in the dashboard) and `wingman switch` share it.
+
+An activity with `gear_from` moves its weapons onto its ship first, docked at this sector's
+outpost: each listed ship is commanded and its weapon slots cleared into the shared hold (a ship
+that carries none is a no-op), then the activity's ship is commanded and filled by type
+(gear.LOADOUTS). Nothing records which ship carries the gear: the switch looks. The user,
+2026-11-29: gear changes are part of Switch; a run uses the ship it starts with.
 """
 from threading import Lock, Thread
 import time
@@ -25,7 +31,10 @@ ACTIVITIES = {
     "spectris_farm": {"label": "Spectris farm", "sector": "SPECTRIS", "ship": "Jormung", "routine": "spectris_farm",
                       "arrive": "user"},
     "gemino_farm": {"label": "Gemino farm", "sector": "227 GEMINO", "ship": "Jormung", "routine": "gemino_farm",
-                    "arrive": "user"},
+                    "arrive": "user", "gear_from": ("Nidhogg",)},
+    # The user (2026-11-28): Hatir NPCs with the squad, Auto-fight on the Nidhogg by the outpost.
+    "hatir_npc_farm": {"label": "Hatir NPC farm", "sector": "HATIR", "ship": "Nidhogg", "routine": "npc_fight",
+                       "arrive": "user", "gear_from": ("Jormung",)},
 }
 
 
@@ -43,6 +52,10 @@ def switch(client, activity, report=None, ship_seconds=420., travel_seconds=900.
         step({"stop": owner, "accepted": stopped.get("accepted"), "reason": stopped.get("reason")})
         if client.wait(owner, 60) is None:
             return {"accepted": False, "reason": "previous_routine_did_not_stop", "steps": steps}
+    for row in move_gear(client, plan, gear_seconds=ship_seconds):
+        step(row)
+        if row.get("accepted") is False or row.get("failed"):
+            return {"accepted": False, "reason": row.get("reason") or "gear_move_failed", "steps": steps}
     started = client.start("ship_change", ship=plan["ship"])
     step({"ship_change": plan["ship"], "accepted": started.get("accepted"), "reason": started.get("reason")})
     if not started.get("accepted"):
@@ -70,6 +83,44 @@ def switch(client, activity, report=None, ship_seconds=420., travel_seconds=900.
     out = client.start(plan["routine"])
     step({"start": plan["routine"], "accepted": out.get("accepted"), "reason": out.get("reason")})
     return {"accepted": bool(out.get("accepted")), "reason": out.get("reason"), "steps": steps}
+
+
+def _finished(client, routine, seconds):
+    result = (client.wait(routine, seconds) or {}).get("result") or {}
+    return {**(result.get("probe_evidence") or {}), **{k: v for k, v in result.items() if v is not None}}
+
+
+def move_gear(client, plan, gear_seconds=420.):
+    """Rows, one per step, of moving the activity's weapons from `gear_from` onto its ship (none
+    without `gear_from`). A row with failed=True (or accepted=False) ends the switch."""
+    from .gear import LOADOUTS, SLOTS
+    if not plan.get("gear_from"):
+        return
+    def command(ship):
+        started = client.start("ship_change", ship=ship, stay=True)
+        if not started.get("accepted"):
+            return {"command": ship, "accepted": False, "reason": started.get("reason")}
+        reason = _finished(client, "ship_change", gear_seconds).get("reason")
+        return {"command": ship, "reason": reason, "failed": reason != "ship_changed_docked"}
+    def gear(ship, ops):
+        started = client.start("gear_change", ship=ship, ops=ops)
+        if not started.get("accepted"):
+            return {"gear": ship, "accepted": False, "reason": started.get("reason")}
+        result = _finished(client, "gear_change", gear_seconds)
+        return {"gear": ship, "done": result.get("done"), "reason": result.get("reason"),
+                "failed": result.get("reason") != "gear_changed"}
+    for source in plan["gear_from"]:
+        if source == plan["ship"]:
+            continue
+        for row in (command(source), gear(source, [{"clear": {"slots": list(SLOTS[source])}}])):
+            yield row
+            if row.get("failed") or row.get("accepted") is False:
+                return
+    row = command(plan["ship"])
+    yield row
+    if row.get("failed") or row.get("accepted") is False:
+        return
+    yield gear(plan["ship"], [{"fill": {"type": kind, "slots": slots}} for kind, slots in LOADOUTS[plan["ship"]]])
 
 
 class ActivitySwitch:

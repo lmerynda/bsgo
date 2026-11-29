@@ -6,9 +6,10 @@ from bsgo_offline.activities import ActivitySwitch, switch
 
 class Dashboard:
     """The dashboard's API as the switch drives it: what runs, starts, stops and their results."""
-    def __init__(self, owner=None, sector="51 BONAMIST", ship_change="ship_changed", travel="arrived"):
-        self.owner, self.sector, self.ship_change, self.travel = owner, sector, ship_change, travel
-        self.calls = []
+    def __init__(self, owner=None, sector="51 BONAMIST", ship_change="ship_changed", travel="arrived",
+                 gear="gear_changed"):
+        self.owner, self.sector, self.ship_change, self.travel, self.gear = owner, sector, ship_change, travel, gear
+        self.calls, self.last = [], {}
 
     def running(self):
         return self.owner
@@ -24,8 +25,11 @@ class Dashboard:
                     "hops": [{"to": "MUNINN"}, {"to": "HATIR"}] if self.travel == "arrived" else []}}}
         if routine == "ship_change":
             # As the panel reports it: the routine's own fields under probe_evidence.
-            return {"result": {"reason": self.ship_change, "sector": None,
-                               "probe_evidence": {"reason": self.ship_change, "sector": self.sector}}}
+            reason = "ship_changed_docked" if self.last.get("stay") else self.ship_change
+            return {"result": {"reason": reason, "sector": None,
+                               "probe_evidence": {"reason": reason, "sector": self.sector}}}
+        if routine == "gear_change":
+            return {"result": {"reason": self.gear, "probe_evidence": {"reason": self.gear, "done": ["fill-W1"]}}}
         return {"state": "recorded"}
 
     def jump(self, sector):
@@ -34,10 +38,34 @@ class Dashboard:
 
     def start(self, routine, **request):
         self.calls.append(("start", routine, request))
+        self.last = request
         return {"accepted": True, "reason": "arming"}
 
 
 class ActivityTests(unittest.TestCase):
+    def test_a_farm_moves_its_weapons_from_the_other_farm_ship_before_its_own_change(self):
+        dashboard = Dashboard(sector="227 GEMINO")
+        out = switch(dashboard, "gemino_farm")
+        starts = [(call[1], call[2].get("ship"), call[2].get("stay"), call[2].get("ops")) for call in dashboard.calls]
+        self.assertEqual([(routine, ship) for routine, ship, _, _ in starts],
+                         [("ship_change", "Nidhogg"), ("gear_change", "Nidhogg"), ("ship_change", "Jormung"),
+                          ("gear_change", "Jormung"), ("ship_change", "Jormung")])
+        self.assertEqual(starts[0][2], True, "commanded and kept docked")
+        self.assertEqual(starts[1][3], [{"clear": {"slots": ["W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8"]}}])
+        self.assertEqual([op["fill"]["type"] for op in starts[3][3]], ["Missile launchers", "Cannons"])
+        self.assertEqual((out["accepted"], out["reason"]), (True, "fly_to_the_spot"))
+
+    def test_a_gear_step_that_fails_ends_the_switch_before_undocking(self):
+        dashboard = Dashboard(sector="227 GEMINO", gear="install_dialog_not_shown")
+        out = switch(dashboard, "gemino_farm")
+        self.assertEqual((out["accepted"], out["reason"]), (False, "install_dialog_not_shown"))
+        self.assertEqual([call[1] for call in dashboard.calls], ["ship_change", "gear_change"])
+
+    def test_mining_moves_no_gear(self):
+        dashboard = Dashboard(sector="HATIR")
+        switch(dashboard, "hatir_mining")
+        self.assertNotIn("gear_change", [call[1] for call in dashboard.calls])
+
     def test_a_platform_farm_stops_the_running_routine_changes_ship_and_asks_for_the_spot(self):
         dashboard = Dashboard(owner="auto_mine")
         out = switch(dashboard, "bonamist_farm")
