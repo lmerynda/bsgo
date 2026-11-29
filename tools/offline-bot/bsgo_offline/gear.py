@@ -486,7 +486,8 @@ def run_gear_change(output, ship_name, ops, **kwargs):
     program = GearChange(ship_name, ops)
     program.folder = Path(output) / "frames"
     program.folder.mkdir(parents=True, exist_ok=True)
-    # Beside the runs, so a fill in a later run (on another ship) finds what a clear took out.
-    program.carried = Path(output).parent / "gear-carried"
+    # Above the runs folder, so a fill in a later run (on another ship) finds what a clear took out:
+    # in it, log_retention took the folder for an old run and deleted the icons (live 2026-11-29).
+    program.carried = Path(output).parent.parent / "gear-carried"
     # Docked there is no hull: inputs are gated by the stop file and focus only (as ship_change).
     return run_program(program, output, guard=lambda record: True, **kwargs)

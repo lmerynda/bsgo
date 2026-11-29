@@ -618,7 +618,7 @@ then INSTALL in its dialog; uninstall = drag a slot onto the hold list, then UNI
 button is clicked only while that dialog is recognised. Ops (`wingman start gear_change --ship
 Nidhogg --ops '[...]'`): `install` {row, slot}, `uninstall` {slot}, `clear` {slots, carry}
 (uninstall what they hold; with carry "new"/"add" each removed item's icon is kept in
-gear-carried beside the runs), `fill` {type, slots, carried} (the Weapons submenu's type filter,
+logs/mining/gear-carried, outside the runs folder that log retention prunes), `fill` {type, slots, carried} (the Weapons submenu's type filter,
 applied anew before each install, then the first row, or with carried the row whose icon matches a
 carried one, so spares of the type stay in the hold). Slot diagrams (W1-W8 by place) are measured
 for the Jormung, Hel and Nidhogg; gear.LOADOUTS says which type goes where. Switch: an activity's
