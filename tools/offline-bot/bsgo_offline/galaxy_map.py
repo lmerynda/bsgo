@@ -141,6 +141,22 @@ def beacon_point(image, point, scale):
     return rows[-1] if rows else None
 
 
+def known_sector(text):
+    """The galaxy map's name for a sector the top bar read, misread or not ("H?IR" -> "HATIR",
+    "NUNINN" -> "MUNINN"); None when too little was read to tell ("H???? ??") or when two sectors
+    are as close. Live, 1 in 3 of Hatir's mining runs filed under a misread name."""
+    import difflib
+    from .galaxy_map import SECTORS
+    text = (text or "").strip().upper()
+    if text in SECTORS:
+        return text
+    letters = text.replace("?", "")
+    scores = sorted(((difflib.SequenceMatcher(None, letters, name).ratio(), name) for name in SECTORS), reverse=True)
+    if letters and scores[0][0] >= .6 and scores[0][0] - scores[1][0] >= .1:
+        return scores[0][1]
+    return None
+
+
 def same_sector(read, name):
     """Whether a top-bar read is sector `name`: "?" stands for one letter not learnt yet, or two
     that touch (live at 1440 Hatir read "H?IR": its A and T made one glyph)."""
@@ -213,11 +229,13 @@ def map_area(image):
 def sector_point(image, sector):
     """Where `sector`'s circle is on the open map, or None (no map, or a sector not measured yet).
     `sector` may be a top-bar read with "?" letters: live, Auto-mine read Hatir as "H??R", found no
-    circle for it, skipped its reset jump and ended the run as field_dry."""
+    circle for it, skipped its reset jump and ended the run as field_dry. A read with a wrong letter
+    goes to the nearest known sector (known_sector)."""
     name = (sector or "").strip().upper()
     if name not in SECTORS:
         found = [known for known in SECTORS if same_sector(name, known)]
-        name = found[0] if len(found) == 1 else None
+        # Live 2026-11-29: Gemino read "??7 SEMINO" (G as S), no "?" for it, and the dock failed.
+        name = found[0] if len(found) == 1 else known_sector(name)
     place = SECTORS.get(name)
     area = map_area(image) if place is not None else None
     if area is None:

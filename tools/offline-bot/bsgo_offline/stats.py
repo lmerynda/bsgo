@@ -28,6 +28,7 @@ The view run_stats has each run's minutes, rocks, yield and pace (rocks per hour
 minutes) with its sector; farm_stats each Spectris farm run's sector (Bonamist, Spectris, Gemino
 farms are all spectris_farm), minutes, kills and drones per minute (target: at least 1).
 """
+from .galaxy_map import known_sector
 import argparse
 import bisect
 import json
@@ -84,22 +85,6 @@ def connect(db=DB):
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     connection.executescript(SCHEMA)
     return connection
-
-
-def known_sector(text):
-    """The galaxy map's name for a sector the top bar read, misread or not ("H?IR" -> "HATIR",
-    "NUNINN" -> "MUNINN"); None when too little was read to tell ("H???? ??") or when two sectors
-    are as close. Live, 1 in 3 of Hatir's mining runs filed under a misread name."""
-    import difflib
-    from .galaxy_map import SECTORS
-    text = (text or "").strip().upper()
-    if text in SECTORS:
-        return text
-    letters = text.replace("?", "")
-    scores = sorted(((difflib.SequenceMatcher(None, letters, name).ratio(), name) for name in SECTORS), reverse=True)
-    if letters and scores[0][0] >= .6 and scores[0][0] - scores[1][0] >= .1:
-        return scores[0][1]
-    return None
 
 
 def reports(logs):

@@ -27,7 +27,10 @@ class GalaxyMapTests(unittest.TestCase):
         lower.paste(live.crop((0, 0, 2560, 1390)), (0, 50))
         x, y = sector_point(lower, "51 BONAMIST")
         self.assertTrue(abs(x - 1526) <= 2 and y == 833, (x, y))  # the circle's radius is ~40 px
-        self.assertIsNone(sector_point(live, "NUNINN"), "not measured: nothing clicked")
+        self.assertIsNone(sector_point(live, "XQZWV"), "no sector near it: nothing clicked")
+        self.assertIsNone(sector_point(live, "H???? ??"), "too little read to tell")
+        self.assertEqual(sector_point(live, "??7 SEMINO"), sector_point(live, "227 GEMINO"),
+                         "live 2026-11-29: a wrong letter (G as S) still finds the sector")
         self.assertIsNone(sector_point(live, None))
         self.assertEqual(sector_point(live, "H??R"), (1152, 348), "a top-bar read with unlearnt letters")
         self.assertIsNone(sector_point(Image.new("RGB", (2560, 1440)), "HATIR"), "no map")
