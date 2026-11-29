@@ -565,15 +565,21 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
 
         Live 2026-11-26 in Hatir: a Colonial player wore the hull down to half while the lasers
         worked; all three tries were refused and the run ended 'mining_select_not_delivered'
-        and was handed over as a code fault. A refusal with the hull under half ends naming it."""
+        and was handed over as a code fault.
+
+        Live 2026-11-29 in Hatir: a ram left 2239 of 5005, the mend ended just over half, and a
+        minute later the hull read under half or unread and all three tries were refused at once.
+        So each refusal mends first (sits still until a fresh read shows half the hull, up to
+        `mend_seconds`); a hull that does not come back ends the run naming it."""
         for attempt in range(3):
             try:
                 return send()
             except RuntimeError as exc:
                 if "skipped_dependency" not in str(exc) or canceled():
                     raise
-                snapshot = fresh(time.monotonic())
-                if snapshot is not None and hull_lost(snapshot):
+                if not mend():
+                    if canceled():
+                        raise
                     raise RuntimeError(f"hull_below_half: {exc}") from exc
                 if attempt == 2:
                     raise
