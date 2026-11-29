@@ -49,11 +49,14 @@ class ActivityTests(unittest.TestCase):
         starts = [(call[1], call[2].get("ship"), call[2].get("stay"), call[2].get("ops")) for call in dashboard.calls]
         self.assertEqual([(routine, ship) for routine, ship, _, _ in starts],
                          [("ship_change", "Nidhogg"), ("gear_change", "Nidhogg"), ("ship_change", "Jormung"),
-                          ("gear_change", "Jormung"), ("ship_change", "Jormung")])
+                          ("gear_change", "Jormung"), ("ship_change", None)])
+        self.assertEqual(dashboard.calls[-1][2], {"ship": None, "undock": True}, "only undocks the commanded ship")
         self.assertEqual(starts[0][2], True, "commanded and kept docked")
         self.assertEqual(starts[1][3], [{"clear": {"slots": ["W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8"], "carry": "new"}}])
-        self.assertTrue(all(op["fill"]["carried"] for op in starts[3][3]), "only what the clear took out")
-        self.assertEqual([op["fill"]["type"] for op in starts[3][3]], ["Missile launchers", "Cannons"])
+        self.assertTrue(all(op["fill"]["carried"] for op in starts[3][3][1:]), "only what the clear took out")
+        self.assertEqual(starts[3][3][0], {"clear": {"slots": ["W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8"]}},
+                         "its own weapons to the hold first, not carried")
+        self.assertEqual([op["fill"]["type"] for op in starts[3][3][1:]], ["Missile launchers", "Cannons"])
         self.assertEqual((out["accepted"], out["reason"]), (True, "fly_to_the_spot"))
 
     def test_a_gear_step_that_fails_ends_the_switch_before_undocking(self):

@@ -199,7 +199,7 @@ class Wingman:
         from .activities import switch
         return switch(self, activity, report)
 
-    def start(self, routine, resources=None, targets=None, prey=None, max_hp=None, ship=None, sector=None, steps=None, ops=None, stay=False):
+    def start(self, routine, resources=None, targets=None, prey=None, max_hp=None, ship=None, sector=None, steps=None, ops=None, stay=False, undock=False):
         preset = FARMS.get(routine)
         if preset:
             routine = "spectris_farm"
@@ -213,7 +213,7 @@ class Wingman:
         if routine in TOKENLESS:
             request = {}
             if routine == "ship_change":
-                request = ({"ship": ship, "undock": not stay} if ship else {"dock": True})
+                request = ({"ship": ship, "undock": not stay} if ship else {"dock": True, "undock": undock})
             if routine == "travel":
                 request = {"sector": sector}
             if routine == "ui_probe":

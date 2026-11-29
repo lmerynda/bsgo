@@ -52,11 +52,15 @@ def switch(client, activity, report=None, ship_seconds=420., travel_seconds=900.
         step({"stop": owner, "accepted": stopped.get("accepted"), "reason": stopped.get("reason")})
         if client.wait(owner, 60) is None:
             return {"accepted": False, "reason": "previous_routine_did_not_stop", "steps": steps}
+    moved = False
     for row in move_gear(client, plan, gear_seconds=ship_seconds):
         step(row)
+        moved = True
         if row.get("accepted") is False or row.get("failed"):
             return {"accepted": False, "reason": row.get("reason") or "gear_move_failed", "steps": steps}
-    started = client.start("ship_change", ship=plan["ship"])
+    # After a gear move the activity's ship is commanded already: only undock it.
+    started = (client.start("ship_change", ship=None, undock=True) if moved
+               else client.start("ship_change", ship=plan["ship"]))
     step({"ship_change": plan["ship"], "accepted": started.get("accepted"), "reason": started.get("reason")})
     if not started.get("accepted"):
         return {"accepted": False, "reason": started.get("reason"), "steps": steps}
@@ -123,8 +127,10 @@ def move_gear(client, plan, gear_seconds=420.):
     yield row
     if row.get("failed") or row.get("accepted") is False:
         return
-    yield gear(plan["ship"], [{"fill": {"type": kind, "slots": slots, "carried": True}}
-                              for kind, slots in LOADOUTS[plan["ship"]]])
+    # Its own weapons go to the hold first (they are not carried, so they stay there): the user,
+    # 2026-11-29, wants all of the moved set on it, and the Jormung kept 3 of its own in 8 slots.
+    yield gear(plan["ship"], [{"clear": {"slots": list(SLOTS[plan["ship"]])}}]
+               + [{"fill": {"type": kind, "slots": slots, "carried": True}} for kind, slots in LOADOUTS[plan["ship"]]])
 
 
 class ActivitySwitch:

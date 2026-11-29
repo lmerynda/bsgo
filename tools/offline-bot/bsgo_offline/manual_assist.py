@@ -640,7 +640,8 @@ class ManualAssistController:
             from .ship_change import SHIPS
             chosen = (request or {}).get("ship")
             if (request or {}).get("dock") is True and chosen is None:
-                assessment = {"ship": None}  # dock only
+                # Dock only, or (undock: true) only undock the ship commanded now.
+                assessment = {"ship": None, "undock": (request or {}).get("undock") is True}
             elif chosen not in SHIPS:
                 rejection = rejection or "ship_required"
             else:

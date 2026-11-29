@@ -8,8 +8,9 @@ where we are to its beacon. Then we will be in dock range after jump". So, from 
   hangar       Hangar, the ship's thumbnail (its name checked against the learnt crop), COMMAND, Ok
   undock       UNDOCK once its ~29 s countdown ends; then the sector entry
 
-With `undock=False` it stays docked after COMMAND (gear changes come next). With `ship=None` it only docks (beacon jump if needed, dock) and stays docked: for the docked
-screens (gear changes, ui_probe).
+With `undock=False` it stays docked after COMMAND (gear changes come next). With `ship=None` it docks (beacon jump if needed, dock) and stays docked, for the docked screens
+(gear changes, ui_probe); with `ship=None, undock=True` it only undocks the ship commanded now
+(after a switch's gear move, which already commanded it).
 
 Started docked, it goes straight to the hangar. Every step has a timeout and a concrete cause
 (an auto stop): beacon_jump_failed, dock_not_offered, dock_failed, ship_not_in_hangar,
@@ -79,7 +80,9 @@ class ShipChange(Program):
         self.keep(image, "start")
         if station.docked(image):
             self.decide("where", docked=True)
-            return self.stay_docked() if self.ship_name is None else "hangar"
+            if self.ship_name is None:
+                return "undock" if self.undock else self.stay_docked()
+            return "hangar"
         hull_max = ship.field(ship.latest(), "hull_max")
         if self.ship_name is not None and hull_max == SHIP_HULL.get(self.ship_name):
             self.decide("where", docked=False, hull_max=hull_max, already=True)
@@ -252,6 +255,14 @@ class ShipChange(Program):
                 in_space = ship.field(snapshot, "hull_current") is not None
                 self.keep(ship.capture(), "undocked")
                 self.done("undock")
+                if self.result.get("sector") is None:
+                    # Started docked there is no top bar: read it in space, so a switch does not
+                    # travel to the sector it is in.
+                    from .sector import read_sector
+                    try:
+                        self.result["sector"] = read_sector(ship.capture())
+                    except Exception:
+                        pass
                 self.decide("undocked", hull=ship.field(snapshot, "hull_current"), in_space=in_space)
                 if not in_space:
                     return self.fail("undock_unconfirmed")
