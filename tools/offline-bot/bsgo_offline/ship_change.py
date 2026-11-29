@@ -24,9 +24,9 @@ from . import station
 from .galaxy_map import beacon_point, card_shown, map_shown, sector_point
 from .program import Program, run_program
 
-SHIPS = ("Hel", "Jormung")
+SHIPS = ("Hel", "Jormung", "Nidhogg")
 # Each ship's hull maximum on the flight HUD (live 2026-11-24): the ship flown now, without docking.
-SHIP_HULL = {"Hel": 5005, "Jormung": 7147}
+SHIP_HULL = {"Hel": 5005, "Jormung": 7147}  # the Nidhogg's not read yet: always docked for
 
 
 class ShipChange(Program):
@@ -81,7 +81,7 @@ class ShipChange(Program):
             self.decide("where", docked=True)
             return self.stay_docked() if self.ship_name is None else "hangar"
         hull_max = ship.field(ship.latest(), "hull_max")
-        if self.ship_name is not None and hull_max == SHIP_HULL[self.ship_name]:
+        if self.ship_name is not None and hull_max == SHIP_HULL.get(self.ship_name):
             self.decide("where", docked=False, hull_max=hull_max, already=True)
             self.result.update(state="recorded", reason="ship_already")
             return None

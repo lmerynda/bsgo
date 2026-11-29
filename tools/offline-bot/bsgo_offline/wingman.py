@@ -311,7 +311,7 @@ def main(argv=None):
                                            "blue labels then never stop the run)")
     sub.choices["start"].add_argument("--max-hp", type=int,
                                       help="spectris_farm: fire only at targets under this max HP (default 1000)")
-    sub.choices["start"].add_argument("--ship", choices=("Hel", "Jormung"),
+    sub.choices["start"].add_argument("--ship", choices=("Hel", "Jormung", "Nidhogg"),
                                       help="ship_change: the ship to command at this sector's outpost; left out, only dock there")
     sub.choices["start"].add_argument("--steps", help='ui_probe: a JSON list, or @file.json, e.g. [{"click": [640, 1290], "label": "customize"}]')
     sub.choices["start"].add_argument("--stay-docked", action="store_true", help="ship_change: stay docked after COMMAND")
