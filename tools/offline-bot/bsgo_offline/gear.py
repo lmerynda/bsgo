@@ -181,13 +181,15 @@ def clear_slots(ship, ship_name, slots, settle=1.5, sleep=None):
 
 
 def fill_slots(ship, ship_name, kind, slots, settle=1.5, sleep=None):
-    """Install the hold's `kind` weapons, first row each time, into each empty slot of `slots`
-    until the list runs out; the slots filled."""
+    """Install the hold's `kind` weapons, first row each time (the filter applied anew), into each
+    empty slot of `slots` until the list runs out; the slots filled."""
     filled = []
-    image = choose_type(ship, kind, sleep=sleep)
     for slot in slots:
-        if slot_filled(image, ship_name, slot):
+        if slot_filled(ship.capture(), ship_name, slot):
             continue
+        # Again for every slot: live 2026-11-29 the list fell back to every weapon after an install,
+        # and the next row 0 was a point-defence battery, not a cannon.
+        image = choose_type(ship, kind, sleep=sleep)
         if not row_present(image, 0):
             break
         install(ship, 0, ship_name, slot, settle, sleep)
