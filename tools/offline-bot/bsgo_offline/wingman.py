@@ -315,6 +315,7 @@ def main(argv=None):
                                       help="ship_change: the ship to command at this sector's outpost; left out, only dock there")
     sub.choices["start"].add_argument("--steps", help='ui_probe: a JSON list, or @file.json, e.g. [{"click": [640, 1290], "label": "customize"}]')
     sub.choices["start"].add_argument("--stay-docked", action="store_true", help="ship_change: stay docked after COMMAND")
+    sub.choices["start"].add_argument("--undock", action="store_true", help="ship_change with no --ship: only undock the ship commanded now")
     sub.choices["start"].add_argument("--ops", help='gear_change (with --ship): a JSON list, or @file.json, e.g. [{"install": {"row": 0, "slot": "W2"}}]')
     sub.choices["start"].add_argument("--sector", help='travel: the sector to jump to, e.g. HATIR or "51 BONAMIST"')
     sub.add_parser("jump").add_argument("sector", help='e.g. hatir, muninn, "51 bonamist" (any unique part)')
@@ -352,7 +353,7 @@ def main(argv=None):
         if args.ops:
             text = Path(args.ops[1:]).read_text(encoding="utf-8") if args.ops.startswith("@") else args.ops
             ops = json.loads(text)
-        out = w.start(args.routine, args.resources, args.targets, args.prey, args.max_hp, args.ship, args.sector, steps, ops, args.stay_docked)
+        out = w.start(args.routine, args.resources, args.targets, args.prey, args.max_hp, args.ship, args.sector, steps, ops, args.stay_docked, args.undock)
         deadline = time.monotonic()+args.wait
         while out.get("accepted") and time.monotonic() < deadline:
             time.sleep(.5)
