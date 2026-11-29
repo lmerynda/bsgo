@@ -51,7 +51,17 @@ SLOTS = {"Jormung": {"W1": (188, -430), "W2": (73, -138), "W3": (313, -138), "W4
          # The Hel (8 weapon slots; live 2026-11-29 mining lasers in W1-W5 and W8): the left view's
          # nose, three pairs down it, and the right view's nose.
          "Hel": {"W1": (188, -457), "W2": (96, -312), "W3": (283, -312), "W4": (96, -194),
-                 "W5": (283, -194), "W6": (96, -74), "W7": (283, -74), "W8": (760, -422)}}
+                 "W5": (283, -194), "W6": (96, -74), "W7": (283, -74), "W8": (760, -422)},
+         # The Nidhogg (8 weapon slots, all fitted live 2026-11-29): the left view's two columns of
+         # three (launchers W1-W3, guns W4-W6) and the right view's pair (guns W7, W8).
+         "Nidhogg": {"W1": (64, -6), "W2": (6, 127), "W3": (69, 254), "W4": (335, -6),
+                     "W5": (364, 127), "W6": (330, 254), "W7": (682, -162), "W8": (821, -162)}}
+
+# What each ship carries where, by weapon type, in fill order: the setup a gear move restores.
+LOADOUTS = {"Hel": [("Mining", ["W1", "W2", "W3", "W4", "W5", "W8", "W6", "W7"])],
+            "Nidhogg": [("Missile launchers", ["W1", "W2", "W3"]), ("Cannons", ["W4", "W5", "W6", "W7", "W8"])],
+            "Jormung": [("Missile launchers", ["W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8"]),
+                        ("Cannons", ["W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8"])]}
 
 
 def _grey(image, box, scale=None):
