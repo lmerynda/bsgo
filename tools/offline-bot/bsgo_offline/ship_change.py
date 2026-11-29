@@ -8,7 +8,7 @@ where we are to its beacon. Then we will be in dock range after jump". So, from 
   hangar       Hangar, the ship's thumbnail (its name checked against the learnt crop), COMMAND, Ok
   undock       UNDOCK once its ~29 s countdown ends; then the sector entry
 
-With `ship=None` it only docks (beacon jump if needed, dock) and stays docked: for the docked
+With `undock=False` it stays docked after COMMAND (gear changes come next). With `ship=None` it only docks (beacon jump if needed, dock) and stays docked: for the docked
 screens (gear changes, ui_probe).
 
 Started docked, it goes straight to the hangar. Every step has a timeout and a concrete cause
@@ -34,12 +34,12 @@ class ShipChange(Program):
     initial = "start"
     hud_watch = False
 
-    def __init__(self, ship, *, jump_seconds=60., dock_seconds=30., undock_seconds=75., settle=1.5, outpost_range=1500,
+    def __init__(self, ship, *, undock=True, jump_seconds=60., dock_seconds=30., undock_seconds=75., settle=1.5, outpost_range=1500,
                  slots=None, names=station.NAMES, sleep=time.sleep, clock=time.monotonic):
         super().__init__()
         if ship is not None and ship not in SHIPS:
             raise ValueError("unknown ship: " + str(ship))
-        self.ship_name = ship
+        self.ship_name, self.undock = ship, undock
         self.jump_seconds, self.dock_seconds, self.undock_seconds = jump_seconds, dock_seconds, undock_seconds
         self.settle, self.slots, self.names = settle, slots, names
         self.outpost_range = outpost_range  # m: the beacon jump lands ~450 m from the outpost
@@ -223,6 +223,9 @@ class ShipChange(Program):
         self.sleep(self.settle)
         self.keep(ship.capture(), "commanded")
         self.done("ship")
+        if not self.undock:
+            self.result.update(state="recorded", reason="ship_changed_docked")
+            return None
         return "undock"
 
     def state_undock(self, ship):
@@ -250,7 +253,7 @@ class ShipChange(Program):
 
 
 def run_ship_change(output, ship, **kwargs):
-    options = {key: kwargs.pop(key) for key in ("jump_seconds", "dock_seconds", "undock_seconds", "settle", "outpost_range",
+    options = {key: kwargs.pop(key) for key in ("undock", "jump_seconds", "dock_seconds", "undock_seconds", "settle", "outpost_range",
                                                  "slots", "names", "sleep", "clock") if key in kwargs}
     program = ShipChange(ship, **options)
     from pathlib import Path

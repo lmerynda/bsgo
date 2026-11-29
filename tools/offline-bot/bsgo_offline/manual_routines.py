@@ -277,7 +277,7 @@ class GuardedManualRoutines:
         if name == "ship_change":
             from .ship_change import run_ship_change
             on_progress(output / "ship_change")
-            return run_ship_change(output, assessment["ship"], dispatcher_factory=dispatcher,
+            return run_ship_change(output, assessment["ship"], undock=assessment.get("undock", True), dispatcher_factory=dispatcher,
                 observe=self.snapshot_provider, frame=frame, configuration=self.configuration,
                 profile=self.profile, frame_size=self.frame_size, cancel_file=cancel_file, scope=self.scope,
                 focused=self._game_in_front if self.scope == "native" else None)

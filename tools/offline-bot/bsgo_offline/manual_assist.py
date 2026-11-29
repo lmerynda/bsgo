@@ -644,7 +644,7 @@ class ManualAssistController:
             elif chosen not in SHIPS:
                 rejection = rejection or "ship_required"
             else:
-                assessment = {"ship": chosen}
+                assessment = {"ship": chosen, "undock": (request or {}).get("undock", True) is not False}
         if name == "gear_change":
             from .gear import parse_ops
             try:
