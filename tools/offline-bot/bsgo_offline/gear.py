@@ -321,40 +321,36 @@ def _keep(label):
 
 
 def _confirm(ship, expected, settle, sleep):
-    # Until the dialog has settled: live 2026-11-29 the confirm moves came the moment the ~2 s drag
-    # ended, as the dialog faded in, and its button then ignored every click; a click on a dialog
-    # that had sat open for a while took at once.
-    seen = 0
-    for _ in range(20):
-        sleep(.3)
-        seen = seen + 1 if dialog(ship.capture()) == expected else 0
-        if seen >= 2:
+    """Click INSTALL / UNINSTALL in the shown dialog, in the ui_probe's rhythm: each move, then
+    1.2 s and a capture, then a plain click. Live 2026-11-29 that rhythm took 8 confirms out of 8,
+    while faster ones (polling the dialog every 0.3 s, 0.2-0.6 s on the button) and a slow
+    press-hold-release were ignored again and again within a run. Clicked again (3 at most) only
+    while the dialog still shows."""
+    pace = lambda: (sleep(1.2), ship.capture())[1]
+    image = pace()
+    for _ in range(8):
+        if dialog(image) == expected:
             break
-    sleep(1.)
-    image = ship.capture()
+        image = pace()
     shown = dialog(image)
     if shown != expected:
         if shown is not None:
             ship.click(*station.point(image, CANCEL, "CENTRE"), "gear_cancel")
         raise GearError(f"{expected}_dialog_not_shown")
     button = station.point(image, CONFIRM, "CENTRE")
+    s = station.scale_of(image)
     for attempt in range(3):
         _keep(f"{expected}-dialog-{attempt}")
-        # Rest on the button, then click: live 2026-11-29 a click straight onto a fresh UNINSTALL
-        # went unheard and the dialog stayed. Clicked again only while the dialog still shows.
-        # In from beside it: live a teleport onto the button and a click there went unheard three
-        # times running, while a move in from a nearby point then the click took (pointer enter).
-        s = station.scale_of(image)
         ship.hover(round(button[0] + APPROACH[0] * s), round(button[1] + APPROACH[1] * s), reason="gear_near_confirm")
-        sleep(1.2)
+        pace()
         ship.hover(*button, reason="gear_on_confirm")
-        sleep(1.2)  # live: 0.2 s beside and 0.6 s on it went unheard; 1.2 s each took (the probe's pace)
+        pace()
         ship.click(*button, "gear_" + expected)
+        pace()
         # Off the panel: live 2026-11-29 the mouse left on a hold row showed its tooltip over the ship
         # diagram, and an emptied slot read as still filled.
         ship.hover(*station.point(image, REST, "CENTRE"), reason="gear_rest")
-        sleep(settle)
-        if dialog(ship.capture()) is None:
+        if dialog(pace()) is None:
             return
     raise GearError(f"{expected}_dialog_still_open")
 
