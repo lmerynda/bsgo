@@ -28,7 +28,7 @@ NATIVE_BAND = .005   # a measured HUD factor this near 1 is the native large HUD
 # Routines whose readings all have scaled readers (hud_scale.py), so they may
 # run at any client size once the startup calibration confirms the HUD factor.
 SCALED_ROUTINES = ("npc_fight", "scan_selected", "auto_scan_selected", "scan_nearby_unscanned", "scan_field", "auto_mine",
-                   "spectris_farm", "ship_change", "travel", "ui_probe")
+                   "spectris_farm", "ship_change", "travel", "ui_probe", "gear_change")
 
 
 @dataclass(frozen=True)

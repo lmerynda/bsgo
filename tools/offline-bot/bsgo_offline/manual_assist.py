@@ -32,7 +32,9 @@ ROUTINES = {"scan_nearby_unscanned": ("toggle", "selection_and_scanner"),
             # Galaxy-map jumps to a named sector, hop by hop; see travel.py.
             "travel": ("toggle", "navigation"),
             # A scripted look at a screen: clicks and keys, a frame after each; see ui_probe.py.
-            "ui_probe": ("toggle", "station")}
+            "ui_probe": ("toggle", "station"),
+            # Docked gear changes in the Item Shop (install / uninstall by drag); see gear.py.
+            "gear_change": ("toggle", "station")}
 # Scanning and mining run while the hull regenerates; below half they stop.
 HULL_FLOOR = .5
 
@@ -42,7 +44,7 @@ def hull_ok(current, maximum):
 
 
 # Routines armed with no scene token: they read their own images; pause, ownership and focus still gate them.
-TOKENLESS = ("npc_fight", "spectris_farm", "ship_change", "travel", "auto_mine", "ui_probe")
+TOKENLESS = ("npc_fight", "spectris_farm", "ship_change", "travel", "auto_mine", "ui_probe", "gear_change")
 # Routines armed by a still-scene token rather than a selected target.
 VISIBLE_SCANS = ("scan_nearby_unscanned", "scan_field")
 NAVIGATION_ROUTINES = ("approach_current_target", "scan_field", "auto_mine")
@@ -643,6 +645,13 @@ class ManualAssistController:
                 rejection = rejection or "ship_required"
             else:
                 assessment = {"ship": chosen}
+        if name == "gear_change":
+            from .gear import parse_ops
+            try:
+                parse_ops((request or {}).get("ship"), (request or {}).get("ops"))
+                assessment = {"ship": request["ship"], "ops": request["ops"]}
+            except ValueError:
+                rejection = rejection or "gear_ops_required"
         if name == "ui_probe":
             from .ui_probe import parse_steps
             steps = (request or {}).get("steps")

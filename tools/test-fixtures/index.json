@@ -9524,6 +9524,330 @@
     2560,
     1440
    ]
+  },
+  "tools/offline-bot/tests/fixtures/gear/install-dialog.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      639,
+      67
+     ],
+     "box": [
+      491,
+      228,
+      1130,
+      295
+     ],
+     "sheet": "sheet-27.png"
+    },
+    {
+     "at": [
+      639,
+      0,
+      384,
+      59
+     ],
+     "box": [
+      1088,
+      378,
+      1472,
+      437
+     ],
+     "sheet": "sheet-27.png"
+    },
+    {
+     "at": [
+      1023,
+      0,
+      396,
+      123
+     ],
+     "box": [
+      1082,
+      907,
+      1478,
+      1030
+     ],
+     "sheet": "sheet-27.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/gear/uninstall-dialog.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      123,
+      639,
+      67
+     ],
+     "box": [
+      491,
+      228,
+      1130,
+      295
+     ],
+     "sheet": "sheet-27.png"
+    },
+    {
+     "at": [
+      639,
+      123,
+      384,
+      59
+     ],
+     "box": [
+      1088,
+      378,
+      1472,
+      437
+     ],
+     "sheet": "sheet-27.png"
+    },
+    {
+     "at": [
+      1023,
+      123,
+      396,
+      123
+     ],
+     "box": [
+      1082,
+      907,
+      1478,
+      1030
+     ],
+     "sheet": "sheet-27.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/gear/hold-weapons.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      246,
+      639,
+      67
+     ],
+     "box": [
+      491,
+      228,
+      1130,
+      295
+     ],
+     "sheet": "sheet-27.png"
+    },
+    {
+     "at": [
+      639,
+      246,
+      384,
+      59
+     ],
+     "box": [
+      1088,
+      378,
+      1472,
+      437
+     ],
+     "sheet": "sheet-27.png"
+    },
+    {
+     "at": [
+      1023,
+      246,
+      396,
+      123
+     ],
+     "box": [
+      1082,
+      907,
+      1478,
+      1030
+     ],
+     "sheet": "sheet-27.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/gear/station-lobby.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      369,
+      639,
+      67
+     ],
+     "box": [
+      491,
+      228,
+      1130,
+      295
+     ],
+     "sheet": "sheet-27.png"
+    },
+    {
+     "at": [
+      639,
+      369,
+      384,
+      59
+     ],
+     "box": [
+      1088,
+      378,
+      1472,
+      437
+     ],
+     "sheet": "sheet-27.png"
+    },
+    {
+     "at": [
+      1023,
+      369,
+      396,
+      123
+     ],
+     "box": [
+      1082,
+      907,
+      1478,
+      1030
+     ],
+     "sheet": "sheet-27.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/gear/ship-customization.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      492,
+      639,
+      67
+     ],
+     "box": [
+      491,
+      228,
+      1130,
+      295
+     ],
+     "sheet": "sheet-27.png"
+    },
+    {
+     "at": [
+      639,
+      492,
+      384,
+      59
+     ],
+     "box": [
+      1088,
+      378,
+      1472,
+      437
+     ],
+     "sheet": "sheet-27.png"
+    },
+    {
+     "at": [
+      1023,
+      492,
+      396,
+      123
+     ],
+     "box": [
+      1082,
+      907,
+      1478,
+      1030
+     ],
+     "sheet": "sheet-27.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/gear/event-shop.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      615,
+      639,
+      67
+     ],
+     "box": [
+      491,
+      228,
+      1130,
+      295
+     ],
+     "sheet": "sheet-27.png"
+    },
+    {
+     "at": [
+      639,
+      615,
+      384,
+      59
+     ],
+     "box": [
+      1088,
+      378,
+      1472,
+      437
+     ],
+     "sheet": "sheet-27.png"
+    },
+    {
+     "at": [
+      1023,
+      615,
+      396,
+      123
+     ],
+     "box": [
+      1082,
+      907,
+      1478,
+      1030
+     ],
+     "sheet": "sheet-27.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
   }
  }
 }

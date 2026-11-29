@@ -199,7 +199,7 @@ class Wingman:
         from .activities import switch
         return switch(self, activity, report)
 
-    def start(self, routine, resources=None, targets=None, prey=None, max_hp=None, ship=None, sector=None, steps=None):
+    def start(self, routine, resources=None, targets=None, prey=None, max_hp=None, ship=None, sector=None, steps=None, ops=None):
         preset = FARMS.get(routine)
         if preset:
             routine = "spectris_farm"
@@ -218,6 +218,8 @@ class Wingman:
                 request = {"sector": sector}
             if routine == "ui_probe":
                 request = {"steps": steps}
+            if routine == "gear_change":
+                request = {"ship": ship, "ops": ops}
             if routine == "auto_mine" and resources:
                 request = {"resources": list(resources)}
             if routine == "spectris_farm":
@@ -312,6 +314,7 @@ def main(argv=None):
     sub.choices["start"].add_argument("--ship", choices=("Hel", "Jormung"),
                                       help="ship_change: the ship to command at this sector's outpost; left out, only dock there")
     sub.choices["start"].add_argument("--steps", help='ui_probe: a JSON list, or @file.json, e.g. [{"click": [640, 1290], "label": "customize"}]')
+    sub.choices["start"].add_argument("--ops", help='gear_change (with --ship): a JSON list, or @file.json, e.g. [{"install": {"row": 0, "slot": "W2"}}]')
     sub.choices["start"].add_argument("--sector", help='travel: the sector to jump to, e.g. HATIR or "51 BONAMIST"')
     sub.add_parser("jump").add_argument("sector", help='e.g. hatir, muninn, "51 bonamist" (any unique part)')
     sub.add_parser("switch").add_argument("activity", choices=sorted(ACTIVITIES))
@@ -344,7 +347,11 @@ def main(argv=None):
         if args.steps:
             text = Path(args.steps[1:]).read_text(encoding="utf-8") if args.steps.startswith("@") else args.steps
             steps = json.loads(text)
-        out = w.start(args.routine, args.resources, args.targets, args.prey, args.max_hp, args.ship, args.sector, steps)
+        ops = None
+        if args.ops:
+            text = Path(args.ops[1:]).read_text(encoding="utf-8") if args.ops.startswith("@") else args.ops
+            ops = json.loads(text)
+        out = w.start(args.routine, args.resources, args.targets, args.prey, args.max_hp, args.ship, args.sector, steps, ops)
         deadline = time.monotonic()+args.wait
         while out.get("accepted") and time.monotonic() < deadline:
             time.sleep(.5)
