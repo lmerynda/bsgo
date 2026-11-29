@@ -213,7 +213,7 @@ class Wingman:
         if routine in TOKENLESS:
             request = {}
             if routine == "ship_change":
-                request = {"ship": ship}
+                request = {"ship": ship} if ship else {"dock": True}
             if routine == "travel":
                 request = {"sector": sector}
             if routine == "ui_probe":
@@ -310,7 +310,7 @@ def main(argv=None):
     sub.choices["start"].add_argument("--max-hp", type=int,
                                       help="spectris_farm: fire only at targets under this max HP (default 1000)")
     sub.choices["start"].add_argument("--ship", choices=("Hel", "Jormung"),
-                                      help="ship_change: the ship to command at this sector's outpost")
+                                      help="ship_change: the ship to command at this sector's outpost; left out, only dock there")
     sub.choices["start"].add_argument("--steps", help='ui_probe: a JSON list, or @file.json, e.g. [{"click": [640, 1290], "label": "customize"}]')
     sub.choices["start"].add_argument("--sector", help='travel: the sector to jump to, e.g. HATIR or "51 BONAMIST"')
     sub.add_parser("jump").add_argument("sector", help='e.g. hatir, muninn, "51 bonamist" (any unique part)')

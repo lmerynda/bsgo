@@ -8,6 +8,9 @@ where we are to its beacon. Then we will be in dock range after jump". So, from 
   hangar       Hangar, the ship's thumbnail (its name checked against the learnt crop), COMMAND, Ok
   undock       UNDOCK once its ~29 s countdown ends; then the sector entry
 
+With `ship=None` it only docks (beacon jump if needed, dock) and stays docked: for the docked
+screens (gear changes, ui_probe).
+
 Started docked, it goes straight to the hangar. Every step has a timeout and a concrete cause
 (an auto stop): beacon_jump_failed, dock_not_offered, dock_failed, ship_not_in_hangar,
 command_failed, undock_failed. Frames of every step are kept in the run folder.
@@ -34,7 +37,7 @@ class ShipChange(Program):
     def __init__(self, ship, *, jump_seconds=60., dock_seconds=30., undock_seconds=75., settle=1.5, outpost_range=1500,
                  slots=None, names=station.NAMES, sleep=time.sleep, clock=time.monotonic):
         super().__init__()
-        if ship not in SHIPS:
+        if ship is not None and ship not in SHIPS:
             raise ValueError("unknown ship: " + str(ship))
         self.ship_name = ship
         self.jump_seconds, self.dock_seconds, self.undock_seconds = jump_seconds, dock_seconds, undock_seconds
@@ -66,15 +69,19 @@ class ShipChange(Program):
     def done(self, step):
         self.result["steps"].append(step)
 
+    def stay_docked(self):
+        self.result.update(state="recorded", reason="docked")
+        return None
+
     # States.
     def state_start(self, ship):
         image = ship.capture()
         self.keep(image, "start")
         if station.docked(image):
             self.decide("where", docked=True)
-            return "hangar"
+            return self.stay_docked() if self.ship_name is None else "hangar"
         hull_max = ship.field(ship.latest(), "hull_max")
-        if hull_max == SHIP_HULL[self.ship_name]:
+        if self.ship_name is not None and hull_max == SHIP_HULL[self.ship_name]:
             self.decide("where", docked=False, hull_max=hull_max, already=True)
             self.result.update(state="recorded", reason="ship_already")
             return None
@@ -176,7 +183,7 @@ class ShipChange(Program):
             if station.docked(image):
                 self.keep(image, "docked")
                 self.done("dock")
-                return "hangar"
+                return self.stay_docked() if self.ship_name is None else "hangar"
         self.keep(image, "dock-failed")
         return self.fail("dock_failed")
 
