@@ -29,6 +29,7 @@ FIRST_ROW = (-880, -428)              # CENTRE: the first hold row's item icon
 ROW_PITCH = 188                       # HUD units between rows
 HOLD_DROP = (-555, 35)                # CENTRE: an empty part of the hold list (a slot dragged here uninstalls)
 OFF_MENU = (-324, 324)                # CENTRE: an empty part of the list, clear of the Weapons submenu
+REST = (-1364, -659)                  # CENTRE: outside the shop panel, where no tooltip shows
 CONFIRM = (-110, 287)                 # CENTRE: INSTALL / UNINSTALL in their dialogs
 CANCEL = (110, 287)                   # CENTRE
 TABS_BOX = (-898, -555, -187, -505)   # CENTRE: the three tab words (the shop is open)
@@ -300,6 +301,9 @@ def _confirm(ship, expected, settle, sleep):
             ship.click(*station.point(image, CANCEL, "CENTRE"), "gear_cancel")
         raise GearError(f"{expected}_dialog_not_shown")
     ship.click(*station.point(image, CONFIRM, "CENTRE"), "gear_" + expected)
+    # Off the panel: live 2026-11-29 the mouse left on a hold row showed its tooltip over the ship
+    # diagram, and an emptied slot read as still filled.
+    ship.hover(*station.point(image, REST, "CENTRE"), reason="gear_rest")
     sleep(settle)
     if dialog(ship.capture()) is not None:
         raise GearError(f"{expected}_dialog_still_open")
