@@ -203,15 +203,30 @@ class GuardedManualRoutines:
                 expected_scene=expected_target, configuration=self.configuration, scope=self.scope,
                 safe_scene_assessed=name == 'auto_mine' or assessment.get('safe_stopped_scene') is True,
                 cancel_file=cancel_file)  # Auto-mine: no ticks; each pass still refuses a moving or half-hull view
-        def frame():
-            # One fresh capture (headings, scanned rocks); a pass's own source is closed by now.
+        def frame(cover_wait=120.):
+            """One fresh capture (headings, scanned rocks); a pass's own source is closed by now.
+            A game window that is covered or not in front is waited out, brought back to the front,
+            for up to `cover_wait` s: live (2026-11-29) Auto-fight ended four times in 25 min on a
+            Windows notification toast ('New notification', 'PopupHost') over a corner, or a lost focus."""
             from threading import Event
-            source = self.source_factory(.5)
-            try:
-                sample = source.next_sample(Event())
-                return sample.to_image() if sample is not None else None
-            finally:
-                source.close()
+            from .native_capture import NativeCaptureError
+            until = time.monotonic() + cover_wait
+            while True:
+                source = self.source_factory(.5)
+                try:
+                    sample = source.next_sample(Event())
+                    return sample.to_image() if sample is not None else None
+                except NativeCaptureError as exc:
+                    covered = "occluded" in str(exc) or "not foreground" in str(exc)
+                    if not covered or time.monotonic() >= until or Path(cancel_file).exists():
+                        raise
+                    from . import event_log
+                    event_log.emit("routine", "game_window_covered", reason=str(exc))
+                finally:
+                    source.close()
+                if self.scope == "native":
+                    self._game_in_front()
+                time.sleep(1.)
         def weapons():
             """Each weapon's range off its tooltip, read at the start of every Auto-mine run: live,
             a read kept from another fit (slot 8 at 89 m) gave a 79 m range. The farms read nothing
