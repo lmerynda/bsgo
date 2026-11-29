@@ -39,6 +39,9 @@ TYPES = {"Cannons": (-732, -102), "Missile launchers": (-732, -59), "Torpedo lau
 TYPE_LINE = (-110, -9, 110, 9)        # around a submenu line: its word (live 0.08-0.25 shown, 0.0 not)
 SLOT_LABEL = (-69, 52, 69, 81)        # from a slot: the UPGRADE label a filled slot has under it
 ROW_NAME = (46, -40, 671, -23)        # from a row's icon: its name line
+ICON = 28                             # HUD units: half an item icon (slot hex or hold row)
+ICON_SEARCH = 46                      # HUD units: half the area an icon is looked for in
+ICON_MATCH = .8                       # live: the same item 0.88-0.97 slot against row, another 0.36 at most
 BRIGHT = .03                          # live: a label or name 0.095-0.21 of its box over 170, an empty one 0.0
 CROPS = Path(__file__).with_name("data") / "gear"   # tabs.png, install.png, uninstall.png at HUD factor 1
 MATCH = .9
@@ -134,6 +137,31 @@ def row_present(image, row):
     return _bright(image, row_point(image, row), ROW_NAME) >= BRIGHT
 
 
+def _patch(image, centre, half):
+    s = station.scale_of(image)
+    r = round(half * s)
+    return np.asarray(image.convert("RGB").crop((centre[0] - r, centre[1] - r, centre[0] + r, centre[1] + r)),
+                      dtype=np.float32)
+
+
+def slot_icon(image, ship_name, slot):
+    """The item icon in `slot`, as an image at HUD factor 1 (to be found again in the hold)."""
+    from PIL import Image
+    patch = _patch(image, slot_point(image, ship_name, slot), ICON).astype(np.uint8)
+    return Image.fromarray(patch).resize((2 * ICON, 2 * ICON))
+
+
+def icon_score(image, row, icon):
+    """How well hold row `row`'s icon matches `icon` (slot_icon): the best aligned colour match."""
+    import cv2
+    s = station.scale_of(image)
+    template = np.asarray(icon.convert("RGB").resize((max(1, round(2 * ICON * s)),) * 2), dtype=np.float32)
+    area = _patch(image, row_point(image, row), ICON_SEARCH)
+    if area.shape[0] < template.shape[0] or area.shape[1] < template.shape[1]:
+        return -1.
+    return float(cv2.matchTemplate(area, template, cv2.TM_CCOEFF_NORMED).max())
+
+
 class GearError(RuntimeError):
     """A gear step that did not show what it should; nothing further is clicked."""
 
@@ -195,11 +223,17 @@ def choose_type(ship, kind, settle=1.2, sleep=None):
     return image
 
 
-def clear_slots(ship, ship_name, slots, settle=1.5, sleep=None):
-    """Uninstall each of `slots` that holds an item; the slots emptied."""
+def clear_slots(ship, ship_name, slots, settle=1.5, sleep=None, carried=None):
+    """Uninstall each of `slots` that holds an item; the slots emptied. With `carried` (a folder),
+    each removed item's icon is kept there, for a later fill to put exactly those items back."""
     emptied = []
     for slot in slots:
-        if slot_filled(ship.capture(), ship_name, slot):
+        image = ship.capture()
+        if slot_filled(image, ship_name, slot):
+            if carried is not None:
+                Path(carried).mkdir(parents=True, exist_ok=True)
+                taken = len(list(Path(carried).glob("*.png")))
+                slot_icon(image, ship_name, slot).save(Path(carried) / f"{taken:02d}-{ship_name}-{slot}.png")
             uninstall(ship, ship_name, slot, settle, sleep)
             if slot_filled(ship.capture(), ship_name, slot):
                 raise GearError(f"{slot}_still_filled")
@@ -207,7 +241,23 @@ def clear_slots(ship, ship_name, slots, settle=1.5, sleep=None):
     return emptied
 
 
-def fill_slots(ship, ship_name, kind, slots, settle=1.5, sleep=None, keep=None):
+def _carried_row(image, carried):
+    """(row, icon file) of the best match between the hold's rows and the carried icons, or None."""
+    from PIL import Image
+    best = None
+    for path in sorted(Path(carried).glob("*.png")):
+        with Image.open(path) as opened:
+            icon = opened.convert("RGB")
+        for row in range(5):
+            if not row_present(image, row):
+                break
+            score = icon_score(image, row, icon)
+            if score >= ICON_MATCH and (best is None or score > best[0]):
+                best = (score, row, path)
+    return best and best[1:]
+
+
+def fill_slots(ship, ship_name, kind, slots, settle=1.5, sleep=None, keep=None, carried=None):
     """Install the hold's `kind` weapons, first row each time (the filter applied anew), into each
     empty slot of `slots` until the list runs out; the slots filled."""
     filled = []
@@ -219,9 +269,20 @@ def fill_slots(ship, ship_name, kind, slots, settle=1.5, sleep=None, keep=None):
         image = choose_type(ship, kind, sleep=sleep)
         if keep:
             keep(f"{kind}-for-{slot}")
-        if not row_present(image, 0):
-            break
-        install(ship, 0, ship_name, slot, settle, sleep)
+        if carried is not None:
+            # Only items a clear took out (live 2026-11-29: the hold's spare Level 1 Blitzer was row 0
+            # of Cannons, above the Nidhogg's own Level 10 Crippler, and went in instead).
+            found = _carried_row(image, carried)
+            if found is None:
+                break
+            row, used = found
+        else:
+            if not row_present(image, 0):
+                break
+            row, used = 0, None
+        install(ship, row, ship_name, slot, settle, sleep)
+        if used is not None:
+            used.unlink()
         if keep:
             keep(f"installed-{slot}")
         image = ship.capture()
@@ -286,6 +347,8 @@ def parse_ops(ship_name, ops):
                 raise ValueError(f"op {index}: slots")
             if kinds[0] == "fill" and detail.get("type") not in TYPES:
                 raise ValueError(f"op {index}: type")
+            if detail.get("carry") not in (None, "new", "add") or detail.get("carried") not in (None, True):
+                raise ValueError(f"op {index}: carry new|add, carried true")
             continue
         if detail.get("slot") not in SLOTS[ship_name]:
             raise ValueError(f"op {index}: slot")
@@ -308,6 +371,7 @@ class GearChange(Program):
         super().__init__()
         self.ship_name, self.ops = ship_name, parse_ops(ship_name, ops)
         self.folder = None
+        self.carried = None  # the folder of icons cleared items left (run_gear_change sets it)
         self.shots = 0
         self.result.update(done=[])
 
@@ -323,11 +387,17 @@ class GearChange(Program):
             self.keep(ship, "hold-weapons")
             for index, op in enumerate(self.ops):
                 if "clear" in op:
-                    emptied = clear_slots(ship, self.ship_name, op["clear"]["slots"])
+                    carry = op["clear"].get("carry")
+                    if carry == "new" and self.carried.exists():
+                        for old in self.carried.glob("*.png"):
+                            old.unlink()
+                    emptied = clear_slots(ship, self.ship_name, op["clear"]["slots"],
+                                          carried=self.carried if carry else None)
                     label = "clear-" + ("-".join(emptied) or "none")
                 elif "fill" in op:
                     filled = fill_slots(ship, self.ship_name, op["fill"]["type"], op["fill"]["slots"],
-                                        keep=lambda label: self.keep(ship, label))
+                                        keep=lambda label: self.keep(ship, label),
+                                        carried=self.carried if op["fill"].get("carried") else None)
                     label = "fill-" + ("-".join(filled) or "none")
                 elif "install" in op:
                     install(ship, op["install"]["row"], self.ship_name, op["install"]["slot"])
@@ -351,5 +421,7 @@ def run_gear_change(output, ship_name, ops, **kwargs):
     program = GearChange(ship_name, ops)
     program.folder = Path(output) / "frames"
     program.folder.mkdir(parents=True, exist_ok=True)
+    # Beside the runs, so a fill in a later run (on another ship) finds what a clear took out.
+    program.carried = Path(output).parent / "gear-carried"
     # Docked there is no hull: inputs are gated by the stop file and focus only (as ship_change).
     return run_program(program, output, guard=lambda record: True, **kwargs)

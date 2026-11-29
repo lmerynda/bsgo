@@ -109,10 +109,13 @@ def move_gear(client, plan, gear_seconds=420.):
         result = _finished(client, "gear_change", gear_seconds)
         return {"gear": ship, "done": result.get("done"), "reason": result.get("reason"),
                 "failed": result.get("reason") != "gear_changed"}
+    carry = "new"  # the first source starts the carried set afresh; later ones add to it
     for source in plan["gear_from"]:
         if source == plan["ship"]:
             continue
-        for row in (command(source), gear(source, [{"clear": {"slots": list(SLOTS[source])}}])):
+        clear = [{"clear": {"slots": list(SLOTS[source]), "carry": carry}}]
+        carry = "add"
+        for row in (command(source), gear(source, clear)):
             yield row
             if row.get("failed") or row.get("accepted") is False:
                 return
@@ -120,7 +123,8 @@ def move_gear(client, plan, gear_seconds=420.):
     yield row
     if row.get("failed") or row.get("accepted") is False:
         return
-    yield gear(plan["ship"], [{"fill": {"type": kind, "slots": slots}} for kind, slots in LOADOUTS[plan["ship"]]])
+    yield gear(plan["ship"], [{"fill": {"type": kind, "slots": slots, "carried": True}}
+                              for kind, slots in LOADOUTS[plan["ship"]]])
 
 
 class ActivitySwitch:

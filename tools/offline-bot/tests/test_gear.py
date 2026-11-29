@@ -52,7 +52,7 @@ class GearScreenTests(unittest.TestCase):
         x, y = gear.slot_point(small, "Jormung", "W2")
         self.assertTrue(abs(x - (960 + (1343 - 1280) * .75)) <= 1 and abs(y - (540 + (601 - 720) * .75)) <= 1, (x, y))
         with self.assertRaises(KeyError):
-            gear.slot_point(live, "Nidhogg", "W1")  # no diagram measured for it yet
+            gear.slot_point(live, "Surtur", "W1")  # no diagram measured for it
 
     def test_filled_slots_are_told_from_empty_ones(self):
         # The Jormung as found: weapons in W3, W7 and W8; with the Blitzer installed, W2 too.
@@ -77,7 +77,7 @@ class GearScreenTests(unittest.TestCase):
         ok = [{"fill": {"type": "Mining", "slots": ["W1", "W2"]}}, {"clear": {"slots": ["W3"]}},
               {"install": {"row": 0, "slot": "W2"}}, {"uninstall": {"slot": "W2"}}]
         self.assertEqual(gear.parse_ops("Jormung", ok), ok)
-        for ship, ops in (("Nidhogg", ok), ("Jormung", []), ("Jormung", [{"sell": {"row": 0}}]),
+        for ship, ops in (("Surtur", ok), ("Jormung", []), ("Jormung", [{"sell": {"row": 0}}]),
                           ("Jormung", [{"fill": {"type": "Lasers", "slots": ["W1"]}}]),
                           ("Jormung", [{"clear": {"slots": ["W9"]}}]), ("Jormung", [{"install": {"row": 5, "slot": "W1"}}]),
                           ("Jormung", [{"install": {"row": -1, "slot": "W1"}}]), ("Jormung", ok * 5)):
@@ -90,6 +90,30 @@ class GearScreenTests(unittest.TestCase):
         image = frame("shop-taken-for-hangar")
         self.assertTrue(gear.shop_open(image))
         self.assertFalse(station.hangar_open(image))
+
+    def test_a_carried_item_is_found_again_in_the_hold_and_a_spare_of_its_type_is_not(self):
+        # The Nidhogg fitted (W1-W3 Level 10 'Hounder' launchers, W4-W8 Level 10 'Crippler' guns);
+        # the hold's Cannons: the spare Level 1 'Blitzer' (row 0) above the Crippler from W4 (row 1).
+        fitted, cannons, launchers = frame("nidhogg-fitted"), frame("cannons-blitzer-crippler"), frame("launchers-hounder")
+        crippler, hounder = gear.slot_icon(fitted, "Nidhogg", "W4"), gear.slot_icon(fitted, "Nidhogg", "W1")
+        self.assertGreaterEqual(gear.icon_score(cannons, 1, crippler), gear.ICON_MATCH)
+        self.assertLess(gear.icon_score(cannons, 0, crippler), gear.ICON_MATCH, "the spare Blitzer")
+        self.assertGreaterEqual(gear.icon_score(launchers, 0, hounder), gear.ICON_MATCH)
+        for row in (0, 1):
+            self.assertLess(gear.icon_score(cannons, row, hounder), gear.ICON_MATCH, "a launcher is no cannon")
+        self.assertEqual([slot for slot in gear.SLOTS["Nidhogg"] if gear.slot_filled(fitted, "Nidhogg", slot)],
+                         list(gear.SLOTS["Nidhogg"]))
+
+    def test_a_fill_of_carried_items_takes_the_best_matching_row(self):
+        import tempfile
+        from pathlib import Path
+        fitted, cannons = frame("nidhogg-fitted"), frame("cannons-blitzer-crippler")
+        with tempfile.TemporaryDirectory() as folder:
+            gear.slot_icon(fitted, "Nidhogg", "W4").save(Path(folder) / "00-Nidhogg-W4.png")
+            row, used = gear._carried_row(cannons, folder)
+            self.assertEqual((row, used.name), (1, "00-Nidhogg-W4.png"))
+            used.unlink()
+            self.assertIsNone(gear._carried_row(cannons, folder), "nothing carried: nothing taken")
 
     def test_nothing_that_sells_or_spends_has_a_place(self):
         names = [name.lower() for name in vars(gear) if name.isupper()]
