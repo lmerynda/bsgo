@@ -1,0 +1,330 @@
+{
+ "startup": {
+  "phase": "connected",
+  "reason": "Manual observation connected. Enable actions explicitly when ready.",
+  "action_control": {
+   "enabled": true,
+   "paused": false,
+   "pause_reason": null,
+   "global_pause_present": false,
+   "pause_fingerprint": null,
+   "global_pause_acknowledged": false,
+   "acknowledgment_token": "ack",
+   "acknowledgment_required": false,
+   "resume_starts_routine": false,
+   "legacy_pause_file_preserved": true
+  }
+ },
+ "actions": {
+  "actual_mode": "manual",
+  "paused": false,
+  "action_control": {
+   "enabled": true,
+   "paused": false,
+   "pause_reason": null,
+   "global_pause_present": false,
+   "pause_fingerprint": null,
+   "global_pause_acknowledged": false,
+   "acknowledgment_token": "ack",
+   "acknowledgment_required": false,
+   "resume_starts_routine": false,
+   "legacy_pause_file_preserved": true
+  },
+  "ownership": {
+   "owner": "auto_mine",
+   "state": "active",
+   "run_id": "manual-assist-43b3e728dba24385a44f00b8f4cfc089",
+   "input_scope": "selection_navigation_and_weapons"
+  },
+  "routines": {
+   "scan_nearby_unscanned": {
+    "kind": "toggle",
+    "available": true,
+    "ready": false,
+    "active": false,
+    "state": "idle",
+    "reason": "input_owner_conflict",
+    "phase": null,
+    "processing": null
+   },
+   "auto_scan_selected": {
+    "kind": "toggle",
+    "available": true,
+    "ready": false,
+    "active": false,
+    "state": "idle",
+    "reason": "input_owner_conflict",
+    "phase": null,
+    "processing": null
+   },
+   "scan_selected": {
+    "kind": "once",
+    "available": true,
+    "ready": false,
+    "active": false,
+    "state": "idle",
+    "reason": "input_owner_conflict",
+    "phase": null,
+    "processing": null
+   },
+   "approach_current_target": {
+    "kind": "once",
+    "available": true,
+    "ready": false,
+    "active": false,
+    "state": "idle",
+    "reason": "input_owner_conflict",
+    "phase": null,
+    "processing": null
+   },
+   "npc_fight": {
+    "kind": "toggle",
+    "available": true,
+    "ready": false,
+    "active": false,
+    "state": "idle",
+    "reason": "input_owner_conflict",
+    "phase": null,
+    "processing": null
+   },
+   "scan_field": {
+    "kind": "toggle",
+    "available": true,
+    "ready": false,
+    "active": false,
+    "state": "idle",
+    "reason": "input_owner_conflict",
+    "phase": null,
+    "processing": null
+   },
+   "auto_mine": {
+    "kind": "toggle",
+    "available": true,
+    "ready": false,
+    "active": true,
+    "state": "active",
+    "reason": "already_active",
+    "phase": "scanning_while_mining",
+    "processing": "mining scanned asteroids",
+    "loop": {
+     "step": "scanning_while_mining"
+    }
+   },
+   "spectris_farm": {
+    "kind": "toggle",
+    "available": true,
+    "ready": false,
+    "active": false,
+    "state": "idle",
+    "reason": "input_owner_conflict",
+    "phase": null,
+    "processing": null
+   },
+   "ship_change": {
+    "kind": "toggle",
+    "available": true,
+    "ready": false,
+    "active": false,
+    "state": "idle",
+    "reason": "input_owner_conflict",
+    "phase": null,
+    "processing": null
+   },
+   "travel": {
+    "kind": "toggle",
+    "available": true,
+    "ready": false,
+    "active": false,
+    "state": "recorded",
+    "reason": "input_owner_conflict",
+    "phase": "completed",
+    "processing": null
+   },
+   "ui_probe": {
+    "kind": "toggle",
+    "available": true,
+    "ready": false,
+    "active": false,
+    "state": "idle",
+    "reason": "input_owner_conflict",
+    "phase": null,
+    "processing": null
+   },
+   "gear_change": {
+    "kind": "toggle",
+    "available": true,
+    "ready": false,
+    "active": false,
+    "state": "idle",
+    "reason": "input_owner_conflict",
+    "phase": null,
+    "processing": null
+   }
+  },
+  "visible_assessment_context": {
+   "token": "visible",
+   "context_key": "k",
+   "expires_at": 78923.109
+  },
+  "assessment_context": {
+   "token": "target",
+   "context_key": "k",
+   "expires_at": 78923.109
+  },
+  "mining_resources": [
+   "Tylium",
+   "Titanium"
+  ],
+  "auto_repair": true,
+  "ammo_restock": false,
+  "mode_pending": false,
+  "server_monotonic": 78908.593
+ },
+ "game": {
+  "ship": {
+   "speed": {
+    "value": 0,
+    "usable": true,
+    "reason": null,
+    "unit": "m/s",
+    "display_only": true
+   },
+   "hull_current": {
+    "value": 5005,
+    "usable": true,
+    "reason": null,
+    "unit": "hp",
+    "display_only": true
+   },
+   "hull_max": {
+    "value": 5005,
+    "usable": true,
+    "reason": null,
+    "unit": "hp",
+    "display_only": true
+   },
+   "energy_current": {
+    "value": 255,
+    "usable": true,
+    "reason": null,
+    "unit": "energy",
+    "display_only": true
+   },
+   "energy_max": {
+    "value": 977,
+    "usable": true,
+    "reason": null,
+    "unit": "energy",
+    "display_only": true
+   }
+  }
+ },
+ "activity": {
+  "activity": null,
+  "sector": "HATIR",
+  "running": false,
+  "steps": [
+   {
+    "travelled": "arrived",
+    "hops": [
+     "227 GEMINO",
+     "VIDOFNIR",
+     "HATIR"
+    ]
+   }
+  ],
+  "outcome": {
+   "accepted": true,
+   "reason": "arrived",
+   "sector": "HATIR",
+   "hops": [
+    {
+     "from": "47 TARTALON",
+     "to": "227 GEMINO",
+     "seconds": 31,
+     "read": "??7 SEMINO"
+    },
+    {
+     "from": "227 GEMINO",
+     "to": "VIDOFNIR",
+     "seconds": 31,
+     "read": "?IOO?NIR"
+    },
+    {
+     "from": "VIDOFNIR",
+     "to": "HATIR",
+     "seconds": 31,
+     "read": "H?IR"
+    }
+   ],
+   "steps": [
+    {
+     "travelled": "arrived",
+     "hops": [
+      "227 GEMINO",
+      "VIDOFNIR",
+      "HATIR"
+     ]
+    }
+   ]
+  },
+  "started_at": 1795995944.346957,
+  "activities": {
+   "hatir_mining": "Hatir asteroid farm",
+   "exrun_mining": "Exrun asteroid farm",
+   "bonamist_farm": "Bonamist farm",
+   "spectris_farm": "Spectris farm",
+   "gemino_farm": "Gemino farm",
+   "hatir_npc_farm": "Hatir NPC farm"
+  },
+  "sectors": [
+   "101 CRUCIS",
+   "103 HELEB",
+   "169 ARETIS",
+   "21 TICHE",
+   "227 GEMINO",
+   "242 APOLLID",
+   "276 EXRUN",
+   "32 SERPENTOS",
+   "47 TARTALON",
+   "51 BONAMIST",
+   "68 LEPPORIS",
+   "69 OTAAN",
+   "74 IMSIDA",
+   "82 TENLAND",
+   "84 CERBERO",
+   "ABALON",
+   "ALPHA CETI",
+   "ANACHRON",
+   "BETA ANTINI",
+   "BETA PLEIADIS",
+   "CALIBAAN",
+   "CANARIS",
+   "DELTA AURICAN",
+   "DELTA CANOPIS",
+   "EPSILON IORDIANI",
+   "EPSILON KRAU",
+   "FENRIS",
+   "GAMMA GURUN",
+   "HATIR",
+   "HUGINN",
+   "KRYPHON",
+   "MARSAMXETT",
+   "MUNINN",
+   "MUSPELL",
+   "NASTROND",
+   "NILFHEL",
+   "OMICRON DECIMUS",
+   "OMICRON PERCEI",
+   "RAASTABAN",
+   "RAYET",
+   "SPECTRIS",
+   "TANNHAUSER",
+   "TAU ALTAAR",
+   "TAU CARINAI",
+   "TAU NEHMET",
+   "VIDOFNIR",
+   "WEGELIN"
+  ]
+ }
+}
