@@ -586,8 +586,9 @@
     }
     const owner=ownership.owner && ownership.owner!=='none' && ownership.owner!=='idle' ? ownership.owner : null;
     const activeToggle=routines.auto_scan_selected?.active===true ? 'auto_scan_selected' : null;
-    const name=owner || activeToggle || selectedAction;
-    if (owner || activeToggle) selectedAction=name;
+    // Auto-mine, the farms and the other panel routines own input too; only Assist's own routines are selectable here.
+    const name=(checks[owner] ? owner : null) || activeToggle || selectedAction;
+    if (checks[name]) selectedAction=name;
     for (const [id,routine] of [['scanvisible','scan_nearby_unscanned'],['scanonce','scan_selected'],['autoscan','auto_scan_selected'],['approach','approach_current_target']]) {
       $(id).setAttribute('aria-selected',String(name===routine));
       $(id).disabled=(!actions && lastKnownActive) || Boolean(owner || activeToggle) && name!==routine;

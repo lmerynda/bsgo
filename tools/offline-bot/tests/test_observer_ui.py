@@ -908,6 +908,38 @@ eval(SCRIPT);
                          [("/api/startup", "stop_everything")])
 
     @unittest.skipUnless(shutil.which("node"), "Node unavailable for inline UI render smoke")
+    def test_a_panel_routine_owning_input_renders_and_stop_everything_stays_available(self):
+        # Live 2026-11-29: with Auto-mine running, every render threw on checks['auto_mine'].
+        script = re.search(r"(?s)<script>(.*?)</script>", HTML.read_text(encoding="utf-8")).group(1)
+        script = script.replace("  refreshLive();\n  refreshGameState();\n  setInterval(renderLive,250);\n})();", "  globalThis.setCockpit=(s,m,a)=>{startup=s;mode=m;actions=a;}; globalThis.cockpit={renderLive};\n})();")
+        harness = """
+const elements={};
+globalThis.document={getElementById(id){return elements[id] ||= {
+  textContent:'',hidden:false,checked:false,disabled:false,className:'',dataset:{},style:{},attributes:{},
+  addEventListener(){},scrollIntoView(){},removeAttribute(){},setAttribute(k,v){this.attributes[k]=String(v)}};}};
+eval(SCRIPT);
+const startup={phase:'connected',instance_id:'i',game:{connection_id:'g'}};
+const routines={scan_selected:{available:true,ready:true},auto_mine:{active:true,state:'active'}};
+setCockpit(startup,{actual_mode:'manual',pending:false},{actual_mode:'manual',server_monotonic:100,
+  ownership:{owner:'auto_mine',state:'active',input_scope:'selection_navigation_and_weapons'},routines});
+cockpit.renderLive();
+const running={state:elements.operationstate.textContent,owner:elements.inputowner.textContent,stop:elements.globalstop.disabled};
+setCockpit(startup,{actual_mode:'manual',pending:false},{actual_mode:'manual',server_monotonic:101,
+  ownership:{owner:null,state:'idle'},routines:{...routines,auto_mine:{active:false,state:'canceled'}}});
+cockpit.renderLive();
+console.log(JSON.stringify({running,after:elements.startbutton.textContent}));
+""".replace("SCRIPT", json.dumps(script))
+        with scratch_directory() as directory:
+            path = Path(directory) / "cockpit-panel-owner.js"
+            path.write_text(harness, encoding="utf-8")
+            result = subprocess.run(["node", str(path)], capture_output=True,
+                                    text=True, encoding="utf-8", timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = json.loads(result.stdout)
+        self.assertEqual(rendered["running"], {"state": "Routine active", "owner": "auto_mine · active", "stop": False})
+        self.assertEqual(rendered["after"], "Start visible scan")
+
+    @unittest.skipUnless(shutil.which("node"), "Node unavailable for inline UI render smoke")
     def test_stalled_poll_ages_image_and_original_assessment_without_renewal(self):
         script = re.search(r"(?s)<script>(.*?)</script>", HTML.read_text(encoding="utf-8")).group(1)
         script = script.replace("  refreshLive();\n  refreshGameState();\n  setInterval(renderLive,250);\n})();",
