@@ -1,4 +1,4 @@
-"""Scan field: scan a view, move a little, scan again; the stop key always goes."""
+"""Scan run: scan a view, move a little, scan again; the stop key always goes."""
 import itertools
 import time
 import unittest

@@ -830,7 +830,7 @@ commands can (a map left open, UI Scale). It starts the routine again at most on
 where it is safe. It ends with a report. `claude agents` lists the sessions, and
 `claude attach <id>` opens one to read or continue it.
 
-Handed over: Auto-mine, the farms, Auto-fight, Scan field, travel and ship change.
+Handed over: Auto-mine, the farms, Auto-fight, Scan run, travel and ship change.
 Not handed over: a stop by the user; an ending by threat or death (`hostile_near`,
 `under_attack`, `hull_lost`, a retreat), since no code fixes an overrun sector; a travel or ship
 change that did its job (`arrived`, `ship_changed`); a routine handed over in the last 15 minutes;
@@ -1228,13 +1228,13 @@ The legacy API routine name `scan_nearby_unscanned` now runs this bounded visibl
 pass when its native runner is attached; complete nearby/radar discovery stays
 unavailable. Input delivery alone does not verify a resource classification.
 
-Hull: the scan routines and Scan field run while the hull regenerates. They
+Hull: the scan routines and Scan run run while the hull regenerates. They
 start and keep going at half the hull or more and stop below it
 (`manual_assist.HULL_FLOOR`); only the share of the maximum counts, so an
 improved hull changes nothing. Asteroid identity no longer includes the ship's
 hull maximum.
 
-**Scan field** (`scan_field`, panel button, no hotkey yet) repeats: scan this
+**Scan run** (`scan_field`, panel button, no hotkey yet) repeats: scan this
 view, move at most 1 km toward the next dense spot, scan the new view
 (`field_scan.py`). Scanned rocks are coloured and never proposed, so the densest
 cluster of rock proposals marks unscanned or out-of-range rocks
@@ -1380,14 +1380,14 @@ fit (lasers in slots 2-7, 1595 m reach, `loadout.MINE_*`), which sets the distan
   running, 21 of 27 runs ended themselves, 8.2 h idle after, 10.6 rocks/h overall.
 
 **Decision graph.** In Asteroids mode the panel draws the running loop, Auto-mine
-or Scan field, as a row of boxes left to right under a bracket back to the start
+or Scan run, as a row of boxes left to right under a bracket back to the start
 (`dock.html`, `renderGraph`):
 - **Steps.** Auto-mine is Pick → Approach → Mine → Collect, with Scan →
-  Turn → Move as the fallback row under Pick. Scan field is Scan → Turn → Move → Stop.
+  Turn → Move as the fallback row under Pick. Scan run is Scan → Turn → Move → Stop.
   Boxes carry a short name; each box's rule is its tooltip.
 - **Current step.** The current box is lit and shows only its live reading
   (range, HP, metres flown, energy).
-- **Exits.** "↩ gave up" (Approach, Mine), "↻ again" and "■ none" (Scan field)
+- **Exits.** "↩ gave up" (Approach, Mine), "↻ again" and "■ none" (Scan run)
   appear only when they were the last decision.
 - **Goal line.** One line above the graph names the current mini goal, for
   example "Close in on the Tylium rock · 1,350 m → 700 m"; hidden when idle.

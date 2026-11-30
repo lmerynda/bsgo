@@ -17,7 +17,7 @@ class PanelTest {
         assertTrue(panel.connected)
         assertEquals("auto_mine", panel.active)
         assertTrue(readiness(panel, Toggle.AUTO_MINE, Mode.MINING, emptySet()).running)
-        assertEquals("Mining is running.", readiness(panel, Toggle.SCAN_FIELD, Mode.MINING, emptySet()).why)
+        assertEquals("Mining is running.", readiness(panel, Toggle.SCAN_RUN, Mode.MINING, emptySet()).why)
         val stop = stopCommand("auto_mine")
         assertEquals("/api/manual-actions", stop.path)
         assertEquals(listOf("stop", "auto_mine"), listOf(stop.body.getString("action"), stop.body.getString("routine")))
@@ -36,12 +36,12 @@ class PanelTest {
         val idle = Panel.parse(live.getJSONObject("startup"),
             live.getJSONObject("actions").put("ownership", JSONObject().put("owner", JSONObject.NULL)),
             live.getJSONObject("game"), live.getJSONObject("activity"))
-        val start = startCommand(idle, Toggle.SCAN_FIELD, Mode.MINING, emptySet())!!.body
+        val start = startCommand(idle, Toggle.SCAN_RUN, Mode.MINING, emptySet())!!.body
         assertEquals("visible", start.getJSONObject("request").getString("assessment_token"))
         val stale = Panel.parse(live.getJSONObject("startup"),
             live.getJSONObject("actions").put("server_monotonic", 1e12), live.getJSONObject("game"), live.getJSONObject("activity"))
         assertNull(stale.visibleToken)
-        assertNull(startCommand(stale, Toggle.SCAN_FIELD, Mode.MINING, emptySet()))
+        assertNull(startCommand(stale, Toggle.SCAN_RUN, Mode.MINING, emptySet()))
     }
 
     @Test fun `each farm mode sends its own request`() {
@@ -56,7 +56,7 @@ class PanelTest {
 
     @Test fun `no answer reads plainly`() {
         assertFalse(Panel.EMPTY.connected)
-        assertEquals("Waiting for the game.", readiness(Panel.EMPTY, Toggle.SCAN_FIELD, Mode.MINING, emptySet()).why)
+        assertEquals("Waiting for the game.", readiness(Panel.EMPTY, Toggle.SCAN_RUN, Mode.MINING, emptySet()).why)
         assertEquals("Pick at least one resource to mine.", readiness(Panel.EMPTY, Toggle.AUTO_MINE, Mode.MINING, emptySet()).why)
         assertEquals("Needs a still view and at least half the hull.", words("fresh_stopped_scene_with_half_hull_required"))
         assertEquals("Some new reason.", words("some_new_reason"))

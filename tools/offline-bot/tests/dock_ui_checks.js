@@ -626,11 +626,11 @@ const scenarios={
         decisions:[{at,kind:'ended',reason:'no_targets_in_reach'}]}}}}}});await poll();
     assert.equal(el('graph-title').textContent,'Auto-mine loop · last run');assert.deepEqual(graphNow(),[]);
     assert.equal(el('graph-goal').textContent,'Ended: No targets in reach.');
-    // Scan field draws its own loop; a run ended for lack of dense rocks lights that exit.
+    // Scan run draws its own loop; a run ended for lack of dense rocks lights that exit.
     S.actions=readyActions({ownership:{owner:'scan_field',state:'active'},routines:{...readyActions().routines,
       scan_field:{...idleRoutine,active:true,state:'active',loop:{step:'moving',cycle:2,scans:7,moves:2,resources:{Water:3},
         limits:{max_distance:1000},decisions:[{at,kind:'heading',rocks:6}]}}}});await poll();
-    assert.equal(el('graph-title').textContent,'Scan field loop');assert.deepEqual(graphNow(),['moving']);
+    assert.equal(el('graph-title').textContent,'Scan run loop');assert.deepEqual(graphNow(),['moving']);
     assert.equal(el('graph-goal').textContent,'Move about 1,000 m to a new view');
     assert.equal(el('graph-stats').textContent,'2 views · 7 scans · 2 moves · 3 Water');assert.equal(trail()[0],'10:15:07 Heading for 6 rocks');
     S.actions=readyActions({routines:{...readyActions().routines,scan_field:{...idleRoutine,state:'recorded',

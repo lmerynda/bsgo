@@ -175,7 +175,7 @@
       <button class="key toggle" aria-pressed="false" id="k-scan_view"><span class="label">Scan this view</span><kbd>F9</kbd><small></small></button>
       <button class="key toggle" aria-pressed="false" id="k-approach"><span class="label">Approach target</span><kbd>F10</kbd><small></small></button>
       <button class="key toggle" aria-pressed="false" id="k-auto_scan"><span class="label">Auto-scan selections</span><kbd>F11</kbd><small></small></button>
-      <button class="key toggle" aria-pressed="false" id="k-scan_field"><span class="label">Scan field</span><small></small></button>
+      <button class="key toggle" aria-pressed="false" id="k-scan_field"><span class="label">Scan run</span><small></small></button>
       <div class="minepick" id="minepick" aria-label="Resources to mine">
         <label><input type="checkbox" id="r-Tylium">Tylium</label>
         <label><input type="checkbox" id="r-Water">Water</label>
@@ -256,7 +256,7 @@ const $=id=>document.getElementById(id);
 const remoteDock=globalThis.location?.protocol==='https:';
 if(remoteDock) document.body.classList.add('remote');
 const ROUTINE={scan_view:'scan_nearby_unscanned',approach:'approach_current_target',auto_scan:'auto_scan_selected',scan_field:'scan_field',auto_mine:'auto_mine',spectris_farm:'spectris_farm'};
-// Scan this view and Scan field are armed by a still view, the others by the selected target.
+// Scan this view and Scan run are armed by a still view, the others by the selected target.
 const VISIBLE=['scan_nearby_unscanned','scan_field'];
 // Armed with no scene token: they read their own images (Spectris farm's ship is parked, not stopped
 // by us; Auto-mine brakes and mends the hull itself).
@@ -302,7 +302,7 @@ const BONAMIST_REQUEST={targets:['Platforms','Drones'],prey:'yellow',max_hp:2000
 const FARM_REQUEST={gemino:GEMINO_REQUEST,bonamist:BONAMIST_REQUEST};
 const FARM_NAME={spectris:'Spectris farm',gemino:'Gemino farm',bonamist:'Bonamist farm'};
 const FARM_MODES=['spectris','gemino','bonamist'];
-const LABEL={npc_fight:'Auto-fight',scan_nearby_unscanned:'Scanning this view',approach_current_target:'Approaching target',auto_scan_selected:'Auto-scan on',scan_selected:'Scanning target',scan_field:'Scanning the field',auto_mine:'Mining',spectris_farm:'Farming Spectris'};
+const LABEL={npc_fight:'Auto-fight',scan_nearby_unscanned:'Scanning this view',approach_current_target:'Approaching target',auto_scan_selected:'Auto-scan on',scan_selected:'Scanning target',scan_field:'Scan run on',auto_mine:'Mining',spectris_farm:'Farming Spectris'};
 const WORDS={
   game_connection_not_attached:'The game is not connected.',controller_not_attached:'The game is not connected.',
   game_client_dimensions_not_control_validated:'Actions need the game at 2560 × 1440.',
@@ -529,7 +529,7 @@ function renderLoop(){
     $('loop-stats').textContent=running?'Starting…':'Not running.';
   }
 }
-/* ---------- decision graph (Auto-mine, Scan field) ---------- */
+/* ---------- decision graph (Auto-mine, Scan run) ---------- */
 // Each loop publishes its step, limits and the latest decisions; the graph lights the
 // step, says the current mini goal, and lists why it went where it went.
 const pct=v=>Number.isFinite(v)?`${Math.round(100*v)}%`:'—';
@@ -574,7 +574,7 @@ const GRAPHS={
       drone:`Rockets at a drone under ${fmt(L.drone_max_hp)} HP`,
       waiting:'Platforms respawning · look again soon'})[l.step],
     stats:l=>{ const c=l.counts||{}; return [count(c.platforms,'platform'),count(c.drones,'drone'),count(c.clicks,'click')].join(' · '); }},
-  scan_field:{title:'Scan field loop',nodes:[
+  scan_field:{title:'Scan run loop',nodes:[
     {step:'scanning',label:'Scan',hint:()=>'Select and scan each rock in view; again when cut short',live:l=>`View ${fmt((l.cycle||0)+1)}`,
       exit:{kind:'scan_again',text:'↻ again'}},
     {step:'steering',label:'Turn',hint:()=>'Click the densest spot in view; ends when there is none',

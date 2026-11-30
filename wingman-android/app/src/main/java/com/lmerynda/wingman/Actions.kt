@@ -9,7 +9,7 @@ enum class Mode(val label: String) { MINING("Mining"), NPC("Fight"), SPECTRIS("S
 /** One toggle on the panel: a routine and how a start request is built (dock.html's ROUTINE and trigger()). */
 enum class Toggle(val routine: String, val label: String, val running: String, val token: Token) {
     SCAN_VIEW("scan_nearby_unscanned", "Scan this view", "Scanning this view", Token.VISIBLE),
-    SCAN_FIELD("scan_field", "Scan field", "Scanning the field", Token.VISIBLE),
+    SCAN_RUN("scan_field", "Scan run", "Scan run on", Token.VISIBLE),
     AUTO_SCAN("auto_scan_selected", "Auto-scan selections", "Auto-scan on", Token.TARGET),
     AUTO_MINE("auto_mine", "Auto-mine", "Mining", Token.NONE),
     AUTO_FIGHT("npc_fight", "Auto-fight", "Auto-fight", Token.NONE),
@@ -90,7 +90,7 @@ fun restockCommand(enabled: Boolean) = Command("/api/ammo-restock", JSONObject()
 
 fun labelOf(routine: String): String = when (routine) {
     "npc_fight" -> "Auto-fight"; "scan_nearby_unscanned" -> "Scanning this view"; "approach_current_target" -> "Approaching target"
-    "auto_scan_selected" -> "Auto-scan"; "scan_selected" -> "Scanning target"; "scan_field" -> "Scanning the field"
+    "auto_scan_selected" -> "Auto-scan"; "scan_selected" -> "Scanning target"; "scan_field" -> "Scan run on"
     "auto_mine" -> "Mining"; "spectris_farm" -> "Farming"; "ship_change" -> "Changing ship"; "travel" -> "Jumping"
     "gear_change" -> "Changing gear"; "ui_probe" -> "Probing"
     else -> "Another action"

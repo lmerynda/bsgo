@@ -218,7 +218,7 @@ private fun ScreenColumn(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 private fun MiningScreen(c: Controller) = ScreenColumn {
     ToggleRow(c, Toggle.SCAN_VIEW, Mode.MINING)
-    ToggleRow(c, Toggle.SCAN_FIELD, Mode.MINING)
+    ToggleRow(c, Toggle.SCAN_RUN, Mode.MINING)
     ToggleRow(c, Toggle.AUTO_SCAN, Mode.MINING)
     ToggleRow(c, Toggle.AUTO_MINE, Mode.MINING)
     Text("Auto-mine takes", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

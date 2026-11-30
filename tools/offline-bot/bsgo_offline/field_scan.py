@@ -1,4 +1,4 @@
-"""Scan field: scan this view, move a little, scan the new view; repeat until stopped.
+"""Scan run: scan this view, move a little, scan the new view; repeat until stopped.
 
 Each cycle runs the bounded visible pass (visible_scan_probe), then one move of
 at most `max_distance` m toward the next dense spot: a left click on empty space
