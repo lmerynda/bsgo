@@ -246,7 +246,7 @@ class WingmanTests(unittest.TestCase):
         }
         status, page = request("GET", "/", **link_headers)
         self.assertEqual(status, 200)
-        self.assertIn(b'<title>Wingman</title>', page)
+        self.assertIn(b'<title>BSGO Wingman</title>', page)
         self.assertEqual(request("GET", "/api/manual-actions", **link_headers)[0], 403)
         self.assertEqual(request("GET", "/", **{
             **link_headers, "Sec-Fetch-Dest": "iframe",

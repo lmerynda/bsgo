@@ -7,9 +7,9 @@ $workspacePath = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $startupPath = (Resolve-Path (Join-Path $PSScriptRoot 'start-dashboard.ps1')).Path
 $powershellPath = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
 $destinationPath = (Resolve-Path -LiteralPath $DestinationDirectory).Path
-$shortcutPath = Join-Path $destinationPath 'BSGO Mining Control.lnk'
+$shortcutPath = Join-Path $destinationPath 'BSGO Wingman.lnk'
 $arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $startupPath + '"'
-$description = 'Open the BSGO mining cockpit.'
+$description = 'Open BSGO Wingman.'
 
 $shortcutShell = New-Object -ComObject WScript.Shell
 $shortcut = $shortcutShell.CreateShortcut($shortcutPath)

@@ -1153,7 +1153,7 @@ Approach (F10) still needs 2560 × 1440: its flight checks have no scaled reader
 yet. Without a confirmed factor the older region registration supplies
 experimental observation only.
 
-The desktop shortcut **BSGO Mining Control** opens the same launcher with a
+The desktop and Start menu shortcut **BSGO Wingman** opens the same launcher with a
 hidden shell and automatically finds or reuses this workspace's dashboard URL.
 You do not need to remember a port or run a terminal command. To install or
 recreate it after moving the project, run this once from the project root:
