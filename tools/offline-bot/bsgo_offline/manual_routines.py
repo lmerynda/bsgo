@@ -468,6 +468,52 @@ class GuardedManualRoutines:
         time.sleep(.3)
         return user32.GetForegroundWindow() == hwnd
 
+    # Open space between the top bar and the bottom HUD, clear of the side panels: a left click
+    # there selects at most a rock or ship. Fractions of the client, as the HUD is not involved.
+    FORWARD_SPOTS = ((.5, .22), (.38, .28), (.62, .28), (.3, .4), (.7, .4))
+
+    def bring_game_forward(self, stop, wait=120.):
+        """Get the game in front after a Windows interruption, for up to `wait` s (`stop`, an Event,
+        ends it early): the Alt + SetForegroundWindow step, else a left click on the first of
+        FORWARD_SPOTS that Windows says is the game window itself (never on a popup or another
+        app). The user (2026-11-29): a pop-up, usually bottom left, took the game out of the front."""
+        import ctypes
+        from ctypes import wintypes
+        if self.scope != "native":
+            return True
+        try:
+            user32, hwnd = ctypes.windll.user32, int(str(self.window_id).split(":")[1])
+        except (AttributeError, IndexError, ValueError, OSError):
+            return False
+        from . import event_log
+        user32.WindowFromPoint.argtypes = (wintypes.POINT,)
+        user32.WindowFromPoint.restype = wintypes.HWND
+        user32.GetAncestor.argtypes = (wintypes.HWND, wintypes.UINT)
+        user32.GetAncestor.restype = wintypes.HWND
+        until = time.monotonic() + wait
+        while not stop.is_set() and time.monotonic() < until:
+            if self._game_in_front():
+                return True
+            rect, origin = wintypes.RECT(), wintypes.POINT(0, 0)
+            if user32.GetClientRect(hwnd, ctypes.byref(rect)) and user32.ClientToScreen(hwnd, ctypes.byref(origin)):
+                for fx, fy in self.FORWARD_SPOTS:
+                    point = wintypes.POINT(origin.x + int(rect.right * fx), origin.y + int(rect.bottom * fy))
+                    if user32.GetAncestor(user32.WindowFromPoint(point), 2) != hwnd:  # GA_ROOT
+                        continue
+                    user32.SetCursorPos(point.x, point.y)
+                    time.sleep(.1)
+                    user32.mouse_event(0x2, 0, 0, 0, 0)  # left down
+                    time.sleep(.05)
+                    user32.mouse_event(0x4, 0, 0, 0, 0)  # left up
+                    time.sleep(.5)
+                    in_front = user32.GetForegroundWindow() == hwnd
+                    event_log.emit("routine", "game_clicked_forward", spot=[fx, fy], in_front=in_front)
+                    if in_front:
+                        return True
+                    break
+            stop.wait(2.)
+        return False
+
     @staticmethod
     def _result(legs, state, reason):
         shutdown_names = {key for leg in legs for key in leg.get("shutdown", {})}

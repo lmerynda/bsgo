@@ -2,6 +2,7 @@
 routine controller, with only the game side (the routine's body and the screen reading) faked."""
 from http.client import HTTPConnection
 import json
+import threading
 from threading import Event, Thread
 from types import SimpleNamespace
 import time
@@ -35,9 +36,13 @@ class Game:
     def __init__(self):
         self.started, self.finish, self.ending, self.cancels = Event(), Event(), {}, []
         self.assessment = None
+        self.forward = []  # each bring_game_forward's stop Event
+        self.in_front, self.forwarding = Event(), Event()
+        self.in_front.set()
 
     def __call__(self, name, *, cancel_file, on_delivery, assessment=None, **_):
         self.assessment = assessment
+        self.finish.clear()
         on_delivery(None, "injected")
         self.started.set()
         while not self.finish.is_set():
@@ -49,8 +54,17 @@ class Game:
                 "shutdown": DRAINED, **self.ending}
 
     def end(self, **ending):
+        self.started.clear()
         self.ending = ending
         self.finish.set()
+
+    def bring_game_forward(self, stop):
+        """The desktop step after a Windows interruption: in front once `in_front` is set."""
+        self.forward.append(stop)
+        self.forwarding.set()
+        while not self.in_front.is_set() and not stop.is_set():
+            time.sleep(.01)
+        return self.in_front.is_set() and not stop.is_set()
 
 
 class WingmanTests(unittest.TestCase):
@@ -359,11 +373,73 @@ class WingmanTests(unittest.TestCase):
 
     def test_a_run_that_fails_on_its_own_is_an_auto_stop_with_the_failure(self):
         self.start_farm()
-        self.game.end(state="blocked", reason="NativeCaptureError: Target window is not foreground")
+        self.game.end(state="blocked", reason="RuntimeError: mining_select_not_delivered: skipped_dependency")
         self.wait_for_idle()
         result = self.wingman.status()["routines"]["spectris_farm"]["result"]
         self.assertEqual((result["stop"], result["cause"]),
-                         ("auto", "NativeCaptureError: Target window is not foreground"))
+                         ("auto", "RuntimeError: mining_select_not_delivered: skipped_dependency"))
+
+    DROPPED = "RuntimeError: SendInput inserted 1/3 events (error 0)"
+
+    def resume_rows(self):
+        return [(row["kind"], row["detail"].get("why")) for row in self.logged()
+                if row["kind"] in ("resume_planned", "resumed", "resume_skipped")]
+
+    def test_a_run_ended_by_windows_dropping_input_brings_the_game_forward_and_starts_again(self):
+        from bsgo_offline.escalate import Escalation
+        launched = []
+        self.controller.on_run_end = Escalation(self.events / "hand-over.json", running=lambda: False,
+            launch=lambda command, cwd: launched.append(command) or "backgrounded").handle
+        self.assertTrue(self.wingman.start("auto_mine", resources=["Water"])["accepted"])
+        self.assertTrue(self.game.started.wait(2))
+        self.game.end(state="blocked", reason=self.DROPPED)
+        self.assertTrue(self.game.started.wait(3), "Auto-mine started again")
+        self.assertEqual(self.game.assessment, {"resources": ["Water"]})
+        self.assertEqual(len(self.game.forward), 1)
+        self.assertEqual(self.owner()["owner"], "auto_mine")
+        self.assertEqual(self.resume_rows(), [("resume_planned", None), ("resumed", None)])
+        for thread in [thread for thread in threading.enumerate() if thread.name == "run-end-hand-over"]:
+            thread.join(2)
+        skipped = [row["detail"]["why"] for row in self.logged() if row["source"] == "escalation"]
+        self.assertEqual((skipped, launched), (["resumed_by_wingman"], []))
+
+    def test_windows_interruptions_restart_a_farm_three_times_in_half_an_hour_then_it_stays_off(self):
+        self.start_farm()
+        for cause in ("RuntimeError: target is not the exact foreground window",
+                      "NativeCaptureError: Target client rectangle is occluded at a sampled point (2184, 1290) by 'New notification'",
+                      self.DROPPED):
+            self.game.end(state="blocked", reason=cause)
+            self.assertTrue(self.game.started.wait(3), cause)
+        self.game.end(state="blocked", reason=self.DROPPED)
+        self.wait_for_idle()
+        self.assertEqual(self.resume_rows()[-1], ("resume_skipped", "limit"))
+        self.assertEqual(len(self.game.forward), 3)
+
+    def test_a_stop_while_the_game_is_brought_forward_starts_nothing(self):
+        self.game.in_front.clear()  # another window keeps the front
+        self.assertTrue(self.wingman.start("auto_mine", resources=["Tylium"])["accepted"])
+        self.assertTrue(self.game.started.wait(2))
+        self.game.end(state="blocked", reason=self.DROPPED)
+        self.wait_for_idle()
+        self.assertTrue(self.game.forwarding.wait(2))
+        self.assertTrue(self.wingman.stop("auto_mine")["accepted"])
+        (resume,) = [thread for thread in threading.enumerate() if thread.name == "resume-auto_mine"]
+        resume.join(2)
+        self.assertEqual(self.resume_rows()[-1], ("resume_skipped", "stopped"))
+        self.assertFalse(self.game.started.is_set())
+        self.assertEqual(self.owner()["owner"], None)
+
+    def test_threats_user_stops_and_other_failures_are_not_started_again(self):
+        for ending in ({"reason": "hostile_near: blue enemy at 2427 m"}, {"state": "blocked", "reason": "no_rocks_in_view"}):
+            self.assertTrue(self.wingman.start("auto_mine", resources=["Water"])["accepted"])
+            self.assertTrue(self.game.started.wait(2))
+            self.game.end(**ending)
+            self.wait_for_idle()
+        self.start_farm()
+        self.assertTrue(self.wingman.stop("spectris_farm")["accepted"])
+        self.wait_for_idle()
+        self.assertEqual(self.resume_rows(), [])
+        self.assertEqual(self.game.forward, [])
 
     def test_an_f8_pause_stops_the_run_as_a_manual_stop(self):
         self.start_farm()

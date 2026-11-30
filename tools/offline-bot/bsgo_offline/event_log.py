@@ -129,6 +129,17 @@ RUN_END = "run_ended"
 USER_STOP, PAUSED, AUTO_STOP = "explicit stop: ", "paused: ", "auto stop: "
 USER_PAUSES = ("session_paused", "mining_pause_marker_present", "mining_pause_marker_changed")
 
+# Endings where Windows, not the game, got in the way: another window took the front or covered
+# the game, or Windows dropped part of an input (live 2026-11-29: Auto-mine ended on "SendInput
+# inserted 1/3 events", nothing ran after it and the game logged out for inactivity 29.5 min later).
+INTERRUPTIONS = ("SendInput inserted", "not the exact foreground window", "covered by a different window",
+                 "occluded", "not foreground", "game_window_not_in_front")
+
+
+def interrupted(cause):
+    """Whether a run ended on a Windows interruption: bring the game forward and start it again."""
+    return any(text in str(cause or "") for text in INTERRUPTIONS)
+
 
 def classify(stopped_by, reason=None):
     """How a run ended: ("manual", what the user used) or ("auto", the concrete cause).

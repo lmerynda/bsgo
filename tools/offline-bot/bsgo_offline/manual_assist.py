@@ -47,7 +47,11 @@ def hull_ok(current, maximum):
 TOKENLESS = ("npc_fight", "spectris_farm", "ship_change", "travel", "auto_mine", "ui_probe", "gear_change")
 # Routines armed by a still-scene token rather than a selected target.
 VISIBLE_SCANS = ("scan_nearby_unscanned", "scan_field")
-NAVIGATION_ROUTINES = ("approach_current_target", "scan_field", "auto_mine")
+# Repeatable loops that may start again after a Windows interruption (a half-done gear change,
+# ship change or jump may not: it restarts from a state it did not expect).
+RESUMABLE = ("auto_mine", "npc_fight", "spectris_farm")
+RESUME_LIMIT, RESUME_WINDOW = 3, 30 * 60
+NAVIGATION_ROUTINES =("approach_current_target", "scan_field", "auto_mine")
 MINING_RESOURCES = ("Tylium", "Water", "Titanium")
 FARM_TARGETS = ("Platforms", "Drones")
 TARGET_FIELDS = ("speed", "distance", "asteroid_selected", "target_identity",
@@ -182,6 +186,8 @@ class ManualAssistController:
         self.selection_track_provider = selection_track_provider
         # Called on its own thread with each run_ended detail (escalate.py hands failures to Claude Code).
         self.on_run_end = None
+        # Restarts after a Windows interruption: routine -> start clocks, and pending ones the user can stop.
+        self._resumed, self._resuming = {}, {}
         # The F11 toggle is the scan aid while the player flies (flying_scan).
         self._toggle = SelectedScanToggle(require_stopped=False)
         self._toggle_stop = Event()
@@ -395,6 +401,7 @@ class ManualAssistController:
                 and job["input_acknowledged"])
             toggle_status["observation_worker_running"] = bool(self._toggle_thread and self._toggle_thread.is_alive())
             toggle_focus = self._toggle_focus
+            resuming = set(self._resuming)
             status_path = job.get("status_path") if job and job.get("status_path") else self._last_status_path
         owner = job["name"] if job else None
         state = job["state"] if job else "idle"
@@ -452,6 +459,9 @@ class ManualAssistController:
                     blocked = blocked or "selected_target_outside_scanner_range"
                 waiting = None
                 active = owner == name
+            if name in resuming:
+                # Bringing the game forward to start again: still on, and the user's stop reaches it.
+                active, waiting = True, "resuming"
             item = last.get(name, {})
             routines[name] = {"kind": kind, "input_scope": scope,
                 "available": self.runner is not None and (name not in VISIBLE_SCANS or getattr(self.runner, "supports_visible_scan", False))
@@ -680,7 +690,7 @@ class ManualAssistController:
                 job = {"name": name, "id": job_id, "state": "arming",
                     "cancel": self.directory / (job_id + ".cancel"), "stop": Event(),
                     "input_acknowledged": False, "status_path": None, "pin": None, "assessment": assessment,
-                    "deadline": self.clock() + self.arming_seconds}
+                    "deadline": self.clock() + self.arming_seconds, "request": dict(request or {})}
                 self._job = job
                 job["thread"] = Thread(target=self._run, args=(job,), daemon=True, name="manual-assist-" + name)
                 job["thread"].start()
@@ -829,6 +839,39 @@ class ManualAssistController:
                 Thread(target=self.on_run_end, args=({**plain(detail), "run_id": job["id"],
                        "run_folder": str(Path(job["status_path"]).parent) if job.get("status_path") else None},),
                        daemon=True, name="run-end-hand-over").start()
+            if clean and stop == "auto" and job["name"] in RESUMABLE and event_log.interrupted(cause):
+                self._resume(job["name"], job.get("request") or {}, cause)
+
+    def _resume(self, name, request, cause):
+        """Bring the game forward and start the routine again, at most RESUME_LIMIT times in
+        RESUME_WINDOW s each; a stop of the routine meanwhile cancels it."""
+        with self._lock:
+            now = self.clock()
+            starts = [at for at in self._resumed.get(name, []) if now - at < RESUME_WINDOW]
+            if len(starts) >= RESUME_LIMIT or self._closed:
+                self._resumed[name] = starts
+                event_log.emit("controller", "resume_skipped", routine=name, cause=cause,
+                               why="limit" if not self._closed else "closed", starts=len(starts))
+                return
+            self._resumed[name] = starts + [now]
+            stop = self._resuming[name] = Event()
+        event_log.emit("controller", "resume_planned", routine=name, cause=cause, attempt=len(starts) + 1)
+        def run():
+            forward = getattr(self.runner, "bring_game_forward", None)
+            in_front = forward(stop) if callable(forward) else True
+            with self._lock:
+                if self._resuming.get(name) is stop:
+                    del self._resuming[name]
+            if stop.is_set():
+                event_log.emit("controller", "resume_skipped", routine=name, cause=cause, why="stopped")
+                return
+            if not in_front:
+                event_log.emit("controller", "resume_skipped", routine=name, cause=cause, why="game_not_in_front")
+                return
+            reply = self.start_action(name, request)
+            event_log.emit("controller", "resumed" if reply["accepted"] else "resume_skipped", routine=name,
+                           cause=cause, why=None if reply["accepted"] else reply["reason"])
+        Thread(target=run, daemon=True, name="resume-" + name).start()
 
     def _run_toggle(self, context, assessment, stop_event):
         try:
@@ -940,6 +983,9 @@ class ManualAssistController:
         if name not in ROUTINES:
             return {"accepted": False, "reason": "unknown_routine", "state": self.actions_snapshot()}
         with self._lock:
+            resuming = self._resuming.pop(name, None)
+            if resuming is not None:
+                resuming.set()
             if name == "auto_scan_selected":
                 self._toggle.stop()
                 self._toggle_stop.set()

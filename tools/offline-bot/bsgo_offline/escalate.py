@@ -77,6 +77,9 @@ class Escalation:
             return False, "finished"
         if any(word in cause for word in DANGER):
             return False, "threat_or_death"
+        from .manual_assist import RESUMABLE  # brought forward and started again by the controller
+        if end["routine"] in RESUMABLE and event_log.interrupted(cause):
+            return False, "resumed_by_wingman"
         today = datetime.fromtimestamp(self.clock()).date().isoformat()
         if data["day"] == today and data["count"] >= PER_DAY:
             return False, "daily_limit"
