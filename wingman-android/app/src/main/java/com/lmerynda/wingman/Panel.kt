@@ -132,17 +132,32 @@ data class LiveFrame(val imagePath: String?, val sequence: Long?, val ageSeconds
     }
 }
 
-/** Today's NPC fights (/api/npc-stats): totals and the last run. */
-data class NpcStats(val runs: Int, val kills: Int, val engaged: Int, val minutes: Int, val lastKills: Int?, val lastMinutes: Int?) {
+/** Today (/api/today): the Wingman day runs from 08:00 Austin time, so a midnight session stays one day. */
+data class Today(val mining: MiningDay, val npc: NpcDay) {
     companion object {
-        fun parse(o: JSONObject?): NpcStats? {
-            if (o == null || !o.has("kills")) return null
-            val last = o.optJSONObject("last_run")
-            return NpcStats(o.optInt("runs"), o.optInt("kills"), o.optInt("engaged"), (o.optDouble("seconds", 0.0) / 60).toInt(),
-                last?.optInt("kills"), last?.let { (it.optDouble("seconds", 0.0) / 60).toInt() })
+        fun parse(o: JSONObject?): Today? {
+            val mining = o?.optJSONObject("mining") ?: return null
+            val npc = o.optJSONObject("npc") ?: return null
+            val resources = mining.optJSONObject("resources")
+            return Today(
+                MiningDay(mining.optInt("runs"), mining.optInt("minutes"), mining.optInt("rocks"),
+                    if (mining.isNull("rocks_per_hour")) null else mining.optDouble("rocks_per_hour"),
+                    resources?.keys()?.asSequence()?.map { name ->
+                        resources.getJSONObject(name).let { Mined(name, it.optInt("rocks"), it.optLong("amount")) } }?.sortedBy { it.resource }?.toList() ?: emptyList()),
+                npc.optJSONObject("last_run").let { last ->
+                    NpcDay(npc.optInt("runs"), npc.optInt("kills"), (npc.optDouble("seconds", 0.0) / 60).toInt(), npc.optLong("cubits"),
+                        last?.optInt("kills"), last?.let { (it.optDouble("seconds", 0.0) / 60).toInt() }) })
         }
     }
 }
+
+/** Auto-mine today: rocks broken per resource with what they paid, and the pace over its running time. */
+data class MiningDay(val runs: Int, val minutes: Int, val rocks: Int, val rocksPerHour: Double?, val resources: List<Mined>)
+
+data class Mined(val resource: String, val rocks: Int, val amount: Long)
+
+/** NPC fights today: Auto-fight's kills, runs and time, Cubits from fights and farms, and the last run. */
+data class NpcDay(val runs: Int, val kills: Int, val minutes: Int, val cubits: Long, val lastKills: Int?, val lastMinutes: Int?)
 
 data class Activity(
     val activities: List<Pair<String, String>>, val sectors: List<String>, val running: Boolean,

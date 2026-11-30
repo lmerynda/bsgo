@@ -79,9 +79,18 @@ class PanelTest {
         assertEquals("Native live frame provider unavailable.", words(none.reason))
     }
 
-    @Test fun `npc stats read as today's kills, runs and minutes`() {
-        assertEquals(NpcStats(runs = 9, kills = 31, engaged = 142, minutes = 51, lastKills = 13, lastMinutes = 21),
-            NpcStats.parse(watch.getJSONObject("npc_stats")))
-        assertNull(NpcStats.parse(JSONObject()))
+    @Test fun `today reads mining rocks per resource and npc kills with cubits`() {
+        val t = Today.parse(watch.getJSONObject("today"))!!
+        assertEquals(MiningDay(runs = 6, minutes = 101, rocks = 46, rocksPerHour = 27.4, resources = listOf(
+            Mined("Titanium", 8, 100051), Mined("Tylium", 18, 111391), Mined("Water", 20, 48317))), t.mining)
+        assertEquals(NpcDay(runs = 9, kills = 31, minutes = 51, cubits = 7534, lastKills = 13, lastMinutes = 21), t.npc)
+        assertNull(Today.parse(JSONObject()))
+    }
+
+    @Test fun `an empty day has no pace and no resources`() {
+        val t = Today.parse(JSONObject("""{"mining":{"runs":0,"minutes":0,"rocks":0,"rocks_per_hour":null,"resources":{}},
+            "npc":{"runs":0,"kills":0,"seconds":0,"last_run":null,"cubits":0}}"""))!!
+        assertEquals(MiningDay(0, 0, 0, null, emptyList()), t.mining)
+        assertEquals(NpcDay(0, 0, 0, 0, null, null), t.npc)
     }
 }

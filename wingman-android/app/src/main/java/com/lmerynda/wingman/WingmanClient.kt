@@ -46,7 +46,7 @@ class WingmanClient(val origin: String) {
         frame to bitmap
     }
 
-    suspend fun npcStats(): NpcStats? = withContext(Dispatchers.IO) { NpcStats.parse(get("/api/npc-stats")) }
+    suspend fun today(): Today? = withContext(Dispatchers.IO) { Today.parse(get("/api/today")) }
 
     /** The command's reply, or null when it got no answer. */
     suspend fun send(command: Command): JSONObject? = withContext(Dispatchers.IO) {

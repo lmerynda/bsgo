@@ -299,7 +299,7 @@ private fun TravelScreen(c: Controller) = ScreenColumn {
 private fun LiveScreen(c: Controller, client: WingmanClient) {
     var frame by remember { mutableStateOf<LiveFrame?>(null) }
     var image by remember { mutableStateOf<Bitmap?>(null) }
-    var stats by remember { mutableStateOf<NpcStats?>(null) }
+    var stats by remember { mutableStateOf<Today?>(null) }
     var zoomed by remember { mutableStateOf(false) }
     // When the shown frame arrived, by this phone's clock, so its age keeps counting if fetching stalls.
     var unanswered by remember { mutableStateOf(false) }
@@ -309,7 +309,7 @@ private fun LiveScreen(c: Controller, client: WingmanClient) {
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(client) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            launch { while (true) { stats = client.npcStats(); delay(15_000) } }
+            launch { while (true) { stats = client.today(); delay(15_000) } }
             while (true) {
                 val got = client.liveFrame()
                 unanswered = got == null
@@ -345,7 +345,7 @@ private fun LiveScreen(c: Controller, client: WingmanClient) {
         }
         Instruments(c.panel)
         Doing(c.panel)
-        stats?.let { NpcTally(it) }
+        stats?.let { TodayCard(it) }
     }
     if (zoomed) image?.let { ZoomedView(it) { zoomed = false } }
 }
@@ -389,17 +389,31 @@ private fun Doing(panel: Panel) {
     }
 }
 
+private fun count(n: Long) = "%,d".format(n)
+
+private fun hours(minutes: Int) = if (minutes < 60) "$minutes min" else "${minutes / 60} h ${"%02d".format(minutes % 60)} min"
+
+/** Today since 08:00: Auto-mine's rocks and pace, then NPC kills and Cubits. */
 @Composable
-private fun NpcTally(s: NpcStats) {
-    Card(Modifier.fillMaxWidth().testTag("npc-stats")) {
+private fun TodayCard(t: Today) {
+    Card(Modifier.fillMaxWidth().testTag("today")) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("NPC fights today", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Today since 8:00", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Mining", fontWeight = FontWeight.SemiBold)
             Row {
-                Stat("Kills", s.kills.toString(), Modifier.weight(1f))
-                Stat("Runs", s.runs.toString(), Modifier.weight(1f))
-                Stat("Time", "${s.minutes} min", Modifier.weight(1f))
+                Stat("Rocks", t.mining.rocks.toString(), Modifier.weight(1f))
+                Stat("Per hour", t.mining.rocksPerHour?.let { "%.1f".format(it) } ?: "—", Modifier.weight(1f))
+                Stat("Time", hours(t.mining.minutes), Modifier.weight(1f))
             }
-            if (s.lastKills != null) Text("Last run: ${s.lastKills} kills in ${s.lastMinutes} min", fontSize = 13.sp)
+            t.mining.resources.forEach { Text("${it.resource}: ${it.rocks} rocks · ${count(it.amount)}", fontSize = 13.sp) }
+            HorizontalDivider()
+            Text("NPC fights", fontWeight = FontWeight.SemiBold)
+            Row {
+                Stat("Kills", t.npc.kills.toString(), Modifier.weight(1f))
+                Stat("Cubits", count(t.npc.cubits), Modifier.weight(1f))
+                Stat("Time", hours(t.npc.minutes), Modifier.weight(1f))
+            }
+            if (t.npc.lastKills != null) Text("Last run: ${t.npc.lastKills} kills in ${t.npc.lastMinutes} min", fontSize = 13.sp)
         }
     }
 }

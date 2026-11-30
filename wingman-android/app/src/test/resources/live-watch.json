@@ -25,21 +25,47 @@
   "age_seconds": null,
   "frame_size": null
  },
- "npc_stats": {
-  "date": "2026-11-29",
-  "runs": 9,
-  "kills": 31,
-  "bursts": 209,
-  "engaged": 142,
-  "skipped": 461,
-  "seconds": 3089.1,
-  "last_run": {
-   "bursts": 87,
-   "ended": true,
-   "engaged": 71,
-   "kills": 13,
-   "seconds": 1292.4,
-   "skipped": 191
+ "today": {
+  "day": "2026-11-29",
+  "since": 1795960800,
+  "mining": {
+   "runs": 6,
+   "minutes": 101,
+   "rocks": 46,
+   "rocks_per_hour": 27.4,
+   "resources": {
+    "Titanium": {
+     "rocks": 8,
+     "amount": 100051
+    },
+    "Tylium": {
+     "rocks": 18,
+     "amount": 111391
+    },
+    "Water": {
+     "rocks": 20,
+     "amount": 48317
+    }
+   }
+  },
+  "npc": {
+   "runs": 9,
+   "kills": 31,
+   "bursts": 209,
+   "engaged": 142,
+   "skipped": 461,
+   "seconds": 3089.1,
+   "last_run": {
+    "bursts": 87,
+    "ended": true,
+    "engaged": 71,
+    "kills": 13,
+    "seconds": 1292.4,
+    "skipped": 191,
+    "started": 1795936874.4481878,
+    "updated": 1795938166.83616
+   },
+   "cubits": 7534
   }
  }
 }

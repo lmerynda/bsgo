@@ -173,9 +173,9 @@ class EasyLauncher:
     def stats_directory(self):
         return self.workspace/"logs"/"npc-stats"
 
-    def npc_stats_snapshot(self):
-        from .npc_stats import daily_summary
-        return daily_summary(self.stats_directory)
+    def today_snapshot(self):
+        from .day_stats import today
+        return today(self.runs_root, self.stats_directory)
 
     def features_snapshot(self):
         return {'mining': {'enabled': self.mining_enabled(), 'switchable': True},

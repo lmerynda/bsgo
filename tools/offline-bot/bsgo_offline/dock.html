@@ -705,11 +705,11 @@ function renderStats(){
     $('st-run').textContent=`${fmt(d.last_run.kills||0)} kills · ${fmt(d.last_run.bursts||0)} bursts · ${span(d.last_run.seconds)}`; }
   else { $('st-run-label').textContent='This run'; $('st-run').textContent='—'; }
   $('st-day').textContent=d&&Number.isFinite(d.runs)
-    ? `${fmt(d.kills)} kills · ${fmt(d.bursts)} bursts · ${span(d.seconds)} · ${d.runs} run${d.runs===1?'':'s'}${rate(d.kills,d.seconds)}`
+    ? `${fmt(d.kills)} kills · ${fmt(d.cubits)} Cubits · ${span(d.seconds)} · ${d.runs} run${d.runs===1?'':'s'}${rate(d.kills,d.seconds)}`
     : '—';
 }
 async function refreshStats(){ if(mode!=='npc') return;
-  try { const d=await getJson('/api/npc-stats'); npcStats=d&&Number.isFinite(d.runs)?d:null; } catch { npcStats=null; } }
+  try { const d=(await getJson('/api/today'))?.npc; npcStats=d&&Number.isFinite(d.runs)?d:null; } catch { npcStats=null; } }
 function npcReadiness(){
   const r=routines().npc_fight||{}, active=activeRoutine();
   if(active==='npc_fight') return {ok:true,running:true};

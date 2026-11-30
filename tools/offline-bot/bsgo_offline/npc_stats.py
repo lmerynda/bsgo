@@ -1,20 +1,18 @@
 """Auto-fight statistics: one live run, plus daily totals kept on disk.
 
-Each run writes its own counters into the file for the local day it is in,
-`<directory>/<YYYY-MM-DD>.json`, replacing its earlier entry, so totals are a
-plain sum over runs and survive app restarts. A run crossing midnight closes
-its entry for the old day and starts counting from zero in the new day's file.
+Each run writes its own counters into the file for the Wingman day it is in
+(day_stats: from 08:00 Austin time), `<directory>/<YYYY-MM-DD>.json`, replacing its
+earlier entry, so totals are a plain sum over runs and survive app restarts. A run
+crossing 08:00 closes its entry for the old day and starts counting from zero in the
+new day's file.
 """
-from datetime import datetime
 import json
 from pathlib import Path
 import time
 
+from .day_stats import day_of, day_start
+
 COUNTERS = ("kills", "bursts", "engaged", "skipped")
-
-
-def _day(epoch):
-    return datetime.fromtimestamp(epoch).strftime("%Y-%m-%d")
 
 
 def _read(path):
@@ -37,7 +35,7 @@ class RunRecorder:
     def __init__(self, directory, run_id, *, clock=time.time, interval=2.):
         self.directory, self.run_id, self.clock, self.interval = Path(directory), run_id, clock, interval
         self.started = clock()
-        self.day = _day(self.started)
+        self.day = day_of(self.started)
         self.day_started = self.started
         self.baseline = dict.fromkeys(COUNTERS, 0)
         self.last = dict.fromkeys(COUNTERS, 0)  # counters at the previous write
@@ -49,13 +47,13 @@ class RunRecorder:
         if not force and self.last_write is not None and now - self.last_write < self.interval:
             return False
         try:
-            today = _day(now)
+            today = day_of(now)
             if today != self.day:
-                # Close the old day with what was recorded before midnight; anything
+                # Close the old day with what was recorded before 08:00; anything
                 # since then counts towards the new day.
                 self._store(self.day, self.last, self.last_write or now, ended=True)
                 self.day = today
-                self.day_started = datetime.strptime(today, "%Y-%m-%d").timestamp()
+                self.day_started = day_start(now)
                 self.baseline = dict(self.last)
             self._store(self.day, counters, now, ended=ended)
             self.last = {name: int(counters.get(name, 0)) for name in COUNTERS}
@@ -76,9 +74,9 @@ class RunRecorder:
 
 
 def daily_summary(directory, *, now=None):
-    """Totals for the local day, plus the most recent run; never raises."""
+    """Totals for the Wingman day, plus the most recent run; never raises."""
     now = time.time() if now is None else now
-    day = _day(now)
+    day = day_of(now)
     data = _read(Path(directory) / f"{day}.json") or {"runs": {}}
     runs = [row for row in data["runs"].values() if isinstance(row, dict)]
     totals = {name: sum(int(row.get(name, 0)) for row in runs) for name in COUNTERS}
