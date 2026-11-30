@@ -210,7 +210,9 @@ private fun TopArea(c: Controller, notice: String, onSettings: () -> Unit) {
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7A1E1E), contentColor = Color.White)) { Text("Pause everything") }
                 OutlinedButton(onClick = { c.run(stopMovementCommand()) }, Modifier.weight(1f)) { Text("Stop movement") }
             }
-            if (!panel.control.enabled) OutlinedButton(onClick = { c.run(enableCommand(panel)) }, Modifier.fillMaxWidth()) { Text("Enable actions") }
+            // Enable echoes the pause's token; with no game there is none (live: the button answered
+            // "Acknowledgment token required.").
+            if (!panel.control.enabled && panel.control.ackToken != null) OutlinedButton(onClick = { c.run(enableCommand(panel)) }, Modifier.fillMaxWidth()) { Text("Enable actions") }
         }
     }
 }
