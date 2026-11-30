@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** The panel's modes (dock.html's tabs). */
-enum class Mode(val label: String) { MINING("Asteroids"), NPC("NPC farm"), SPECTRIS("Spectris"), GEMINO("Gemino"), BONAMIST("Bonamist") }
+enum class Mode(val label: String) { MINING("Mining"), NPC("Fight"), SPECTRIS("Spectris"), GEMINO("Gemino"), BONAMIST("Bonamist") }
 
 /** One toggle on the panel: a routine and how a start request is built (dock.html's ROUTINE and trigger()). */
 enum class Toggle(val routine: String, val label: String, val running: String, val token: Token) {
