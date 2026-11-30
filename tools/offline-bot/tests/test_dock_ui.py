@@ -18,8 +18,8 @@ class DockUiTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
         self.assertIn(f"ok {name}", result.stdout)
 
-    def test_stop_movement_sends_one_brake_request_while_paused(self):
-        self.run_scenario("stop_movement_sends_one_brake_request_while_paused")
+    def test_stop_movement_sends_one_brake_request(self):
+        self.run_scenario("stop_movement_sends_one_brake_request")
 
     # Status line and state action
     def test_auto_repair_switch_shows_and_sets_the_one_setting(self):
@@ -34,14 +34,14 @@ class DockUiTests(unittest.TestCase):
     def test_connecting_shows_progress_without_action(self):
         self.run_scenario("status_connecting")
 
-    def test_unsupported_layout_is_watching_only_without_enable(self):
+    def test_unsupported_layout_is_watching_only(self):
         self.run_scenario("status_unsupported_layout")
 
     def test_other_sizes_calibrate_then_run_scaled_routines(self):
         self.run_scenario("other_sizes_calibrate_then_run_scaled_routines")
 
-    def test_first_start_press_enables_a_session_pause_but_not_a_pause_switch(self):
-        self.run_scenario("status_paused_and_enable")
+    def test_first_start_press_starts_with_no_enable_step(self):
+        self.run_scenario("first_start_press_starts")
 
     def test_ready_and_active_routine_labels_and_stop(self):
         self.run_scenario("status_ready_and_active")
@@ -86,12 +86,12 @@ class DockUiTests(unittest.TestCase):
     def test_check_clears_on_scene_change_and_expiry(self):
         self.run_scenario("check_clears_on_scene_change_and_expiry")
 
-    # Hotkeys and pause
+    # Hotkeys and Stop everything
     def test_hotkeys_never_replay_and_route_like_buttons(self):
         self.run_scenario("hotkeys_never_replay_and_route")
 
-    def test_pause_button_posts_pause(self):
-        self.run_scenario("pause_button")
+    def test_stop_everything_button_posts_stop_everything(self):
+        self.run_scenario("stop_everything_button")
 
     # Readings
     def test_unknown_readings_show_dash_not_zero(self):

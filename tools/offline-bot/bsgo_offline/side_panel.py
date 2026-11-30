@@ -21,8 +21,8 @@ class SidePanel:
     def claim_hotkey(self, sequence):
         return self.events.claim(sequence)
 
-    def start_hotkeys(self, on_pause):
-        self.hotkeys = self.hotkeys_factory(self.events, on_pause)
+    def start_hotkeys(self, on_stop_everything):
+        self.hotkeys = self.hotkeys_factory(self.events, on_stop_everything)
         return self.hotkeys.start()
 
     def open(self, base_url):

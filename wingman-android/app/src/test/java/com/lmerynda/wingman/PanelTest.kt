@@ -54,7 +54,7 @@ class PanelTest {
         assertEquals("Pick what to fire at.", readiness(panel.copy(owner = null, routines = emptyMap()), Toggle.FARM, Mode.SPECTRIS, emptySet()).why)
     }
 
-    @Test fun `no answer and a paused session read plainly`() {
+    @Test fun `no answer reads plainly`() {
         assertFalse(Panel.EMPTY.connected)
         assertEquals("Waiting for the game.", readiness(Panel.EMPTY, Toggle.SCAN_FIELD, Mode.MINING, emptySet()).why)
         assertEquals("Pick at least one resource to mine.", readiness(Panel.EMPTY, Toggle.AUTO_MINE, Mode.MINING, emptySet()).why)

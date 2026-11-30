@@ -73,8 +73,8 @@ class SessionTests(unittest.TestCase):
         stopper.start()
         try:
             return run_manual_assist_session(directory / "session", source_factory=capture.factory,
-                recognizer_factory=lambda: recognizer, runner=farm, configuration={}, pause_file=None,
-                cancel_file=cancel, actions_paused=False, on_ready=ready, synthetic=True,
+                recognizer_factory=lambda: recognizer, runner=farm, configuration={},
+                cancel_file=cancel, on_ready=ready, synthetic=True,
                 shutdown_timeout=5., capture_grace=grace)
         finally:
             ended.set()
@@ -100,9 +100,9 @@ class SessionTests(unittest.TestCase):
                 while capture.sequence < sequence + 3 and time.monotonic() < deadline:
                     time.sleep(.02)
                 seen.update(owner=controller.actions_snapshot()["ownership"]["owner"],
-                            control=controller.action_control_snapshot()["pause_reason"])
+                            reason=controller.actions_snapshot()["routines"]["spectris_farm"]["reason"])
             report = self.session(directory, capture, farm, grace=30., until=until)
-            self.assertEqual(seen, {"owner": "spectris_farm", "control": None})
+            self.assertEqual(seen, {"owner": "spectris_farm", "reason": "already_active"})
             self.assertEqual(report["result"]["reason"], "session_cancel_requested")
             self.assertEqual(farm.stopped_by, "auto stop: dashboard closing: session ended: session_cancel_requested")
             kinds = [row["kind"] for row in event_log.read(directory / "events.jsonl")]

@@ -31,7 +31,7 @@ def wait_done(launcher):
 
 class EasyLauncherTests(unittest.TestCase):
     def create(self,directory,**options):
-        return EasyLauncher(directory,directory/"runs",pause_file=directory/"global-stop",**options)
+        return EasyLauncher(directory,directory/"runs",**options)
 
     def test_missing_ambiguous_and_unsupported_game_are_visible_retryable_without_binding(self):
         for candidates,message in (([],"No visible game"),([GAME,GAME],"Multiple game"),
@@ -43,19 +43,19 @@ class EasyLauncherTests(unittest.TestCase):
                 self.assertTrue(launcher.retry_connection()["accepted"])
                 state=wait_done(launcher)
                 self.assertIn(message,state["reason"])
-                self.assertFalse(state["action_control"]["enabled"])
+                self.assertEqual(launcher.start_action("auto_mine",{"resources":["Water"]})["reason"],
+                                 "game_connection_not_attached")
                 self.assertTrue(state["retry_available"])
                 binding.assert_not_called()
                 self.assertTrue(launcher.close())
 
     def test_detected_dimensions_configure_observation_and_block_uncalibrated_actions(self):
-        # Other sizes: routines without scaled readers are refused; actions may
-        # still be enabled for those with them (Auto-fight, selected-asteroid scans).
+        # Other sizes: routines without scaled readers are refused; those with them
+        # (Auto-fight, selected-asteroid scans) stay available.
         for size in ((1920,1080),(3840,2160),(1920,1200)):
             with self.subTest(size=size),scratch_directory() as directory:
                 game=WindowGeometry(17,42,GAME_TITLE,size,(20,30))
                 runner=Mock(side_effect=AssertionError("must not run an action"))
-                resume=Mock(return_value={"accepted":True,"reason":None})
                 configs=[]
                 def calibrated_snapshot():
                     observed=snapshot()
@@ -63,8 +63,7 @@ class EasyLauncherTests(unittest.TestCase):
                         {"startup_calibration":{"status":"registered","input_authorized":False}},observed.acquired_at)})
                 def session(output,**args):
                     configs.append(args["configuration"])
-                    controller=ManualAssistController(output,snapshot_provider=calibrated_snapshot,runner=runner,paused=True)
-                    controller.resume_actions=resume
+                    controller=ManualAssistController(output,snapshot_provider=calibrated_snapshot,runner=runner)
                     args["on_ready"](controller,None)
                     controller.close()
                     return {"shutdown":dict.fromkeys(("recognition","source","manual_actions","observer_server"),True),"error":None}
@@ -80,8 +79,6 @@ class EasyLauncherTests(unittest.TestCase):
                 self.assertEqual(state["game"]["startup_layout"]["scaled_routines"],
                                  ["npc_fight","scan_selected","auto_scan_selected","scan_nearby_unscanned","scan_field","auto_mine","spectris_farm",
                                   "ship_change","travel","ui_probe","gear_change"])
-                self.assertTrue(launcher.resume_actions()["accepted"])
-                resume.assert_called_once()
                 refused=launcher.start_action("approach_current_target")
                 self.assertEqual((refused["accepted"],refused["reason"]),
                                  (False,"game_client_dimensions_not_control_validated"))
@@ -102,7 +99,7 @@ class EasyLauncherTests(unittest.TestCase):
                 {"startup_calibration":{"status":"registered","input_authorized":False}},20.)})
             clock=[20.]
             controller=ManualAssistController(directory/"session",snapshot_provider=lambda:observed,
-                clock=lambda:clock[0],paused=True)
+                clock=lambda:clock[0])
             launcher._controller=controller
             launcher._phase="connected"
             launcher._game={"startup_layout":StartupLayout((1920,1200)).metadata()}
@@ -123,7 +120,7 @@ class EasyLauncherTests(unittest.TestCase):
             configurations=[]
             def session(output,**args):
                 configurations.append(args["configuration"])
-                controller=ManualAssistController(output,snapshot_provider=snapshot,paused=True)
+                controller=ManualAssistController(output,snapshot_provider=snapshot)
                 args["on_ready"](controller,None)
                 controller.close()
                 return {"shutdown":dict.fromkeys(("recognition","source","manual_actions","observer_server"),True),"error":"window_resized"}
@@ -137,10 +134,9 @@ class EasyLauncherTests(unittest.TestCase):
             self.assertEqual(configurations[1]["client_size"],(3840,2160))
             self.assertEqual(second["game"]["startup_layout"]["mode"],"auto_calibration")
             self.assertNotEqual(first["game"]["connection_id"],second["game"]["connection_id"])
-            self.assertFalse(second["action_control"]["enabled"])
             self.assertTrue(launcher.close())
 
-    def test_attach_is_paused_unassessed_and_does_not_activate_game(self):
+    def test_attach_is_unassessed_and_does_not_activate_game(self):
         with scratch_directory() as directory:
             ready,finish=Event(),Event()
             callbacks=[]
@@ -148,7 +144,7 @@ class EasyLauncherTests(unittest.TestCase):
                 lambda cause:callbacks.append(cause) or {"accepted":True}))
             def session(output,**args):
                 controller=ManualAssistController(Path(output)/"actions",snapshot_provider=snapshot,
-                    runner=lambda *args,**kw:drained(),paused=args["actions_paused"],pause_file=args["pause_file"],
+                    runner=lambda *args,**kw:drained(),
                     focus_handover_capability=args["focus_handover_capability"],
                     wheel_point=args["wheel_point"],wheel_point_description=args["wheel_point_description"])
                 args["on_ready"](controller,None)
@@ -163,23 +159,21 @@ class EasyLauncherTests(unittest.TestCase):
             self.assertEqual(state["phase"],"connected")
             self.assertTrue(state["game"]["window_attached"])
             self.assertTrue(state["game"]["observation_healthy"])
-            self.assertFalse(state["action_control"]["enabled"])
             self.assertFalse(state["focus_handover"]["enabled"])
             self.assertEqual(callbacks,[])
             context=launcher.actions_snapshot()["assessment_context"]
             self.assertFalse(context["flight_point_assessed"])
             self.assertIn("upper-center",context["flight_point_description"])
-            token=state["action_control"]["acknowledgment_token"]
-            self.assertTrue(launcher.resume_actions(acknowledgment_token=token)["accepted"])
             self.assertTrue(launcher.set_focus_handover(True)["accepted"])
             self.assertEqual(callbacks,[])
             self.assertFalse(launcher.retry_connection()["accepted"])
             finish.set()
             wait_done(launcher)
-            self.assertFalse(launcher.startup_snapshot()["action_control"]["enabled"])
+            self.assertEqual(launcher.start_action("auto_mine",{"resources":["Water"]})["reason"],
+                             "controller_closed")
             self.assertTrue(launcher.close())
 
-    def test_fit_game_window_resizes_unsupported_client_then_reconnects_paused(self):
+    def test_fit_game_window_resizes_unsupported_client_then_reconnects(self):
         with scratch_directory() as directory:
             windows=[WindowGeometry(17,42,GAME_TITLE,(3192,1806),(20,30))]
             fitted=[]
@@ -190,7 +184,7 @@ class EasyLauncherTests(unittest.TestCase):
             sessions=[]
             def session(output,**args):
                 sessions.append(args["configuration"]["client_size"])
-                controller=ManualAssistController(output,snapshot_provider=snapshot,paused=True)
+                controller=ManualAssistController(output,snapshot_provider=snapshot)
                 args["on_ready"](controller,None)
                 cancel=Path(args["cancel_file"])
                 deadline=time.monotonic()+2
@@ -213,7 +207,6 @@ class EasyLauncherTests(unittest.TestCase):
             state=launcher.startup_snapshot()
             self.assertEqual(sessions,[(3192,1806),(2560,1440)])
             self.assertTrue(state["game"]["startup_layout"]["control_supported"])
-            self.assertFalse(state["action_control"]["enabled"],"fitting never enables actions")
             self.assertEqual(launcher.fit_game_window()["reason"],"game_window_already_validated_size")
             self.assertEqual(len(fitted),1)
             Path(state["game"]["cancel_file"]).write_text("done",encoding="utf-8")
@@ -267,7 +260,7 @@ class EasyLauncherTests(unittest.TestCase):
             generation=[0]
             def session(output,**args):
                 generation[0]+=1
-                controller=ManualAssistController(output,snapshot_provider=snapshot,paused=True)
+                controller=ManualAssistController(output,snapshot_provider=snapshot)
                 args["on_ready"](controller,None)
                 controller.close()
                 return {"shutdown":{"recognition":True,"source":True,"manual_actions":True,"observer_server":True},"error":"capture_failure"}
@@ -279,7 +272,6 @@ class EasyLauncherTests(unittest.TestCase):
             second=wait_done(launcher)
             self.assertNotEqual(first["game"]["connection_id"],second["game"]["connection_id"])
             self.assertNotEqual(first["game"]["cancel_file"],second["game"]["cancel_file"])
-            self.assertFalse(second["action_control"]["enabled"])
             self.assertEqual(generation[0],2)
             self.assertTrue(launcher.close())
 
@@ -351,7 +343,7 @@ class EasyLauncherTests(unittest.TestCase):
                     self.assertEqual(make.call_args_list[0].args[1],8765)
                     self.assertEqual(make.call_args_list[1].args[1],0)
                     self.assertIs(make.call_args_list[1].kwargs["dock_adapter"],panel.return_value)
-                    panel.return_value.start_hotkeys.assert_called_once_with(server.hotkey_pause)
+                    panel.return_value.start_hotkeys.assert_called_once_with(server.hotkey_stop_everything)
                     panel.return_value.open.assert_called_once_with("http://127.0.0.1:9001/")
                     self.assertEqual(browser.call_count,browser_calls)
                     launcher.retry_connection.assert_called_once()

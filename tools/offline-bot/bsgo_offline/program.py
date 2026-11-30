@@ -72,8 +72,8 @@ class Program:
 
 
 def stopped_by(cancel_path):
-    """Who asked the run to stop, as the stop request wrote it ("explicit stop: panel switch",
-    "paused"), or None: live, two farm runs ended "stopped" and nobody knew why."""
+    """Who asked the run to stop, as the stop request wrote it ("explicit stop: panel switch"),
+    or None: live, two farm runs ended "stopped" and nobody knew why."""
     try:
         return Path(cancel_path).read_text(encoding="utf-8").strip() or None
     except OSError:

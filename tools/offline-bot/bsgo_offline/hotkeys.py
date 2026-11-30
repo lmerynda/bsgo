@@ -11,9 +11,9 @@ MOD_NOREPEAT = 0x4000
 WM_HOTKEY = 0x0312
 WM_QUIT = 0x0012
 VIRTUAL_KEYS = {"F8": 0x77, "F9": 0x78, "F10": 0x79, "F11": 0x7A}
-# F8 is handled by the core so Pause works even when no panel is open. The
+# F8 is handled by the core so Stop everything works even when no panel is open. The
 # others are published as requests; the panel applies its own start checks.
-KEY_ACTIONS = {"F8": "pause", "F9": "scan_view", "F10": "approach", "F11": "auto_scan"}
+KEY_ACTIONS = {"F8": "stop_everything", "F9": "scan_view", "F10": "approach", "F11": "auto_scan"}
 
 
 class HotkeyEvents:
@@ -68,8 +68,8 @@ class HotkeyEvents:
 
 class GlobalHotkeys:
     """Owns RegisterHotKey on one message-loop thread; stop() unregisters them."""
-    def __init__(self, events, on_pause, *, user32=None):
-        self.events, self.on_pause = events, on_pause
+    def __init__(self, events, on_stop_everything, *, user32=None):
+        self.events, self.on_stop_everything = events, on_stop_everything
         self.user32 = user32
         self._thread = None
         self._thread_id = None
@@ -115,10 +115,10 @@ class GlobalHotkeys:
     def handle(self, key):
         if key == "F8":
             try:
-                outcome = self.on_pause()
+                outcome = self.on_stop_everything()
                 reason = outcome.get("reason") if isinstance(outcome, dict) else None
             except Exception as exc:
-                reason = "pause_failed:" + type(exc).__name__
+                reason = "stop_everything_failed:" + type(exc).__name__
             return self.events.record(key, reason)
         return self.events.record(key)
 

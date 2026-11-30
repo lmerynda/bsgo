@@ -75,7 +75,7 @@ class UnattachedManualActions:
                            "waiting_for": None, "expected_next_step": None,
                            "result": None, "error": None}
                     for name in MANUAL_ROUTINES}
-        return {"actual_mode": "manual", "paused": None,
+        return {"actual_mode": "manual",
                 "app_control_enabled": False, "decisions_enabled": False,
                 "attached_controller": None, "routine_decisions_enabled": False,
                 "assessment_context": None,
@@ -100,20 +100,9 @@ class UnattachedStartup:
         return {"protocol": "bsgo-manual-assist-launcher-v1",
                 "phase": "unattached", "reason": "launcher_not_attached",
                 "retry_available": False,
-                "game": None,
-                "action_control": {"paused": True, "enabled": False,
-                                   "pause_reason": "launcher_not_attached",
-                                   "global_pause_present": None,
-                                   "acknowledgment_required": False,
-                                   "acknowledgment_token": None}}
+                "game": None}
 
     def retry_connection(self):
-        return {"accepted": False, "reason": "launcher_not_attached"}
-
-    def resume_actions(self, *, acknowledgment_token):
-        return {"accepted": False, "reason": "launcher_not_attached"}
-
-    def pause_actions(self, source="pause"):
         return {"accepted": False, "reason": "launcher_not_attached"}
 
     def set_focus_handover(self, enabled):
@@ -134,7 +123,6 @@ class AttachedSessionStartup:
                 "retry_available": False,
                 "game": {"connection_id": self.instance_id,
                          "description": "pinned Manual-assist session"},
-                "action_control": self.actions.action_control_snapshot(),
                 "focus_handover": self.actions.focus_handover_snapshot()
                     if hasattr(self.actions, "focus_handover_snapshot") else
                     {"enabled": False, "available": False,
@@ -142,12 +130,6 @@ class AttachedSessionStartup:
 
     def retry_connection(self):
         return {"accepted": False, "reason": "pinned_session_retry_unavailable"}
-
-    def resume_actions(self, *, acknowledgment_token):
-        return self.actions.resume_actions(acknowledgment_token=acknowledgment_token)
-
-    def pause_actions(self, source="pause"):
-        return self.actions.pause_actions(source)
 
     def set_focus_handover(self, enabled):
         if not hasattr(self.actions, "set_focus_handover"):
@@ -424,8 +406,7 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
     observations = observation_adapter if observation_adapter is not None else actions
     controller = mode_controller or UnattachedModeController(actions)
     startup = (startup_adapter if startup_adapter is not None else
-               AttachedSessionStartup(actions) if all(hasattr(actions, name) for name in
-                   ("action_control_snapshot", "resume_actions", "pause_actions")) else
+               AttachedSessionStartup(actions) if hasattr(actions, "stop_everything") else
                UnattachedStartup())
     actions_lock = Lock()
     mining = MiningSelection(Path(runs_root) / "mining-resources.json")
@@ -471,16 +452,20 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
 
     def startup_status():
         state = startup.startup_snapshot()
-        if not isinstance(state, dict) or not isinstance(state.get("action_control"), dict):
+        if not isinstance(state, dict):
             raise ValueError("invalid_startup_snapshot")
         return state
+
+    def stop_everything(source):
+        stop = getattr(actions, "stop_everything", None)
+        return stop(source) if callable(stop) else {"accepted": False, "reason": "stop_everything_unavailable"}
 
     def observation_status():
         started = time.monotonic()
         sources, errors = {}, {}
         actions_at = None
         # Read providers independently. Do not hold the mutation lock across
-        # observation callbacks: a slow read must not block emergency Pause.
+        # observation callbacks: a slow read must not block Stop everything.
         for name, provider in (("startup", startup_status),
                                ("mode", controller.snapshot),
                                ("actions", actions.actions_snapshot)):
@@ -826,22 +811,17 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                         self._json(400, {"error": "invalid_mode"})
                         return
                     # Mode handover and routine admission must share the same
-                    # mutation boundary as Pause/Enable and Start/Cancel.
+                    # mutation boundary as Stop everything and Start/Cancel.
                     with actions_lock:
                         decision = controller.request(mode)
                         decision["state"] = mode_snapshot()
                 elif path == "/api/startup":
                     if not isinstance(data, dict) or data.get("action") not in (
-                            "retry_connection", "enable_manual_actions", "pause_manual_actions",
+                            "retry_connection", "stop_everything",
                             "set_focus_handover", "fit_game_window", "stop_movement", "close_map"):
                         self._json(400, {"error": "invalid_startup_action"})
                         return
                     action = data["action"]
-                    token = data.get("acknowledgment_token")
-                    if action == "enable_manual_actions" and (
-                            not isinstance(token, str) or not 0 < len(token) <= 256):
-                        self._json(400, {"error": "acknowledgment_token_required"})
-                        return
                     if action == "set_focus_handover" and type(data.get("enabled")) is not bool:
                         self._json(400, {"error": "focus_preference_boolean_required"})
                         return
@@ -860,15 +840,13 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                             fit = getattr(startup, "fit_game_window", None)
                             decision = fit() if callable(fit) else {
                                 "accepted": False, "reason": "fit_game_window_unavailable"}
-                        elif action == "enable_manual_actions":
-                            decision = startup.resume_actions(acknowledgment_token=token)
                         elif action == "set_focus_handover":
                             decision = startup.set_focus_handover(data["enabled"])
                         else:
-                            # Who paused ("pause (panel)", "pause (cli)") goes into a stopped run.
+                            # Where it came from ("stop everything (panel)", "(cli)") goes into a stopped run.
                             source = data.get("source")
-                            decision = startup.pause_actions("pause (" + source[:40] + ")"
-                                                             if isinstance(source, str) and source else "pause")
+                            decision = stop_everything("stop everything (" + source[:40] + ")"
+                                                       if isinstance(source, str) and source else "stop everything")
                         decision["state"] = startup_status()
                 else:
                     if (not isinstance(data, dict) or data.get("action") not in ("start", "stop")
@@ -886,10 +864,6 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                         if action == "start" and (current.get("actual_mode") != "manual"
                                                   or current.get("mode_pending")):
                             decision = {"accepted": False, "reason": "manual_mode_required",
-                                        "state": current}
-                        elif (action == "start" and not isinstance(startup, UnattachedStartup)
-                                and startup_status()["action_control"].get("enabled") is not True):
-                            decision = {"accepted": False, "reason": "manual_actions_paused",
                                         "state": current}
                         elif action == "start" and (owner not in (None, "none", "idle") or active):
                             decision = {"accepted": False, "reason": "input_owner_busy",
@@ -928,13 +902,13 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
         def log_message(self, format, *args):
             pass
 
-    def hotkey_pause():
-        # Same mutation boundary as the dashboard's Pause request.
+    def hotkey_stop_everything():
+        # Same mutation boundary as the dashboard's Stop everything request.
         with actions_lock:
-            return startup.pause_actions("pause (F8)")
+            return stop_everything("stop everything (F8)")
 
     server = _DashboardHTTPServer(("127.0.0.1", port), Handler)
-    server.hotkey_pause = hotkey_pause
+    server.hotkey_stop_everything = hotkey_stop_everything
     server.npc_demo = npc_demo
     server.daemon_threads = True
     return server

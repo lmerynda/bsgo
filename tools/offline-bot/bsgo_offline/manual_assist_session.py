@@ -1,7 +1,6 @@
 """Explicit native Manual observer session with opt-in guarded action routines.
 
-Starting the session only observes. HTTP Start needs fresh image-bound human
-assessments; a persistent mining pause marker blocks action inputs. No mission
+Starting the session only observes; routines act when started. No mission
 planner or Autopilot is attached.
 """
 import argparse
@@ -176,11 +175,11 @@ class ExactWindowHandover:
 
 
 def run_manual_assist_session(output, *, source_factory, recognizer_factory, runner,
-                             configuration, pause_file, cancel_file=None,
+                             configuration, cancel_file=None,
                              activation_ready=None, focus_handover=None, wheel_point=None,
                              selection_track_provider=None,
                              action_output_root=None,
-                             actions_paused=True, focus_handover_capability=None,
+                             focus_handover_capability=None,
                              wheel_point_description=None,
                              server_factory=None, on_ready=None, synthetic=False,
                              shutdown_timeout=40., capture_grace=60.):
@@ -196,12 +195,10 @@ def run_manual_assist_session(output, *, source_factory, recognizer_factory, run
             "maximum_image_age": 2., "total_time_limit": None,
             "mission_decisions_owner": "human", "autopilot_attached": False,
             "routine_frames": 64, "routine_frame_retention": "first64; later routine images budget-skipped",
-            "pause_file": str(Path(pause_file).resolve()) if pause_file else None,
-            "actions_paused_at_start":actions_paused,
             "cancel_file": str(cancel) if cancel else None}, max_frames=64)
     controller = ManualAssistController(Path(output)/"actions", snapshot_provider=observation_feed.latest,
-        runner=runner, pause_file=pause_file, activation_ready=activation_ready,
-        paused=actions_paused, focus_handover_capability=focus_handover_capability,
+        runner=runner, activation_ready=activation_ready,
+        focus_handover_capability=focus_handover_capability,
         wheel_point_description=wheel_point_description,
         focus_handover=focus_handover, wheel_point=wheel_point,
         selection_track_provider=selection_track_provider, action_output_root=action_output_root)
@@ -379,7 +376,6 @@ def main():
     parser.add_argument("--profile",choices=["largehud-20261003"],required=True)
     parser.add_argument("--output",type=Path,required=True)
     parser.add_argument("--runs-root",type=Path,default=Path("logs/mining/live-20261003"))
-    parser.add_argument("--pause-file",type=Path,required=True)
     parser.add_argument("--cancel-file",type=Path,required=True)
     parser.add_argument("--port",type=int,default=8765)
     parser.add_argument("--wheel-x",type=int,required=True)
@@ -391,8 +387,6 @@ def main():
         parser.error("positive HWND/PID and port0..65535 required")
     if args.wheel_x < 0 or args.wheel_y < 0:
         parser.error("wheel point coordinates must be nonnegative")
-    if args.pause_file.resolve() == args.cancel_file.resolve():
-        parser.error("session cancellation and persistent mining pause must use separate files")
     from .observer_ui import make_server
     from .selected_scan_vision import read_selected_marker
     from .visible_scan_probe import hud_scale
@@ -427,7 +421,7 @@ def main():
     continuous_recognizer=SelectionEvidenceRecognizer(recognizer(),marker_reader=marker_reader)
     report=run_manual_assist_session(args.output,source_factory=lambda:source(.5,action=False),
         recognizer_factory=lambda:continuous_recognizer, selection_track_provider=continuous_recognizer.track_for,
-        runner=runner,configuration=configuration,pause_file=args.pause_file,cancel_file=args.cancel_file,
+        runner=runner,configuration=configuration,cancel_file=args.cancel_file,
         activation_ready=ready,focus_handover=handover,wheel_point=(args.wheel_x,args.wheel_y),
         action_output_root=args.runs_root,
         server_factory=lambda controller:make_server(args.runs_root,args.port,action_adapter=controller),

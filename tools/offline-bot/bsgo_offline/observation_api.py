@@ -76,7 +76,6 @@ def observation_snapshot(startup, mode, actions, *, collected_at, started_at,
     startup, mode, actions = startup or {}, mode or {}, actions or {}
     errors = source_errors or {}
     connected = startup.get("phase") == "connected"
-    control = actions.get("action_control") or startup.get("action_control") or {}
     ownership = actions.get("ownership") or {}
     raw = actions.get("current_observation") if connected else None
     raw = raw if isinstance(raw, dict) else {}
@@ -134,10 +133,6 @@ def observation_snapshot(startup, mode, actions, *, collected_at, started_at,
         blockers.extend(f"{name}_status_unavailable" for name in errors)
     if not connected:
         blockers.append(startup.get("reason") or "game_not_connected")
-    if control.get("enabled") is not True:
-        blockers.append(control.get("pause_reason") or "manual_actions_not_enabled")
-    if actions.get("paused") is True:
-        blockers.append(actions.get("pause_reason") or "manual_actions_paused")
     if mode.get("pending") is True:
         blockers.append("mode_handover_pending")
     if mode.get("actual_mode") != "manual":
@@ -153,13 +148,11 @@ def observation_snapshot(startup, mode, actions, *, collected_at, started_at,
         next_step = active.get("expected_next_step")
     else:
         phase = ("status_unavailable" if errors else
-                 startup.get("phase", "unknown") if not connected else
-                 "paused" if control.get("enabled") is not True else "idle")
+                 startup.get("phase", "unknown") if not connected else "idle")
         processing = None
         waiting = blockers[0] if blockers else "explicit_routine_request_and_assessment"
         next_step = ("restore current controller status" if errors else
                      "restore game connection, then read fresh state" if not connected else
-                     "wait for explicit Manual action enable" if control.get("enabled") is not True else
                      "wait for a fresh image" if not fresh_image else
                      "choose a routine and assess its current scene before an explicit Start")
     routines = {}
@@ -175,8 +168,7 @@ def observation_snapshot(startup, mode, actions, *, collected_at, started_at,
         if not context_fresh:
             reasons.append("fresh_assessment_context_required")
         machine_ready = bool(not errors and connected and mode.get("actual_mode") == "manual"
-                             and mode.get("pending") is not True and control.get("enabled") is True
-                             and actions.get("paused") is False and item.get("available") is True
+                             and mode.get("pending") is not True and item.get("available") is True
                              and item.get("ready") is True and context_fresh
                              and not owner and not any(row.get("active") is True for row in raw_routines.values())
                              and (name != "approach_current_target" or point_known))
@@ -199,8 +191,7 @@ def observation_snapshot(startup, mode, actions, *, collected_at, started_at,
         "control": {"actual_mode": mode.get("actual_mode", "unknown"),
                     "requested_mode": mode.get("requested_mode"), "mode_pending": mode.get("pending"),
                     "autopilot_available": mode.get("autopilot_available") is True,
-                    "actions_enabled": control.get("enabled"), "paused": control.get("paused"),
-                    "pause_reason": control.get("pause_reason"), "input_owner": input_owner,
+                    "input_owner": input_owner,
                     "ownership": ownership if owner_known else None,
                     "input_delivery_enabled": actions.get("app_control_enabled"),
                     "routine_decisions_enabled": actions.get("routine_decisions_enabled"),

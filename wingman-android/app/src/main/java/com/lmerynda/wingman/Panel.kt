@@ -11,9 +11,7 @@ import org.json.JSONObject
 data class Panel(
     val connected: Boolean,
     val phaseReason: String?,
-    val control: Control,
     val owner: String?,
-    val paused: Boolean,
     val manualMode: Boolean,
     val routines: Map<String, Routine>,
     val visibleToken: String?,
@@ -28,17 +26,11 @@ data class Panel(
     /** The routine that owns input now, or one the server reports active. */
     val active: String? get() = owner ?: routines.values.firstOrNull { it.active }?.name
 
-    /** Session-start and F8 pauses are lifted by the next start; an external pause switch is not. */
-    val autoEnable: Boolean
-        get() = !control.enabled && control.ackToken != null && !control.globalPause &&
-            control.pauseReason !in setOf("cleanup_unresolved", "controller_closed")
-
     companion object {
-        val EMPTY = Panel(false, "no answer yet", Control(false, null, false, null), null, true, false,
+        val EMPTY = Panel(false, "no answer yet", null, false,
             emptyMap(), null, null, Ship(null, null, null, null, null), Target.NONE, emptySet(), true, false, Activity.EMPTY)
 
         fun parse(startup: JSONObject?, actions: JSONObject?, game: JSONObject?, activity: JSONObject?): Panel {
-            val c = actions?.optJSONObject("action_control") ?: startup?.optJSONObject("action_control")
             val routines = actions?.optJSONObject("routines")?.let { all ->
                 all.keys().asSequence().associateWith { Routine.parse(it, all.getJSONObject(it)) }
             } ?: emptyMap()
@@ -46,14 +38,7 @@ data class Panel(
             return Panel(
                 connected = startup?.optString("phase") == "connected",
                 phaseReason = startup?.strOrNull("reason"),
-                control = Control(
-                    enabled = c?.optBoolean("enabled") == true,
-                    ackToken = c?.strOrNull("acknowledgment_token"),
-                    globalPause = c?.optBoolean("global_pause_present") == true,
-                    pauseReason = c?.strOrNull("pause_reason"),
-                ),
                 owner = actions?.optJSONObject("ownership")?.strOrNull("owner"),
-                paused = actions?.optBoolean("paused", true) ?: true,
                 manualMode = actions?.optString("actual_mode") == "manual" && actions.optBoolean("mode_pending") != true,
                 routines = routines,
                 visibleToken = freshToken(actions?.optJSONObject("visible_assessment_context"), now),
@@ -76,8 +61,6 @@ data class Panel(
         }
     }
 }
-
-data class Control(val enabled: Boolean, val ackToken: String?, val globalPause: Boolean, val pauseReason: String?)
 
 data class Routine(
     val name: String, val available: Boolean, val ready: Boolean, val active: Boolean, val state: String?,

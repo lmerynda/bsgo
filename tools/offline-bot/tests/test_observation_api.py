@@ -16,10 +16,9 @@ from support import scratch_directory
 
 def providers():
     field = lambda value: {"value": value, "valid": True, "fresh": True, "observed_at": 99.8}
-    startup = {"phase": "connected", "instance_id": "fixture", "action_control": {
-        "enabled": True, "paused": False}}
+    startup = {"phase": "connected", "instance_id": "fixture"}
     mode = {"actual_mode": "manual", "requested_mode": "manual", "pending": False}
-    actions = {"attached_controller": "fixture", "paused": False,
+    actions = {"attached_controller": "fixture",
         "ownership": {"owner": None, "state": "idle"},
         "current_observation": {"sequence": 7, "acquired_at": 99.8, "age_seconds": .2,
             "healthy": True, "fields": {name: field(value) for name, value in {
@@ -47,14 +46,12 @@ def with_ship_telemetry(actions, **changes):
 
 
 class ObservationProjectionTests(unittest.TestCase):
-    def test_general_ship_readings_survive_missing_asteroid_and_paused_controls(self):
+    def test_general_ship_readings_survive_missing_asteroid_and_autopilot_mode(self):
         startup, mode, actions = providers()
         with_ship_telemetry(actions)
         for name, field in actions["current_observation"]["fields"].items():
             if name != "ship_telemetry":
                 field.update(value=None, valid=False, reason="selected_panel_anchor_missing_or_ambiguous")
-        startup["action_control"].update(enabled=False, paused=True)
-        actions["paused"] = True
         mode["actual_mode"] = "autopilot"
         response = project(startup, mode, actions)
         ship = response["game_state"]["ship"]
@@ -225,9 +222,8 @@ class ObservationProjectionTests(unittest.TestCase):
 
 
 class ObservationHttpTests(unittest.TestCase):
-    def test_general_ship_http_read_preserves_human_control_while_actions_paused(self):
+    def test_general_ship_http_read_sends_no_input(self):
         with cockpit() as (fixture, _):
-            before = fixture.controller.action_control_snapshot()
             fixture.row = replace(fixture.row, fields={**fixture.row.fields,
                 "ship_telemetry": FieldValue({"display_only": True, "speed": 25.7,
                     "hull_current": 4684, "hull_max": 5005,
@@ -241,22 +237,19 @@ class ObservationHttpTests(unittest.TestCase):
             self.assertFalse(state["routines"]["approach_current_target"]["machine_ready"])
             self.assertIsNone(state["assessment_context"])
             self.assertEqual(fixture.calls, [])
-            self.assertEqual(fixture.controller.action_control_snapshot(), before)
 
     def test_get_schema_history_isolation_no_control_and_rejected_mutation(self):
         with cockpit() as (fixture, directory):
             package(directory, "recorded", finished=True)
-            before = fixture.controller.action_control_snapshot()
             for _ in range(3):
                 code, state = fixture.http("/api/observation")
                 self.assertEqual(code, 200)
                 self.assertEqual(state["observation"]["fields"]["distance"]["value"], 1000)
-                self.assertEqual(state["state_machine"]["phase"], "paused")
+                self.assertEqual(state["state_machine"]["phase"], "idle")
                 self.assertTrue(state["capabilities"]["read_only"])
             fixture.http("/api/status?run=recorded")
             self.assertEqual(fixture.http("/api/observation")[1]["observation"]["fields"]["distance"]["value"], 1000)
             self.assertEqual(fixture.calls, [])
-            self.assertEqual(fixture.controller.action_control_snapshot(), before)
             self.assertEqual(fixture.http("/api/observation", {"action": "start"})[0], 404)
             self.assertEqual(fixture.http("/api/observation?run=recorded")[0], 400)
             code, schema = fixture.http("/api/observation/schema")
@@ -286,7 +279,7 @@ class ObservationHttpTests(unittest.TestCase):
                 server.server_close()
                 thread.join(2)
 
-    def test_provider_failure_returns_partial_503_and_read_does_not_lock_pause(self):
+    def test_provider_failure_returns_partial_503_and_read_does_not_lock_stop_everything(self):
         with cockpit() as (fixture, _):
             original = fixture.controller.actions_snapshot
             fixture.controller.actions_snapshot = lambda: (_ for _ in ()).throw(ValueError("fixture failure"))
@@ -305,11 +298,15 @@ class ObservationHttpTests(unittest.TestCase):
                     return {"actual_mode": "manual"}
             class Startup:
                 def startup_snapshot(self):
-                    return {"phase": "connected", "action_control": {"enabled": True}}
-                def pause_actions(self, source="pause"):
+                    return {"phase": "connected"}
+            class Actions:
+                def actions_snapshot(self):
+                    return {"ownership": {"owner": None, "state": "idle"}, "routines": {}}
+                def stop_everything(self, source):
                     done.set()
                     return {"accepted": True}
-            server = make_server(directory, 0, startup_adapter=Startup(), mode_controller=Mode())
+            server = make_server(directory, 0, startup_adapter=Startup(), action_adapter=Actions(),
+                                 mode_controller=Mode())
             thread = Thread(target=server.serve_forever, daemon=True)
             thread.start()
             base = f"http://127.0.0.1:{server.server_port}"
@@ -320,7 +317,7 @@ class ObservationHttpTests(unittest.TestCase):
             reader.start()
             try:
                 self.assertTrue(entered.wait(1))
-                request = Request(base + "/api/startup", data=b'{"action":"pause_manual_actions"}',
+                request = Request(base + "/api/startup", data=b'{"action":"stop_everything"}',
                     headers={"Origin": base, "Content-Type": "application/json"})
                 with urlopen(request, timeout=1) as response:
                     self.assertTrue(json.load(response)["accepted"])
