@@ -119,6 +119,10 @@ fun words(code: String?): String? {
     if (code.isNullOrBlank()) return null
     val text = code.replace(Regex("^[A-Za-z]*Error: "), "")
     WORDS[text]?.let { return it }
+    // "code: detail" (e.g. hostile_near: blue enemy at 2427 m) reads as "Hostile near: blue enemy at 2427 m".
+    Regex("^([a-z_]+): (.+)$").matchEntire(text)?.destructured?.let { (code, detail) ->
+        return code.replace('_', ' ').replaceFirstChar { it.uppercase() } + ": " + detail
+    }
     if (text.contains(' ')) return text
     val s = text.replace(Regex("[_:]+"), " ").trim()
     return s.replaceFirstChar { it.uppercase() } + "."

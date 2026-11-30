@@ -6,11 +6,24 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -51,6 +64,7 @@ enum class Screen(val route: String, val label: String, val icon: ImageVector) {
     FIGHT("fight", "Fight", Icons.Filled.Star),
     FARM("farm", "Farm", Icons.Filled.Refresh),
     TRAVEL("travel", "Travel", Icons.Filled.Place),
+    LIVE("live", "Live", Icons.Filled.PlayArrow),
 }
 
 /** What every screen gets: the latest panel and how to act. */
@@ -149,6 +163,7 @@ fun WingmanApp(prefs: SharedPreferences) {
             composable(Screen.FIGHT.route) { FightScreen(controller) }
             composable(Screen.FARM.route) { FarmScreen(controller, prefs) }
             composable(Screen.TRAVEL.route) { TravelScreen(controller) }
+            composable(Screen.LIVE.route) { LiveScreen(controller, client) }
         }
     }
 
@@ -167,6 +182,7 @@ private fun TopArea(c: Controller, notice: String, onSettings: () -> Unit) {
     val panel = c.panel
     val active = panel.active
     val (title, line) = when {
+        panel === Panel.EMPTY -> "No answer from Wingman" to "Check Tailscale is on and the dashboard runs."
         !panel.connected -> "No game" to (words(panel.phaseReason) ?: "Waiting for the game.")
         active != null -> {
             val r = panel.routines[active]
@@ -182,7 +198,7 @@ private fun TopArea(c: Controller, notice: String, onSettings: () -> Unit) {
                     Text(title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                     Text(line, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(if (panel.connected) "● Game" else "○ No game", fontSize = 13.sp,
+                Text(if (panel.connected) "● Game" else if (panel === Panel.EMPTY) "○ No Wingman" else "○ No game", fontSize = 13.sp,
                     color = if (panel.connected) Color(0xFF6FD3A3) else Color(0xFFE0A050), modifier = Modifier.testTag("connection"))
                 IconButton(onClick = onSettings, modifier = Modifier.testTag("settings")) { Icon(Icons.Filled.Settings, "Settings") }
             }
@@ -271,6 +287,134 @@ private fun TravelScreen(c: Controller) = ScreenColumn {
         else -> words(activity.lastReason) ?: ""
     }
     if (state.isNotEmpty()) Text(state, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/**
+ * The full dashboard's watch-only parts: the game view, every instrument, what Wingman is doing and
+ * today's NPC tally. The image is fetched only while this screen is open (about 0.5 MB a second).
+ */
+@Composable
+private fun LiveScreen(c: Controller, client: WingmanClient) {
+    var frame by remember { mutableStateOf<LiveFrame?>(null) }
+    var image by remember { mutableStateOf<Bitmap?>(null) }
+    var stats by remember { mutableStateOf<NpcStats?>(null) }
+    var zoomed by remember { mutableStateOf(false) }
+    // When the shown frame arrived, by this phone's clock, so its age keeps counting if fetching stalls.
+    var unanswered by remember { mutableStateOf(false) }
+    var receivedAt by remember { mutableStateOf(0L) }
+    var now by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(Unit) { while (true) { now = SystemClock.elapsedRealtime(); delay(500) } }
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(client) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            launch { while (true) { stats = client.npcStats(); delay(15_000) } }
+            while (true) {
+                val got = client.liveFrame()
+                unanswered = got == null
+                got?.let { (f, b) ->
+                    if (f.sequence != frame?.sequence) receivedAt = SystemClock.elapsedRealtime()
+                    frame = f
+                    if (b != null) image = b
+                }
+                delay(1000)
+            }
+        }
+    }
+    ScreenColumn {
+        Card(Modifier.fillMaxWidth().testTag("game-view")) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black).clickable(enabled = image != null) { zoomed = true },
+                contentAlignment = Alignment.Center) {
+                image?.let { Image(it.asImageBitmap(), "Game view", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                    ?: Text("Waiting for the game image.", color = Color.Gray, fontSize = 13.sp)
+            }
+            val f = frame
+            val age = f?.ageSeconds?.let { it + (now - receivedAt) / 1000.0 }
+            val current = !unanswered && f?.fresh == true && age != null && age < 5
+            val line = when {
+                unanswered -> "No answer from Wingman" + (age?.let { " · last frame %.0f s old".format(it) } ?: "")
+                f == null -> "Connecting…"
+                f.imagePath == null -> words(f.reason) ?: "No captured frame."
+                else -> "Frame #${f.sequence ?: "?"} · ${age?.let { "%.0f s old".format(it) } ?: "age unknown"}" +
+                    if (current) "" else " · not current"
+            }
+            Text(line + if (image != null) " · tap to zoom" else "", fontSize = 12.sp,
+                color = if (current) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFFE0A050),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).testTag("frame-age"))
+        }
+        Instruments(c.panel)
+        Doing(c.panel)
+        stats?.let { NpcTally(it) }
+    }
+    if (zoomed) image?.let { ZoomedView(it) { zoomed = false } }
+}
+
+@Composable
+private fun Instruments(panel: Panel) {
+    val t = panel.target
+    val s = panel.ship
+    fun pair(a: Double?, b: Double?) = if (a == null) "—" else if (b == null) "%,d".format(a.toInt()) else "%,d / %,d".format(a.toInt(), b.toInt())
+    Card(Modifier.fillMaxWidth().testTag("instruments")) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row {
+                Stat(t.kind?.replaceFirstChar { it.uppercase() }?.let { "Target · $it" } ?: "Target", t.distance?.let { "%,d m".format(it.toInt()) } ?: "None", Modifier.weight(1f))
+                Stat("Target HP", pair(t.hp, t.hpMax), Modifier.weight(1f))
+            }
+            Row {
+                Stat("Hull", pair(s.hull, s.hullMax), Modifier.weight(1f))
+                Stat("Energy", pair(s.energy, s.energyMax), Modifier.weight(1f))
+            }
+            Row { Stat("Speed", s.speed?.let { "${it.toInt()} m/s" } ?: "—", Modifier.weight(1f)) }
+        }
+    }
+}
+
+@Composable
+private fun Doing(panel: Panel) {
+    val active = panel.active
+    val r = active?.let { panel.routines[it] }
+    Card(Modifier.fillMaxWidth().testTag("doing")) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Wingman", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(active?.let { labelOf(it) } ?: "Nothing running", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            r?.phase?.let { Text("Phase: ${words(it)}", fontSize = 13.sp) }
+            r?.processing?.let { Text(it, fontSize = 13.sp) }
+            r?.step?.let { Text("Step: ${words(it)}", fontSize = 13.sp) }
+            // The last finished routine's outcome, when nothing runs now.
+            if (active == null) panel.routines.values.firstNotNullOfOrNull { it.resultReason?.let { why -> it.name to why } }?.let { (name, why) ->
+                Text("Last: ${labelOf(name)} · ${words(why)}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NpcTally(s: NpcStats) {
+    Card(Modifier.fillMaxWidth().testTag("npc-stats")) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("NPC fights today", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row {
+                Stat("Kills", s.kills.toString(), Modifier.weight(1f))
+                Stat("Runs", s.runs.toString(), Modifier.weight(1f))
+                Stat("Time", "${s.minutes} min", Modifier.weight(1f))
+            }
+            if (s.lastKills != null) Text("Last run: ${s.lastKills} kills in ${s.lastMinutes} min", fontSize = 13.sp)
+        }
+    }
+}
+
+/** The game view full screen: pinch to zoom, drag to pan, tap to close. */
+@Composable
+private fun ZoomedView(image: Bitmap, onClose: () -> Unit) {
+    var scale by remember { mutableStateOf(1f) }
+    var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)
+            .pointerInput(Unit) { detectTransformGestures { _, pan, zoom, _ -> scale = (scale * zoom).coerceIn(1f, 6f); offset += pan } }
+            .clickable(onClick = onClose).testTag("zoomed"), contentAlignment = Alignment.Center) {
+            Image(image.asImageBitmap(), "Game view", Modifier.fillMaxWidth()
+                .graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y), contentScale = ContentScale.Fit)
+        }
+    }
 }
 
 @Composable

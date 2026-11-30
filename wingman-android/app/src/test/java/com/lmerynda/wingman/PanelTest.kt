@@ -60,5 +60,28 @@ class PanelTest {
         assertEquals("Pick at least one resource to mine.", readiness(Panel.EMPTY, Toggle.AUTO_MINE, Mode.MINING, emptySet()).why)
         assertEquals("Needs a still view and at least half the hull.", words("fresh_stopped_scene_with_half_hull_required"))
         assertEquals("Some new reason.", words("some_new_reason"))
+        assertEquals("Hostile near: blue enemy at 2427 m", words("hostile_near: blue enemy at 2427 m"))
+    }
+
+    private val watch = JSONObject(javaClass.classLoader!!.getResource("live-watch.json").readText())
+
+    @Test fun `the selected target reads with its kind, range and HP`() {
+        assertEquals(Target("asteroid", 1593.0, 5810.0, 5810.0), panel.target)
+        assertEquals(Target.NONE, Target.parse(JSONObject().put("present", false)))
+    }
+
+    @Test fun `a live frame names its image and age, and a missing one says why`() {
+        val f = LiveFrame.parse(watch.getJSONObject("live_frame"))
+        assertEquals("/api/live-image?identity=150fc688b5a74089ad1caa3281abb78e&version=4667", f.imagePath)
+        assertEquals(listOf<Any?>(4667L, 0.344, true), listOf(f.sequence, f.ageSeconds, f.fresh))
+        val none = LiveFrame.parse(watch.getJSONObject("no_frame"))
+        assertNull(none.imagePath)
+        assertEquals("Native live frame provider unavailable.", words(none.reason))
+    }
+
+    @Test fun `npc stats read as today's kills, runs and minutes`() {
+        assertEquals(NpcStats(runs = 9, kills = 31, engaged = 142, minutes = 51, lastKills = 13, lastMinutes = 21),
+            NpcStats.parse(watch.getJSONObject("npc_stats")))
+        assertNull(NpcStats.parse(JSONObject()))
     }
 }

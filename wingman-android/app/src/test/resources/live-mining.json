@@ -217,6 +217,39 @@
     "unit": "energy",
     "display_only": true
    }
+  },
+  "target": {
+   "present": true,
+   "reason": null,
+   "input_authorized": false,
+   "current_hp": {
+    "value": 5810,
+    "usable": true,
+    "reason": null,
+    "unit": "hp",
+    "display_only": true
+   },
+   "max_hp": {
+    "value": 5810,
+    "usable": true,
+    "reason": null,
+    "unit": "hp",
+    "display_only": true
+   },
+   "distance": {
+    "value": 1593,
+    "usable": true,
+    "reason": null,
+    "unit": "m",
+    "display_only": true
+   },
+   "kind": {
+    "value": "asteroid",
+    "usable": true,
+    "reason": null,
+    "unit": null,
+    "display_only": true
+   }
   }
  },
  "activity": {

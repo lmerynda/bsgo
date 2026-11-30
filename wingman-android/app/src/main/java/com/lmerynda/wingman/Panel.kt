@@ -19,6 +19,7 @@ data class Panel(
     val visibleToken: String?,
     val targetToken: String?,
     val ship: Ship,
+    val target: Target,
     val resources: Set<String>,
     val autoRepair: Boolean,
     val ammoRestock: Boolean,
@@ -34,7 +35,7 @@ data class Panel(
 
     companion object {
         val EMPTY = Panel(false, "no answer yet", Control(false, null, false, null), null, true, false,
-            emptyMap(), null, null, Ship(null, null, null, null, null), emptySet(), true, false, Activity.EMPTY)
+            emptyMap(), null, null, Ship(null, null, null, null, null), Target.NONE, emptySet(), true, false, Activity.EMPTY)
 
         fun parse(startup: JSONObject?, actions: JSONObject?, game: JSONObject?, activity: JSONObject?): Panel {
             val c = actions?.optJSONObject("action_control") ?: startup?.optJSONObject("action_control")
@@ -58,6 +59,7 @@ data class Panel(
                 visibleToken = freshToken(actions?.optJSONObject("visible_assessment_context"), now),
                 targetToken = freshToken(actions?.optJSONObject("assessment_context"), now),
                 ship = Ship.parse(game?.optJSONObject("ship")),
+                target = Target.parse(game?.optJSONObject("target")),
                 resources = actions?.optJSONArray("mining_resources").strings().toSet(),
                 autoRepair = actions?.optBoolean("auto_repair", true) ?: true,
                 ammoRestock = actions?.optBoolean("ammo_restock", false) ?: false,
@@ -101,11 +103,43 @@ data class Ship(val hull: Double?, val hullMax: Double?, val energy: Double?, va
     val hullPercent: Int? get() = if (hull != null && hullMax != null && hullMax > 0) (100 * hull / hullMax).toInt() else null
 
     companion object {
-        fun parse(o: JSONObject?): Ship {
-            fun value(name: String): Double? = o?.optJSONObject(name)?.let {
-                if (it.optBoolean("usable") && !it.isNull("value")) it.optDouble("value").takeIf { v -> !v.isNaN() } else null
-            }
-            return Ship(value("hull_current"), value("hull_max"), value("energy_current"), value("energy_max"), value("speed"))
+        fun parse(o: JSONObject?) = Ship(o.reading("hull_current"), o.reading("hull_max"), o.reading("energy_current"),
+            o.reading("energy_max"), o.reading("speed"))
+    }
+}
+
+/** The selected target as the HUD reads it (/api/game-state target), or none. */
+data class Target(val kind: String?, val distance: Double?, val hp: Double?, val hpMax: Double?) {
+    companion object {
+        val NONE = Target(null, null, null, null)
+
+        fun parse(o: JSONObject?): Target = if (o?.optBoolean("present") != true) NONE else Target(
+            kind = o.optJSONObject("kind")?.takeIf { it.optBoolean("usable") }?.strOrNull("value"),
+            distance = o.reading("distance"), hp = o.reading("current_hp"), hpMax = o.reading("max_hp"))
+    }
+}
+
+/** The newest game capture (/api/live-frame): where to fetch it and how old it is. */
+data class LiveFrame(val imagePath: String?, val sequence: Long?, val ageSeconds: Double?, val fresh: Boolean, val reason: String?) {
+    companion object {
+        fun parse(o: JSONObject?) = LiveFrame(
+            imagePath = o?.takeIf { it.optBoolean("available") }?.strOrNull("image_url"),
+            sequence = o?.optLong("acquisition_sequence", -1)?.takeIf { it >= 0 },
+            ageSeconds = o?.optDouble("age_seconds", Double.NaN)?.takeIf { !it.isNaN() },
+            fresh = o?.optBoolean("fresh") == true,
+            reason = o?.strOrNull("reason"),
+        )
+    }
+}
+
+/** Today's NPC fights (/api/npc-stats): totals and the last run. */
+data class NpcStats(val runs: Int, val kills: Int, val engaged: Int, val minutes: Int, val lastKills: Int?, val lastMinutes: Int?) {
+    companion object {
+        fun parse(o: JSONObject?): NpcStats? {
+            if (o == null || !o.has("kills")) return null
+            val last = o.optJSONObject("last_run")
+            return NpcStats(o.optInt("runs"), o.optInt("kills"), o.optInt("engaged"), (o.optDouble("seconds", 0.0) / 60).toInt(),
+                last?.optInt("kills"), last?.let { (it.optDouble("seconds", 0.0) / 60).toInt() })
         }
     }
 }
@@ -130,6 +164,11 @@ data class Activity(
             )
         }
     }
+}
+
+/** A HUD reading the server marks usable, or null. */
+internal fun JSONObject?.reading(name: String): Double? = this?.optJSONObject(name)?.let {
+    if (it.optBoolean("usable") && !it.isNull("value")) it.optDouble("value").takeIf { v -> !v.isNaN() } else null
 }
 
 internal fun JSONObject.strOrNull(name: String): String? = if (isNull(name)) null else optString(name).ifEmpty { null }

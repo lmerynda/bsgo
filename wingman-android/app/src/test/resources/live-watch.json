@@ -1,0 +1,45 @@
+{
+ "live_frame": {
+  "available": true,
+  "identity": "150fc688b5a74089ad1caa3281abb78e",
+  "version": 4667,
+  "image_url": "/api/live-image?identity=150fc688b5a74089ad1caa3281abb78e&version=4667",
+  "status": "current",
+  "fresh": true,
+  "connected": true,
+  "reason": null,
+  "acquired_at": 80445.843,
+  "age_seconds": 0.344,
+  "acquisition_sequence": 4667,
+  "frame_size": [
+   2560,
+   1440
+  ]
+ },
+ "no_frame": {
+  "available": false,
+  "image_url": null,
+  "fresh": false,
+  "reason": "native_live_frame_provider_unavailable",
+  "acquired_at": null,
+  "age_seconds": null,
+  "frame_size": null
+ },
+ "npc_stats": {
+  "date": "2026-11-29",
+  "runs": 9,
+  "kills": 31,
+  "bursts": 209,
+  "engaged": 142,
+  "skipped": 461,
+  "seconds": 3089.1,
+  "last_run": {
+   "bursts": 87,
+   "ended": true,
+   "engaged": 71,
+   "kills": 13,
+   "seconds": 1292.4,
+   "skipped": 191
+  }
+ }
+}
