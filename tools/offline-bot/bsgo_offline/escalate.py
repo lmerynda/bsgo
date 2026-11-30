@@ -6,7 +6,7 @@ session (`claude --bg`, the user's own sign-in) started in the repo, so it follo
 the project memory and auto mode's checks. It investigates, fixes Wingman, and may start the
 routine again. `claude agents` lists these sessions, and `claude attach <id>` opens one.
 
-Never handed over: a stop or pause by the user, and endings by threat or death (no code fixes
+Never handed over: a stop by the user, and endings by threat or death (no code fixes
 an overrun sector, and a restart there loses the ship). A cooldown per routine and a daily
 count keep a fail-fix-restart-fail loop from running on. While one hand-over is still
 working, the next failure waits for the next one.

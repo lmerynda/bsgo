@@ -26,7 +26,7 @@ function el(id){return elements[id]||=new Element('div',id);}
 for(const [action,key] of [['scan_view','F9'],['approach','F10'],['auto_scan','F11'],['npc_fight','F9'],['scan_field',''],['auto_mine',''],['spectris_farm','F9']]){
   const b=el('k-'+action),label=new Element('span'),kbd=new Element('kbd'),small=new Element('small');
   label.className='label';kbd.own=key;b.children=[label,kbd,small];}
-{const b=el('k-pause'),label=new Element('span'),kbd=new Element('kbd');label.className='label';kbd.own='F8';b.children=[label,kbd];}
+{const b=el('k-stop-everything'),label=new Element('span'),kbd=new Element('kbd');label.className='label';kbd.own='F8';b.children=[label,kbd];}
 for(const id of ['c-safe','c-corridor','c-heading','c-point'])el(id).tag='input';
 for(const step of ['select','check','fire','watch','pause']){const li=new Element('li');li.dataset.step=step;el('npc-loop').children.push(li);}
 const loopNow=()=>el('npc-loop').children.filter(li=>li.classes.has('now')).map(li=>li.dataset.step);
@@ -46,8 +46,6 @@ async function fakeFetch(url,options={}){
     if(url==='/api/auto-repair'){S.actions={...S.actions,auto_repair:body.enabled};
       return {json:async()=>({accepted:true,enabled:body.enabled})};}
     const reply=S.replies[body.action]||{accepted:true};
-    if(body.action==='enable_manual_actions' && reply.accepted){S.startup={...S.startup,action_control:{enabled:true,paused:false}};
-      if(S.actions)S.actions={...S.actions,paused:false};}
     return {json:async()=>reply};}
   const row={'/api/startup':S.startup,'/api/manual-actions':S.actions,'/api/dock':S.dock,'/api/game-state':S.game,'/api/npc-farm':S.npc,'/api/today':S.today}[url];
   if(row===undefined)throw new Error('unexpected '+url);
@@ -68,10 +66,10 @@ const small=action=>el('k-'+action).querySelector('small').textContent;
 const pressed=action=>el('k-'+action).attrs['aria-pressed'];
 
 // Fixtures
-const connected=(control={enabled:true,paused:false})=>({phase:'connected',retry_available:false,
-  game:{startup_layout:{control_supported:true},client_size:[2560,1440]},features:{mining:{enabled:true}},action_control:control});
+const connected=()=>({phase:'connected',retry_available:false,
+  game:{startup_layout:{control_supported:true},client_size:[2560,1440]},features:{mining:{enabled:true}}});
 const idleRoutine={available:true,ready:true,active:false};
-const readyActions=(extra={})=>({actual_mode:'manual',mode_pending:false,paused:false,server_monotonic:100,
+const readyActions=(extra={})=>({actual_mode:'manual',mode_pending:false,server_monotonic:100,
   ownership:{owner:null,state:'idle'},
   visible_assessment_context:{token:'vis-1',context_key:'scene-A',expires_at:115},
   assessment_context:{token:'tgt-1',context_key:'portrait-A',expires_at:115,wheel_point:[1200,700]},
@@ -79,8 +77,8 @@ const readyActions=(extra={})=>({actual_mode:'manual',mode_pending:false,paused:
 async function boot(startup,actions){S.startup=startup;S.actions=actions;vm.runInContext(script,ctx);await flush();}
 
 const scenarios={
-  async stop_movement_sends_one_brake_request_while_paused(){
-    await boot(connected({enabled:false,paused:true}),readyActions({paused:true}));
+  async stop_movement_sends_one_brake_request(){
+    await boot(connected(),readyActions());
     S.replies.stop_movement={accepted:true,reason:'stop_movement_sent'};
     assert.equal(el('k-stop-movement').disabled,false);
     await click('k-stop-movement');
@@ -164,10 +162,10 @@ const scenarios={
     for(const a of ['scan_view','approach','auto_scan','scan_field','auto_mine']) assert.equal(el('k-'+a).hidden,true,a);
     assert.equal(el('minepick').hidden,true);assert.equal(el('checksec').hidden,true);assert.equal(el('findsec').hidden,true);
     assert.equal(el('npcsec').hidden,true);
-    assert.equal(el('k-spectris_farm').hidden,false);assert.equal(el('farmpick').hidden,false);assert.equal(el('k-pause').hidden,false);
+    assert.equal(el('k-spectris_farm').hidden,false);assert.equal(el('farmpick').hidden,false);assert.equal(el('k-stop-everything').hidden,false);
     assert.equal(el('graphsec').hidden,false);assert.equal(el('graph-title').textContent,'Spectris farm loop');
     assert.equal(status().line,'Press F9 to start Spectris farm.');
-    assert.equal(el('hotkeys').textContent,'F8 pause · F9 Spectris farm work in game');
+    assert.equal(el('hotkeys').textContent,'F8 stop everything · F9 Spectris farm work in game');
     // F10 is an asteroid key here; F9 starts the farm.
     S.dock.hotkeys.sequence+=1;S.dock.hotkeys.last={sequence:S.dock.hotkeys.sequence,action:'approach',key:'F10'};await poll();
     assert.equal(starts().length,0);assert.match(status().notice,/^F10 is an asteroid-mining key/);
@@ -239,7 +237,7 @@ const scenarios={
     assert.deepEqual(['Tylium','Water','Titanium'].map(r=>el('r-'+r).checked),[false,true,true]);
   },
   async status_not_connected(){
-    await boot({phase:'not_connected',retry_available:true,reason:'game_connection_not_attached',action_control:{enabled:false}},{routines:{}});
+    await boot({phase:'not_connected',retry_available:true,reason:'game_connection_not_attached'},{routines:{}});
     let s=status();assert.equal(s.title,'Waiting for game');assert.equal(s.act,'Find game window');assert.equal(s.line,'The game is not connected.');
     assert.equal(small('scan_view'),'Waiting for the game.');assert.equal(el('checksec').hidden,true);
     await click('stateaction');
@@ -247,20 +245,20 @@ const scenarios={
     S.startup={...S.startup,retry_available:false};await poll();assert.equal(status().act,null);
   },
   async status_connecting(){
-    await boot({phase:'connecting',retry_available:true,action_control:{enabled:false}},{routines:{}});
+    await boot({phase:'connecting',retry_available:true},{routines:{}});
     const s=status();assert.equal(s.title,'Finding the game…');assert.equal(s.act,null);assert.equal(posts.length,0);
   },
   async status_unsupported_layout(){
-    const startup=connected({enabled:false,paused:true,acknowledgment_token:'ack-1'});
+    const startup=connected();
     startup.game={startup_layout:{control_supported:false},client_size:[1920,1080]};
-    await boot(startup,readyActions({paused:true}));
+    await boot(startup,readyActions());
     const s=status();assert.equal(s.title,'Unknown resolution');assert.equal(s.act,'Fit game to 2560 × 1440');
     assert.match(s.line,/^Unknown resolution: the game window is 1920 × 1080/);
     assert.equal(small('scan_view'),'Unknown resolution 1920 × 1080: Actions need the game at 2560 × 1440.');assert.equal(el('checksec').hidden,true);
     assert.equal(el('rows').textContent,'Asteroids you scan will be listed here.');
     assert.equal(posts.length,0,'polling never resizes the game');
     await click('stateaction');
-    assert.deepEqual(posts,[{url:'/api/startup',body:{action:'fit_game_window'}}],'fit never enables actions');
+    assert.deepEqual(posts,[{url:'/api/startup',body:{action:'fit_game_window'}}],'fit only resizes the game');
   },
   async other_sizes_calibrate_then_run_scaled_routines(){
     // The startup calibration measures the HUD scale; routines with scaled readers
@@ -288,29 +286,19 @@ const scenarios={
     posts.length=0;await click('fitlink');
     assert.deepEqual(posts,[{url:'/api/startup',body:{action:'fit_game_window'}}]);
   },
-  async status_paused_and_enable(){
-    // A normal session pause needs no separate Enable: the first start press lifts it.
-    await boot(connected({enabled:false,paused:true,acknowledgment_token:'ack-7'}),readyActions({paused:true}));
+  async first_start_press_starts(){
+    // A connected game is ready at once: the first press is the start request, nothing before it.
+    await boot(connected(),readyActions());
     for(let i=0;i<3;i++)await poll();
-    assert.equal(posts.length,0,'polling must never enable actions');
-    let s=status();assert.equal(s.title,'Ready');assert.equal(s.act,null);assert.match(s.line,/F11 to auto-scan/);
+    assert.equal(posts.length,0,'polling never posts');
+    const s=status();assert.equal(s.title,'Ready');assert.equal(s.act,null);assert.match(s.line,/F11 to auto-scan/);
     assert.equal(small('auto_scan'),'Ready');
     await click('k-auto_scan');
-    assert.deepEqual(posts,[{url:'/api/startup',body:{action:'enable_manual_actions',acknowledgment_token:'ack-7'}},
-      {url:'/api/manual-actions',body:{action:'start',routine:'auto_scan_selected',
+    assert.deepEqual(posts,[{url:'/api/manual-actions',body:{action:'start',routine:'auto_scan_selected',
         request:{assessment_token:'tgt-1',supervisor_assessment:{safe_stopped_scene:true}}}}]);
-    // A refused Enable never starts anything.
-    posts.length=0;S.startup=connected({enabled:false,paused:true,acknowledgment_token:'ack-8'});S.actions=readyActions({paused:true});
-    S.replies.enable_manual_actions={accepted:false,reason:'pause_marker_changed_refresh_acknowledgment'};await poll();
-    await click('k-scan_view');assert.equal(starts().length,0);delete S.replies.enable_manual_actions;
-    // An external pause switch still needs an explicit Enable.
-    posts.length=0;S.startup=connected({enabled:false,paused:true,acknowledgment_token:'ack-9',global_pause_present:true});await poll();
-    s=status();assert.equal(s.title,'Actions paused');assert.equal(s.act,'Enable actions');
-    await click('k-scan_view');assert.equal(posts.length,0);assert.equal(status().notice,'A pause switch is on. Use Enable actions.');
-    await click('stateaction');
-    assert.deepEqual(posts,[{url:'/api/startup',body:{action:'enable_manual_actions',acknowledgment_token:'ack-9'}}]);
-    S.startup=connected({enabled:false,paused:true,acknowledgment_token:null,global_pause_present:true});await poll();
-    s=status();assert.equal(s.act,'Enable actions');assert.equal(s.actDisabled,true);
+    // A refused start shows the server's reason on the switch's notice.
+    posts.length=0;S.replies.start={accepted:false,reason:'input_owner_busy'};
+    await click('k-auto_scan');assert.equal(status().notice,'Another action is still running.');delete S.replies.start;
   },
   async status_ready_and_active(){
     await boot(connected(),readyActions());
@@ -358,14 +346,14 @@ const scenarios={
     assert.equal(el('m-npc').attrs['aria-pressed'],'true');assert.equal(el('m-mining').attrs['aria-pressed'],'false');
     assert.equal(el('c-safe').checked,false,'switching clears scene checks');
     for(const a of ['scan_view','approach','auto_scan']) assert.equal(el('k-'+a).hidden,true);
-    assert.equal(el('k-pause').hidden,false,'F8 pause stays');
+    assert.equal(el('k-stop-everything').hidden,false,'Stop everything stays');
     assert.equal(el('checksec').hidden,true);assert.equal(el('findsec').hidden,true);assert.equal(el('npcsec').hidden,false);
     assert.equal(status().title,'Ready');assert.equal(small('npc_fight'),'Ready');
     assert.deepEqual(loopNow(),[],'idle loop has no active step');assert.equal(el('loop-stats').textContent,'Not running.');
     // Mining hotkeys are neither claimed nor started in NPC mode; F8 still works.
     S.dock.hotkeys.sequence+=1;S.dock.hotkeys.last={sequence:S.dock.hotkeys.sequence,action:'approach',key:'F10'};await poll();
     assert.equal(posts.length,0,'F10 is neither claimed nor started');assert.match(status().notice,/^F10 is an asteroid-mining key/);
-    await press('pause');assert.equal(status().notice,'Paused with F8.');
+    await press('stop_everything');assert.equal(status().notice,'F8: stopping everything.');
     // F9 in NPC mode is Auto-fight: claimed, then started with no scene token.
     await press('scan_view');
     assert.deepEqual(posts.slice(-2),[{url:'/api/dock',body:{action:'claim_hotkey',sequence:S.dock.hotkeys.sequence}},
@@ -406,16 +394,7 @@ const scenarios={
     S.actions=running({step:'pause',skipped:4,checked:true,last:{fire:false,reason:'no_squad_targets'}});await poll();
     assert.equal(el('loop-check').textContent,'No squadmate has a target');
     await press('scan_view');assert.deepEqual(posts.at(-1),{url:'/api/manual-actions',body:{action:'stop',routine:'npc_fight',source:'F9'}});
-    // A paused session: one press enables, then starts Auto-fight.
-    S.actions=readyActions({paused:true});S.startup=connected({enabled:false,paused:true,acknowledgment_token:'a'});await poll();
-    await click('k-npc_fight');
-    assert.deepEqual(posts.slice(-2),[{url:'/api/startup',body:{action:'enable_manual_actions',acknowledgment_token:'a'}},
-      {url:'/api/manual-actions',body:{action:'start',routine:'npc_fight',request:{}}}]);
-    // An external pause switch is never lifted by a start press.
-    S.startup=connected({enabled:false,paused:true,acknowledgment_token:'b',global_pause_present:true});S.actions=readyActions({paused:true});await poll();
-    const before=posts.length;await click('k-npc_fight');assert.equal(posts.length,before);
-    assert.equal(status().notice,'A pause switch is on. Use Enable actions.');
-    S.actions=readyActions();S.startup=connected();await poll();
+    S.actions=readyActions();await poll();
     // Back to mining restores the keys.
     await click('m-mining');assert.equal(el('k-approach').hidden,false);assert.equal(el('npcsec').hidden,true);
     // A running mining routine blocks switching to NPC.
@@ -528,8 +507,8 @@ const scenarios={
     assert.equal(el('c-safe').checked,true,'an unclaimed press leaves this panel untouched');
     delete S.replies.claim_hotkey;
     // F8 shows a notice and clears checks, never POSTing a start.
-    const before=posts.length;tick('c-safe');await press('pause');
-    assert.equal(posts.length,before);assert.equal(status().notice,'Paused with F8.');assert.equal(el('c-safe').checked,false);
+    const before=posts.length;tick('c-safe');await press('stop_everything');
+    assert.equal(posts.length,before);assert.equal(status().notice,'F8: stopping everything.');assert.equal(el('c-safe').checked,false);
     // A press arriving with a scene change binds the new scene, never the old token.
     S.actions=readyActions({visible_assessment_context:{token:'vis-2',context_key:'scene-B',expires_at:130},
       assessment_context:{token:'tgt-2',context_key:'portrait-B',expires_at:130,wheel_point:[1,2]}});
@@ -539,10 +518,10 @@ const scenarios={
     assert.equal(starts().length,2);await press('scan_view');
     assert.deepEqual(starts().map(p=>p.body.request.assessment_token),['vis-1','vis-2','vis-2']);
   },
-  async pause_button(){
-    await boot(connected(),readyActions());tick('c-safe');await click('k-pause');
-    assert.deepEqual(posts,[{url:'/api/startup',body:{action:'pause_manual_actions',source:'panel'}}]);
-    assert.equal(el('c-safe').checked,false);assert.match(status().notice,/^Paused/);
+  async stop_everything_button(){
+    await boot(connected(),readyActions());tick('c-safe');await click('k-stop-everything');
+    assert.deepEqual(posts,[{url:'/api/startup',body:{action:'stop_everything',source:'panel'}}]);
+    assert.equal(el('c-safe').checked,false);assert.equal(status().notice,'Stopping everything.');
   },
   async readings_unknown_show_dash(){
     const no={value:null,usable:false,reason:'image_stale'},zero={value:0,usable:false,reason:'recognition_rejected'};

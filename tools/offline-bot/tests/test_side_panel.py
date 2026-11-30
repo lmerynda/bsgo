@@ -158,14 +158,15 @@ class FollowerTests(unittest.TestCase):
 
 
 class HotkeyTests(unittest.TestCase):
-    def test_f8_pauses_in_the_core_and_other_keys_are_only_requests(self):
-        events, pause = HotkeyEvents(clock=lambda: 5.), Mock(return_value={"reason": "manual_actions_paused"})
-        hotkeys = GlobalHotkeys(events, pause, user32=object())
-        self.assertEqual(hotkeys.handle("F8")["outcome"], "manual_actions_paused")
-        pause.assert_called_once_with()
+    def test_f8_stops_everything_in_the_core_and_other_keys_are_only_requests(self):
+        events, stop_everything = HotkeyEvents(clock=lambda: 5.), Mock(return_value={"reason": "stopping"})
+        hotkeys = GlobalHotkeys(events, stop_everything, user32=object())
+        pressed = hotkeys.handle("F8")
+        self.assertEqual((pressed["action"], pressed["outcome"]), ("stop_everything", "stopping"))
+        stop_everything.assert_called_once_with()
         last = hotkeys.handle("F9")
         self.assertEqual((last["sequence"], last["action"], last["outcome"]), (2, "scan_view", None))
-        self.assertEqual(pause.call_count, 1)
+        self.assertEqual(stop_everything.call_count, 1)
         self.assertEqual(events.snapshot()["sequence"], 2)
 
     def test_each_press_is_claimed_by_exactly_one_panel(self):
@@ -182,18 +183,18 @@ class HotkeyTests(unittest.TestCase):
         for bad in (True, "2", None):
             self.assertFalse(events.claim(bad)["accepted"])
 
-    def test_failing_pause_is_reported_not_raised(self):
+    def test_failing_stop_everything_is_reported_not_raised(self):
         hotkeys = GlobalHotkeys(HotkeyEvents(), Mock(side_effect=RuntimeError("x")), user32=object())
-        self.assertEqual(hotkeys.handle("F8")["outcome"], "pause_failed:RuntimeError")
+        self.assertEqual(hotkeys.handle("F8")["outcome"], "stop_everything_failed:RuntimeError")
 
 
 class RouteTests(unittest.TestCase):
-    def test_dock_page_and_state_are_served_and_hotkey_pause_uses_startup(self):
+    def test_dock_page_and_state_are_served_and_f8_stops_everything(self):
         with scratch_directory() as directory:
             panel = SidePanel(directory / "profile", follower=Mock(last={"mode": "beside_right"}))
             launcher = Mock()
-            launcher.pause_actions.return_value = {"accepted": True, "reason": "manual_actions_paused"}
-            server = make_server(directory, 0, startup_adapter=launcher, dock_adapter=panel)
+            launcher.stop_everything.return_value = {"accepted": True, "reason": "stopping"}
+            server = make_server(directory, 0, action_adapter=launcher, startup_adapter=launcher, dock_adapter=panel)
             thread = Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
@@ -219,8 +220,8 @@ class RouteTests(unittest.TestCase):
                 launcher.today_snapshot.return_value = {"day": "2026-11-29", "npc": {"kills": 9}}
                 with urlopen(base + "/api/today", timeout=3) as response:
                     self.assertEqual(json.load(response), {"day": "2026-11-29", "npc": {"kills": 9}})
-                self.assertTrue(server.hotkey_pause()["accepted"])
-                launcher.pause_actions.assert_called_once_with("pause (F8)")
+                self.assertTrue(server.hotkey_stop_everything()["accepted"])
+                launcher.stop_everything.assert_called_once_with("stop everything (F8)")
             finally:
                 server.shutdown()
                 server.server_close()

@@ -123,11 +123,9 @@ def read(path):
 RUN_END = "run_ended"
 
 # A run's stop request is its cancel file's text, written once by whoever stopped it first:
-#   "explicit stop: <source>"  the user (panel switch, F9, cli, pause (F8), stop movement)
-#   "paused: <pause reason>"   the pause watch; the user's pause or pause switch, else Wingman
+#   "explicit stop: <source>"  the user (panel switch, F9, cli, stop everything (F8), stop movement)
 #   "auto stop: <cause>"       Wingman itself (the dashboard session ended, a driver failed)
-USER_STOP, PAUSED, AUTO_STOP = "explicit stop: ", "paused: ", "auto stop: "
-USER_PAUSES = ("session_paused", "mining_pause_marker_present", "mining_pause_marker_changed")
+USER_STOP, AUTO_STOP = "explicit stop: ", "auto stop: "
 
 # Endings where Windows, not the game, got in the way: another window took the front or covered
 # the game, or Windows dropped part of an input (live 2026-11-29: Auto-mine ended on "SendInput
@@ -150,10 +148,6 @@ def classify(stopped_by, reason=None):
     text = (stopped_by or "").strip()
     if text.startswith(USER_STOP):
         return "manual", text[len(USER_STOP):] or "unknown"
-    if text.startswith(PAUSED):
-        why = text[len(PAUSED):]
-        return ("manual", "pause switch" if why.startswith("mining_pause_marker") else "pause") \
-            if why in USER_PAUSES else ("auto", "pause: " + why)
     if text.startswith(AUTO_STOP):
         return "auto", text[len(AUTO_STOP):] or "unknown"
     if text:
@@ -177,7 +171,7 @@ def why(rows, before=40):
         lifecycle = [row for row in window[:-before] if row.get("source") in
                      ("launcher", "session", "controller", "hotkeys")]
         window = lifecycle + window[-before:]
-    # After the end: how the session went on (a closed controller, a pause) up to the next run.
+    # After the end: how the session went on (a closed controller, a stop) up to the next run.
     after = []
     for row in rows[end + 1:]:
         if row.get("kind") == "run_arming":

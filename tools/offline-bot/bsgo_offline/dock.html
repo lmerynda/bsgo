@@ -170,7 +170,7 @@
 
   <section class="sec">
     <div class="keys" id="mainkeys">
-      <button class="key stop" id="k-pause"><span class="label">Pause everything</span><kbd>F8</kbd></button>
+      <button class="key stop" id="k-stop-everything"><span class="label">Stop everything</span><kbd>F8</kbd></button>
       <button class="key" id="k-stop-movement" type="button" disabled><span class="label">Stop movement</span><kbd>PgDn</kbd></button>
       <button class="key toggle" aria-pressed="false" id="k-scan_view"><span class="label">Scan this view</span><kbd>F9</kbd><small></small></button>
       <button class="key toggle" aria-pressed="false" id="k-approach"><span class="label">Approach target</span><kbd>F10</kbd><small></small></button>
@@ -306,19 +306,17 @@ const LABEL={npc_fight:'Auto-fight',scan_nearby_unscanned:'Scanning this view',a
 const WORDS={
   game_connection_not_attached:'The game is not connected.',controller_not_attached:'The game is not connected.',
   game_client_dimensions_not_control_validated:'Actions need the game at 2560 × 1440.',
-  mining_feature_disabled:'Mining is turned off.',manual_actions_paused:'Actions are paused.',
+  mining_feature_disabled:'Mining is turned off.',
   input_owner_busy:'Another action is still running.',manual_mode_required:'Switch to Assist first.',
   routine_not_ready:'Not ready yet.',routine_not_active:'That action is not running.',
-  session_paused:'Actions are paused.',operator_pause:'Paused by you.',
   fresh_healthy_image_not_available:'Waiting for a fresh game image.',
   selected_target_card_unverified:'No asteroid selected.',target_reading_unverified:'Target card not readable.',
   current_image_unavailable:'No game image yet.',image_stale:'Game image is old.',
   cancel_requested:'Stopped.',view_changed_restart_scan:'The view moved; scan again.',
   fresh_stopped_scene_with_half_hull_required:'Needs a still view and at least half the hull.',
-  manual_actions_already_paused:'Already paused.',manual_actions_paused_ack:'Paused.',
   stop_movement_sent:'Page Down sent. Check ship speed.',
   stopping_navigation:'Stopping navigation and braking.',
-  stop_movement_input_busy:'Pause the current routine to free input, then tap Stop movement.',
+  stop_movement_input_busy:'Stop the current routine to free input, then tap Stop movement.',
   stop_movement_unavailable:'Stop movement is unavailable.',
   stop_movement_key_not_delivered:'Page Down did not reach the game.',
   waiting_for_game_focus:'Click into the game window to let it start.',
@@ -365,7 +363,6 @@ async function post(url,body){ const c=new AbortController(); const t=setTimeout
 
 /* ---------- derived state ---------- */
 function connected(){ return startup?.phase==='connected'; }
-function control(){ return startup?.action_control||{}; }
 function owner(){ return actions?.ownership?.owner||null; }
 function routines(){ return actions?.routines||{}; }
 function activeRoutine(){ const r=routines(); return owner() || Object.keys(r).find(n=>r[n]?.active===true) || null; }
@@ -425,8 +422,6 @@ function readiness(action){
   if(!connected()) return {ok:false,why:'Waiting for the game.'};
   const blocked=sizeBlock(name); if(blocked) return blocked;
   const hud=hudProblem(); if(hud) return {ok:false,why:hud.line};
-  const paused=control().enabled!==true || actions?.paused!==false;
-  if(paused && !autoEnable()) return {ok:false,why:control().global_pause_present?'A pause switch is on. Use Enable actions.':'Enable actions first.'};
   if(actions?.actual_mode!=='manual' || actions?.mode_pending) return {ok:false,why:human('manual_mode_required')};
   if(active) return {ok:false,why:`${LABEL[active]||'Another action'} is running.`};
   if(r.available!==true) return {ok:false,why:human(r.reason)||'Not available.'};
@@ -439,25 +434,14 @@ function readiness(action){
     const p=actions?.assessment_context?.wheel_point;
     if(!(Array.isArray(p)&&p.length===2)) return {ok:false,why:'No flight point for this target.'};
   }
-  // While paused the server hides other blockers; the press enables, then rechecks.
-  if(paused) return {ok:true,enable:true};
   if(r.ready!==true) return {ok:false,why:human(r.reason)||'Waiting for a clear reading.'};
   if(TOKENLESS.includes(name)) return {ok:true};
   if(name!=='approach_current_target' && !freshToken(kind)) return {ok:false,why:'Waiting for a still view. Stop the ship.'};
   return {ok:true};
 }
-// Session start and F8 pauses are lifted by the next start press; an external pause switch is not.
-function autoEnable(){ const c=control();
-  return c.enabled!==true && !!c.acknowledgment_token && c.global_pause_present!==true
-    && !['cleanup_unresolved','controller_closed'].includes(c.pause_reason); }
 function freshToken(kind){ const c=context(kind), t=now();
   return c?.token && c.context_key && typeof c.expires_at==='number' && t!==null && t<c.expires_at
     ? {token:c.token,context_key:c.context_key,expires_at:c.expires_at} : null; }
-async function enableNow(){
-  const d=await post('/api/startup',{action:'enable_manual_actions',acknowledgment_token:control().acknowledgment_token});
-  if(!d.accepted){ notice(human(d.reason||d.error)); return false; }
-  await refresh(); return true;
-}
 
 /* ---------- commands ---------- */
 let braking = false;
@@ -475,9 +459,9 @@ async function stopMovement(){
     refresh();
   }
 }
-async function pause(source='button'){
-  try { const d=await post('/api/startup',{action:'pause_manual_actions',source:source==='hotkey'?'F8':'panel'}); notice(d.accepted?'Paused. Nothing will act until you enable actions.':human(d.reason||d.error)); }
-  catch { notice(remoteDock?'Pause request did not get an answer. Tap Pause everything again.':'Pause request did not get an answer. Press F8 again.'); }
+async function stopEverything(){
+  try { const d=await post('/api/startup',{action:'stop_everything',source:'panel'}); notice(d.accepted?'Stopping everything.':human(d.reason||d.error)); }
+  catch { notice(remoteDock?'Stop request did not get an answer. Tap Stop everything again.':'Stop request did not get an answer. Press F8 again.'); }
   clearChecks(); refresh();
 }
 async function trigger(action,source){
@@ -487,7 +471,7 @@ async function trigger(action,source){
   if(ready.running){ inFlight=true;
     try { const d=await post('/api/manual-actions',{action:'stop',routine:name,
         source:source==='hotkey'?$('k-'+action).querySelector('kbd')?.textContent||'hotkey':'panel switch'}); notice(d.accepted?`Stopping ${LABEL[name].toLowerCase()}.`:human(d.reason||d.error)); }
-    catch { notice(remoteDock?'Stop request did not get an answer. Tap Pause everything.':'Stop request did not get an answer. Use F8.'); }
+    catch { notice(remoteDock?'Stop request did not get an answer. Tap Stop everything.':'Stop request did not get an answer. Use F8.'); }
     finally { inFlight=false; refresh(); } return; }
   const prefix=source==='hotkey'?$('k-'+action).querySelector('kbd').textContent+': ':'';
   if(!ready.ok){ notice(prefix+ready.why); return; }
@@ -498,11 +482,6 @@ async function trigger(action,source){
     : {safe_stopped_scene:true};
   inFlight=true;
   try {
-    if(ready.enable){
-      if(!await enableNow()) return;
-      const again=readiness(action);
-      if(!again.ok){ notice(prefix+again.why); return; }
-    }
     const bound=TOKENLESS.includes(name)?{}:name==='approach_current_target'?checks[kind]:freshToken(kind);
     if(!bound){ notice(prefix+'Waiting for a still view. Stop the ship.'); return; }
     const request=name==='spectris_farm'?(FARM_REQUEST[mode]||{targets:farmChoice()}):name==='auto_mine'?{resources:mineChoice()}:TOKENLESS.includes(name)?{}
@@ -510,7 +489,7 @@ async function trigger(action,source){
     const d=await post('/api/manual-actions',{action:'start',routine:name,request});
     if(d.accepted) lastActive=name;
     notice(d.accepted?`${LABEL[name]}.`:human(d.reason||d.error));
-  } catch { notice(remoteDock?'Start request did not get an answer. Tap Pause everything if needed.':'Start request did not get an answer. Use F8 if anything may be moving.'); }
+  } catch { notice(remoteDock?'Start request did not get an answer. Tap Stop everything if needed.':'Start request did not get an answer. Use F8 if anything may be moving.'); }
   finally { inFlight=false; clearChecks(); refresh(); }
 }
 async function claimHotkey(last,run){
@@ -716,12 +695,9 @@ function npcReadiness(){
   if(!connected()) return {ok:false,why:'Waiting for the game.'};
   const blocked=sizeBlock('npc_fight'); if(blocked) return blocked;
   const hud=hudProblem(); if(hud) return {ok:false,why:hud.line};
-  const paused=control().enabled!==true || actions?.paused!==false;
-  if(paused && !autoEnable()) return {ok:false,why:control().global_pause_present?'A pause switch is on. Use Enable actions.':'Enable actions first.'};
   if(actions?.actual_mode!=='manual' || actions?.mode_pending) return {ok:false,why:human('manual_mode_required')};
   if(active) return {ok:false,why:`${LABEL[active]||'Another action'} is running.`};
   if(r.available!==true) return {ok:false,why:human(r.reason)||'Not available.'};
-  if(paused) return {ok:true,enable:true};
   if(r.ready!==true) return {ok:false,why:human(r.reason)||'Not available.'};
   return {ok:true};
 }
@@ -731,12 +707,10 @@ async function npcTrigger(source){
   try {
     if(ready.running){ const d=await post('/api/manual-actions',{action:'stop',routine:'npc_fight',source:source==='hotkey'?'F9':'panel switch'}); notice(d.accepted?'Stopping Auto-fight.':human(d.reason||d.error)); }
     else if(!ready.ok) notice(`${source==='hotkey'?'F9: ':''}${ready.why}`);
-    else if(ready.enable && !(await enableNow())) return;
-    else if(ready.enable && !npcReadiness().ok) notice(`${source==='hotkey'?'F9: ':''}${npcReadiness().why}`);
     else { const d=await post('/api/manual-actions',{action:'start',routine:'npc_fight',request:{}});
       if(d.accepted) lastActive='npc_fight';
       notice(d.accepted?'Auto-fight on.':human(d.reason||d.error)); }
-  } catch { notice(remoteDock?'No answer from the app. Tap Pause everything if needed.':'No answer from the app. Use F8 if anything may be running.'); }
+  } catch { notice(remoteDock?'No answer from the app. Tap Stop everything if needed.':'No answer from the app. Use F8 if anything may be running.'); }
   finally { inFlight=false; refresh(); }
 }
 async function stateAction(kind){
@@ -745,9 +719,6 @@ async function stateAction(kind){
   try {
     if(kind==='retry'){ const d=await post('/api/startup',{action:'retry_connection'}); notice(d.accepted?'Looking for the game window…':human(d.reason)); }
     if(kind==='fit'){ const d=await post('/api/startup',{action:'fit_game_window'}); notice(d.accepted?'Game window resized. Reconnecting…':human(d.reason)); }
-    if(kind==='enable'){ const token=control().acknowledgment_token;
-      const d=await post('/api/startup',{action:'enable_manual_actions',acknowledgment_token:token});
-      notice(d.accepted?(remoteDock?'Actions enabled.':'Actions enabled. F8 pauses at any time.'):human(d.reason||d.error)); }
   } catch { notice('No answer from the app. Try again.'); }
   finally { inFlight=false; refresh(); }
 }
@@ -756,7 +727,7 @@ function flash(action){ const el=$('k-'+action); if(!el) return; el.classList.ad
 /* ---------- render ---------- */
 function render(){
   if(Date.now()>noticeUntil) $('notice').textContent='';
-  const ctl=control(), layout=startup?.game?.startup_layout, active=activeRoutine();
+  const layout=startup?.game?.startup_layout, active=activeRoutine();
   let tone='', mark='…', title='Starting…', line="Reading the app's status.", act=null;
   if(!statusOk){ tone='bad'; mark='!'; title='App not responding'; line='The Wingman service stopped. Run Mining Dashboard again.'; }
   else if(!connected()){
@@ -777,18 +748,12 @@ function render(){
   } else if(startup?.features?.mining?.enabled===false){ tone='warn'; mark='i'; title='Mining is off'; line='Turn mining on in the full dashboard.'; }
   else if(mode==='npc' && active==='npc_fight'){
     const r=routines().npc_fight||{}; tone='live'; mark='▶'; title='Auto-fight on';
-    line=r.state==='arming'?human(r.waiting_for)||'Starting…':remoteDock?'Tap Auto-fight or Pause everything to stop.':'F9 or F8 stops it.';
+    line=r.state==='arming'?human(r.waiting_for)||'Starting…':remoteDock?'Tap Auto-fight or Stop everything to stop.':'F9 or F8 stops it.';
   }
   else if(active){
     const r=routines()[active]||{}; tone='live'; mark='▶'; title=LABEL[active]||'Working';
     line=human(r.waiting_for||r.expected_next_step||r.phase||r.state)||'Working…';
     if(active==='auto_scan_selected'){ const t=actions?.selected_scan_toggle; if(t && Number.isInteger(t.attempts)) line=`Select asteroids in the game. ${t.attempts} scanned so far.`; }
-  } else if(ctl.enabled!==true && autoEnable() && !active){
-    tone='ok'; mark='✓'; title='Ready';
-    line=READY_LINE[mode];
-  } else if(ctl.enabled!==true){
-    tone='warn'; mark='II'; title='Actions paused'; line=remoteDock?'Enable actions to resume.':'Nothing acts until you enable actions. F8 pauses again.';
-    act={kind:'enable',text:'Enable actions',disabled:!ctl.acknowledgment_token};
   } else { tone='ok'; mark='✓'; title='Ready'; line=READY_LINE[mode]; }
   // An unreadable HUD makes every reading look absent; name the real cause, also over a run.
   const hud=hudProblem(); if(hud){ tone='warn'; mark='!'; if(!active) title=hud.title; line=hud.line; }
@@ -814,7 +779,7 @@ function render(){
       :r.ok?({scan_field:'Ready · scans, moves a little, scans again',auto_mine:`Ready · ${mineChoice().join(', ')}`,spectris_farm:{gemino:'Ready · blue NPCs, any HP',bonamist:'Ready · platform, drones under 2,000 HP'}[mode]||`Ready · ${farmChoice().join(', ')}`}[action]||'Ready'):r.why;
     el.title=el.querySelector('small').textContent;
   }
-  const canAct=connected() && layout?.control_supported!==false && ctl.enabled===true;
+  const canAct=connected() && layout?.control_supported!==false;
   const npcMode=mode==='npc', mining=mode==='mining';
   $('checksec').hidden=!mining || !connected() || layout?.control_supported===false || !!active;
   for(const action of Object.keys(ROUTINE)) $('k-'+action).hidden=action==='spectris_farm'?!FARM_MODES.includes(mode):!mining;
@@ -854,7 +819,7 @@ function render(){
   else $('target').textContent=hudMismatch()?'Target unreadable: the HUD scale changed.':connected()?'No target selected.':'Target appears here when the game is connected.';
 
   const reg=dock?.hotkeys?.registered||{}, missing=Object.keys(reg).filter(k=>reg[k]===false);
-  $('hotkeys').textContent=!dock?'Hotkeys unavailable':missing.length?`${missing.join(', ')} in use by another app`:{npc:'F8 pause · F9 Auto-fight work in game',spectris:'F8 pause · F9 Spectris farm work in game',gemino:'F8 pause · F9 Gemino farm work in game',bonamist:'F8 pause · F9 Bonamist farm work in game'}[mode]||'F8–F11 work in game';
+  $('hotkeys').textContent=!dock?'Hotkeys unavailable':missing.length?`${missing.join(', ')} in use by another app`:{npc:'F8 stop everything · F9 Auto-fight work in game',spectris:'F8 stop everything · F9 Spectris farm work in game',gemino:'F8 stop everything · F9 Gemino farm work in game',bonamist:'F8 stop everything · F9 Bonamist farm work in game'}[mode]||'F8–F11 work in game';
 }
 
 /* ---------- polling ---------- */
@@ -880,7 +845,7 @@ async function refresh(){
     const hk=dock?.hotkeys;
     if(hk){ if(seenHotkey===null || hk.sequence<seenHotkey) seenHotkey=hk.sequence; // first poll or restarted server: never replay
       else if(hk.sequence>seenHotkey){ seenHotkey=hk.sequence; const last=hk.last;
-        if(last?.action==='pause'){ clearChecks(); notice('Paused with F8.'); }
+        if(last?.action==='stop_everything'){ clearChecks(); notice('F8: stopping everything.'); }
         else if(last && ROUTINE[last.action]){
           // F9 is each farm mode's own toggle; the other mining keys do nothing there: leave the
           // press for nobody rather than act on it.
@@ -893,7 +858,7 @@ async function refresh(){
 }
 async function refreshGame(){ try { game=await getJson('/api/game-state'); } catch { game=null; } }
 
-$('k-pause').addEventListener('click',()=>pause());
+$('k-stop-everything').addEventListener('click',stopEverything);
 $('k-stop-movement').addEventListener('click',stopMovement);
 for(const action of Object.keys(ROUTINE)) $('k-'+action).addEventListener('click',()=>trigger(action,'button'));
 $('stateaction').addEventListener('click',stateAction);

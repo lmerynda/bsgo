@@ -106,7 +106,7 @@ fun WingmanApp(prefs: SharedPreferences) {
         scope.launch {
             val reply = client.send(command)
             notice = when {
-                reply == null -> "No answer from Wingman. Tap Pause everything if anything may be moving."
+                reply == null -> "No answer from Wingman. Tap Stop everything if anything may be moving."
                 reply.optBoolean("accepted", true) && !reply.has("error") -> command.doneText
                 else -> words(reply.optString("reason").ifEmpty { reply.optString("error") }) ?: "Refused."
             }
@@ -126,10 +126,6 @@ fun WingmanApp(prefs: SharedPreferences) {
             when {
                 ready.running -> run(stopCommand(t.routine))
                 !ready.ok -> notice = ready.why ?: ""
-                ready.enableFirst -> run(enableCommand(panel)) {
-                    val fresh = client.panel(); panel = fresh
-                    startCommand(fresh, t, mode, farmTargets)?.let { client.send(it) }
-                }
                 else -> startCommand(panel, t, mode, farmTargets)?.let { run(it) } ?: run { notice = "Waiting for a still view. Stop the ship." }
             }
         },
@@ -176,7 +172,7 @@ fun WingmanApp(prefs: SharedPreferences) {
     }
 }
 
-/** On every screen: connection, what runs, the last notice, Pause everything and Stop movement. */
+/** On every screen: connection, what runs, the last notice, Stop everything and Stop movement. */
 @Composable
 private fun TopArea(c: Controller, notice: String, onSettings: () -> Unit) {
     val panel = c.panel
@@ -188,7 +184,6 @@ private fun TopArea(c: Controller, notice: String, onSettings: () -> Unit) {
             val r = panel.routines[active]
             "${labelOf(active)} on" to (r?.processing ?: r?.step?.let { words(it) } ?: words(r?.phase) ?: "Running.")
         }
-        !panel.control.enabled || panel.paused -> "Actions paused" to "Enable actions to resume."
         else -> "Ready" to "Pick what to do below."
     }
     Surface(tonalElevation = 2.dp) {
@@ -206,13 +201,10 @@ private fun TopArea(c: Controller, notice: String, onSettings: () -> Unit) {
             // finger (live 2026-11-29 a tap meant for Ammo restock landed on Auto-repair as it shifted).
             Text(notice, color = Color(0xFFE8D27A), fontSize = 13.sp, minLines = 2, maxLines = 2, modifier = Modifier.testTag("notice"))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { c.run(pauseCommand()) }, Modifier.weight(1f).testTag("pause"),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7A1E1E), contentColor = Color.White)) { Text("Pause everything") }
+                Button(onClick = { c.run(stopEverythingCommand()) }, Modifier.weight(1f).testTag("stop_everything"),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7A1E1E), contentColor = Color.White)) { Text("Stop everything") }
                 OutlinedButton(onClick = { c.run(stopMovementCommand()) }, Modifier.weight(1f)) { Text("Stop movement") }
             }
-            // Enable echoes the pause's token; with no game there is none (live: the button answered
-            // "Acknowledgment token required.").
-            if (!panel.control.enabled && panel.control.ackToken != null) OutlinedButton(onClick = { c.run(enableCommand(panel)) }, Modifier.fillMaxWidth()) { Text("Enable actions") }
         }
     }
 }

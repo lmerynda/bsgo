@@ -27,8 +27,8 @@ eval(SCRIPT);
 const field=value=>({value,valid:true,fresh:true,observed_at:100});
 const current={healthy:true,age_seconds:.1,acquired_at:100,frame_size:[2560,1440],fields:{
  asteroid_selected:field(false),speed:field(0),hull_current:field(5210),hull_max:field(5210)}};
-const startup={phase:'connected',instance_id:'fixture',game:{connection_id:'fixture'},action_control:{enabled:true}};
-const state={actual_mode:'manual',paused:false,server_monotonic:100,current_observation:current,
+const startup={phase:'connected',instance_id:'fixture',game:{connection_id:'fixture'}};
+const state={actual_mode:'manual',server_monotonic:100,current_observation:current,
  ownership:{owner:null,state:'idle'},assessment_context:{context_key:'portrait1'},
  visible_assessment_context:{token:'scene',context_key:'scene',expires_at:115},
  routines:{scan_nearby_unscanned:{available:true,ready:true,active:false}}};
@@ -75,8 +75,8 @@ eval(SCRIPT);
 const field=value=>({value,valid:true,fresh:true,observed_at:100});
 const current={healthy:true,age_seconds:.1,acquired_at:100,frame_size:[2560,1440],fields:{
  asteroid_selected:field(false),speed:field(0),hull_current:field(5210),hull_max:field(5210)}};
-const startup={phase:'connected',instance_id:'fixture',game:{connection_id:'fixture'},action_control:{enabled:true}};
-const state={actual_mode:'manual',paused:false,server_monotonic:100,current_observation:current,
+const startup={phase:'connected',instance_id:'fixture',game:{connection_id:'fixture'}};
+const state={actual_mode:'manual',server_monotonic:100,current_observation:current,
  ownership:{owner:null,state:'idle'},assessment_context:{token:'scene',context_key:'scene',scan_scope:'stopped_scene',expires_at:115},
  selected_scan_toggle:{attempts:0,delivered:0},routines:{auto_scan_selected:{available:true,ready:true,active:false}}};
 function render(row,boot=startup){show(boot,{actual_mode:'manual'},row);return {
@@ -97,8 +97,7 @@ const selected={...current,fields:{...current.fields,asteroid_selected:field(tru
 const scanned=render(watching('selected_marker_image_known_scanned',{current_observation:selected}));
 const stopping=render(watching(null,{routines:{auto_scan_selected:{active:true,state:'stopping'}}}));
 const unknown=render(null);
-const paused=render(state,{...startup,action_control:{enabled:false}});
-console.log(JSON.stringify({initial,assessed,waiting,scanning,moved,gap,scanned,stopping,unknown,paused}));
+console.log(JSON.stringify({initial,assessed,waiting,scanning,moved,gap,scanned,stopping,unknown}));
 '''.replace("SCRIPT", json.dumps(script))
         with scratch_directory() as directory:
             path = directory / "auto-ui.js"
@@ -119,7 +118,7 @@ console.log(JSON.stringify({initial,assessed,waiting,scanning,moved,gap,scanned,
         for name in ("waiting", "scanning", "moved", "gap", "scanned"):
             self.assertTrue(rows[name]["stop"], name)
             self.assertFalse(rows[name]["start"], name)
-        for name in ("stopping", "unknown", "paused"):
+        for name in ("stopping", "unknown"):
             self.assertFalse(rows[name]["start"], name)
         self.assertFalse(rows["stopping"]["stop"])
 

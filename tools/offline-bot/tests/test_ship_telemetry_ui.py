@@ -34,7 +34,7 @@ const current={healthy:true,age_seconds:.2,acquired_at:1,frame_size:[2560,1440],
  speed:unreadable,hull_current:unreadable,hull_max:unreadable,
  asteroid_selected:{value:false,valid:true,fresh:true,observed_at:1},
  target_identity:absent,target_portrait:absent,target_max_hp:absent,target_current_hp:absent}};
-const startup={phase:'connected',game:{},action_control:{enabled:false}};
+const startup={phase:'connected',game:{}};
 function render(row){show(startup,{actual_mode:'manual'},{current_observation:row,
  ownership:{owner:null,state:'idle'},routines:{}});return {
  speed:elements.speed.textContent,hull:elements.hullvalue.textContent,

@@ -1,4 +1,4 @@
-"""Current selected scan evidence reaches HTTP and the paused cockpit."""
+"""Current selected scan evidence reaches HTTP and the cockpit."""
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -14,7 +14,7 @@ from support import scratch_directory
 
 
 class SelectedScanDisplayTests(unittest.TestCase):
-    def test_paused_http_publishes_marker_and_local_track_without_inputs(self):
+    def test_http_publishes_marker_and_local_track_without_inputs(self):
         with cockpit() as (fixture, _):
             at = fixture.row.acquired_at
             fixture.row = replace(fixture.row, frame_size=(2560, 1440), fields={**fixture.row.fields,
@@ -33,7 +33,6 @@ class SelectedScanDisplayTests(unittest.TestCase):
             stale = fixture.http("/api/observation")[1]["observation"]["fields"]
             self.assertIsNone(stale["selected_marker_scan_state"]["value"])
             self.assertEqual(fixture.calls, [])
-            self.assertTrue(fixture.controller.action_control_snapshot()["paused"])
 
     def test_projection_rejects_wrong_frame_target_and_unsupported_state(self):
         for change in ("wrong_frame", "non_asteroid", "invalid_target", "stale_target", "unsupported"):
@@ -70,7 +69,7 @@ const field=value=>({value,valid:true,fresh:true,observed_at:1});
 const current={healthy:true,age_seconds:.2,acquired_at:1,frame_size:[2560,1440],fields:{
  asteroid_selected:field(true),selected_marker_scan_state:field('scanned')}};
 function render(row,extra={}){
- show({phase:'connected',action_control:{enabled:false}},{actual_mode:'manual'},
+ show({phase:'connected'},{actual_mode:'manual'},
  {current_observation:row,ownership:{owner:null,state:'idle'},routines:{},...extra});
  return {finding:elements.scanfindings.textContent,disabled:elements.startbutton.disabled};
 }

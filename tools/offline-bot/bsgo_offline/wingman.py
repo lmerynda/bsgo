@@ -1,11 +1,11 @@
 """Command-line client for the running Wingman dashboard (easy_launcher).
 
 Every command goes through the dashboard's own HTTP API, so the same checks the
-panel applies (pause, ownership, still-scene tokens, delivery gates) still hold.
+panel applies (ownership, still-scene tokens, delivery gates) still hold.
 
   python -m bsgo_offline.wingman status            # phase, game, control, routines, key fields
   python -m bsgo_offline.wingman shot out.png      # screenshot of the game's client area
-  python -m bsgo_offline.wingman fit | retry | enable | pause
+  python -m bsgo_offline.wingman fit | retry | stop-everything
   python -m bsgo_offline.wingman repair [on|off]            # show or set auto-repair (every farm)
   python -m bsgo_offline.wingman restock [on|off]           # show or set rocket ammo restock (every farm)
   python -m bsgo_offline.wingman handover [on|off]          # show or set: failed runs go to a Claude Code session
@@ -101,12 +101,11 @@ class Wingman:
 
     def status(self):
         s, a = self.get("/api/startup"), self.get("/api/manual-actions")
-        control = dict(s.get("action_control") or {}); control.pop("acknowledgment_token", None)
         fields = ((a.get("current_observation") or {}).get("fields") or {})
         return {"phase": s.get("phase"), "reason": s.get("reason"),
                 "game": {k: (s.get("game") or {}).get(k) for k in
                          ("pid", "client_size", "screen_origin", "window_attached", "observation_reason")},
-                "control": control, "owner": a.get("ownership"), "mining_resources": a.get("mining_resources"),
+                "owner": a.get("ownership"), "mining_resources": a.get("mining_resources"),
                 "auto_repair": a.get("auto_repair"), "ammo_restock": a.get("ammo_restock"),
                 "routines": {n: {k: r.get(k) for k in ("active", "ready", "reason", "state", "phase",
                                                        "waiting_for", "result", "error") if r.get(k) is not None}
@@ -139,10 +138,6 @@ class Wingman:
         if names:
             return self.post("/api/mining-resources", {"resources": list(names)})
         return self.get("/api/mining-resources")
-
-    def enable(self):
-        token = (self.get("/api/startup").get("action_control") or {}).get("acknowledgment_token")
-        return self.post("/api/startup", {"action": "enable_manual_actions", "acknowledgment_token": token})
 
     def focus(self):
         """Bring the game to the front, as it is when F9-F11 are pressed in game."""
@@ -206,10 +201,6 @@ class Wingman:
         if not self.focus():
             return {"accepted": False, "reason": "game_window_not_foreground"}
         a = self.get("/api/manual-actions")
-        if (a.get("action_control") or {}).get("enabled") is not True:
-            enabled = self.enable()
-            if not enabled.get("accepted"): return enabled
-            a = self.get("/api/manual-actions")
         if routine in TOKENLESS:
             request = {}
             if routine == "ship_change":
@@ -286,7 +277,7 @@ def main(argv=None):
     p.add_argument("--port", type=int, default=None, help="default: the launcher's recorded URL, else 8765")
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("status")
-    for name in ("fit", "retry", "enable", "pause", "closemap"): sub.add_parser(name)
+    for name in ("fit", "retry", "stop-everything", "closemap"): sub.add_parser(name)
     shot = sub.add_parser("shot"); shot.add_argument("path")
     shot.add_argument("--crop", type=int, nargs=4, metavar=("L", "T", "R", "B"))
     for name in ("start", "stop"):
@@ -333,9 +324,8 @@ def main(argv=None):
     if args.command == "status": out = w.status()
     elif args.command == "fit": out = w.post("/api/startup", {"action": "fit_game_window"})
     elif args.command == "retry": out = w.post("/api/startup", {"action": "retry_connection"})
-    elif args.command == "pause": out = w.post("/api/startup", {"action": "pause_manual_actions", "source": "cli"})
+    elif args.command == "stop-everything": out = w.post("/api/startup", {"action": "stop_everything", "source": "cli"})
     elif args.command == "closemap": out = w.post("/api/startup", {"action": "close_map"})
-    elif args.command == "enable": out = w.enable()
     elif args.command == "shot": out = w.shot(args.path, args.crop)
     elif args.command == "resources": out = w.resources(args.names)
     elif args.command == "repair": out = w.repair(args.state)

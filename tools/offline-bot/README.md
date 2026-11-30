@@ -505,15 +505,15 @@ or gameplay safety. [Recorded offline results](../../docs/architecture/offline-b
 For normal use on Windows, double-click [Mining Dashboard.cmd](../../Mining%20Dashboard.cmd)
 at the project root. The launcher opens the localhost dashboard, looks for a
 single visible game window, reads its physical client dimensions and screen
-origin, and configures capture for that detected size. It starts with **Manual actions
-paused**. If the game is missing, duplicated, or unavailable, the
+origin, and configures capture for that detected size. Once the game is attached,
+a routine starts on its first start request. If the game is missing, duplicated, or unavailable, the
 connection card explains the issue and offers **Retry game connection**.
 Opening the dashboard or retrying never focuses the game or sends an input.
 
 For a background restart while the human is playing, pass `--no-browser` to
 `python -m bsgo_offline.easy_launcher --workspace C:\Projects\bsgo --port 8765`.
-This starts or reuses the observer without opening the side panel or a browser window. Actions
-still start paused; the app remains the owner of passive game capture.
+This starts or reuses the observer without opening the side panel or a browser window; the app
+remains the owner of passive game capture.
 
 ### Side panel (Wingman)
 
@@ -537,17 +537,15 @@ Global hotkeys are registered while the launcher runs ([hotkeys.py](bsgo_offline
 
 | Key | Effect |
 | --- | --- |
-| F8 | Pause everything. Handled by the core even when the panel is closed. |
+| F8 | Stop everything: stops whatever routine runs and a pending restart; later starts are not blocked. Handled by the core even when the panel is closed. |
 | F9 | Start or stop **Scan this view** (`scan_nearby_unscanned`). |
 | F10 | Start or stop **Approach target** (`approach_current_target`). |
 | F11 | Turn **Auto-scan selections** (`auto_scan_selected`) on or off. |
 
 F9–F11 are requests that the panel handles exactly like its buttons. One press
 starts Scan this view or Auto-scan: the press itself confirms the still scene and
-binds the server's current scene token, which must be fresh. If actions are
-paused only by the session start or F8, that press enables them first; an
-external pause switch (`global_pause_present`) still needs an explicit
-**Enable actions**. Approach (F10) moves the ship, so it still needs the
+binds the server's current scene token, which must be fresh. A start the
+server refuses shows its reason on the switch. Approach (F10) moves the ship, so it still needs the
 **Ship stopped, scene clear** tick and its three checks; they clear when the
 scene changes, and after every start. Hotkeys never
 send game input themselves. `/api/dock` reports hotkey registration, the last
@@ -669,7 +667,7 @@ game dropped it mid-fight, off only when a target is given up alive or the run
 ends. A target that dies stops them in the game; nothing is pressed. Guns are
 slots 1, 2, 5, 7, 8 and rockets 3, 4, 6 (the fit as gear moves install it, `loadout.FARM_*`), and it
 fights targets within 2.7 km. Every
-key and click waits a random 100–500 ms after the previous input. A stop or pause
+key and click waits a random 100–500 ms after the previous input. A stop
 once a weapon is on still turns it off. NPCs and players are not
 distinguished, and a squadmate targeting a friendly is only left once it takes
 no damage, so use it only in a safe spot. Every key and click goes through the
@@ -677,7 +675,7 @@ guarded native dispatcher. Before each input and capture every routine brings th
 game back to the front when it lost it (Alt tap and SetForegroundWindow, at most
 every 2 s; the user: "the app should be bringing focus on when it is lost"), and
 ends only when that has not worked for 5 minutes. A refused key, F8 or a second F9
-ends it. To use another window meanwhile, pause first. F10/F11 do nothing in
+ends it. To use another window meanwhile, stop it first. F10/F11 do nothing in
 NPC mode, and switching activity is refused while either side's action runs. With the native
 target-card reader (HP and shield ratios on any bar fill, range, asteroid
 title), Auto-fight then stays on that target: every 1–2 s it reads the HP from a
@@ -712,7 +710,7 @@ unreadable instrument cannot erase unrelated verified ship readings. A valid
 capture remains healthy when only asteroid calibration fails. Wrong profiles,
 changed capture geometry and source failures still invalidate the image.
 
-The control panel uses this independent observation telemetry while actions are paused.
+The control panel uses this independent observation telemetry while no routine runs.
 `GET /api/observation` exposes each instrument under `game_state.ship`, with
 `value`, `usable`, `reason`, `unit` and `display_only`. The existing
 `observation.fields` retain their calibrated action semantics, and routine
@@ -730,7 +728,7 @@ The **Asteroid mining** switch enables or disables mining recognition and its
 controls while capture, own-ship instruments, and the shared state remain active.
 `GET /api/features` reports feature availability; same-origin
 `POST /api/features` with `{"feature":"mining","enabled":false}` changes it.
-Feature changes leave actions paused and discard prior assessment tokens. An
+A feature change ends the selected-target scan toggle. An
 active routine must be stopped before switching. Re-enabling the feature never
 resumes input. The switch is session-local and defaults on for compatibility.
 
@@ -772,11 +770,11 @@ dashboard URL from `logs/mining/dashboard-launcher/listener.json`.
 
 | Command | Does |
 |---|---|
-| `status` | Phase, game window, action control, each routine's state, and the target and scan readings, as JSON |
+| `status` | Phase, game window, input owner, each routine's state, and the target and scan readings, as JSON |
 | `shot PATH [--crop L T R B]` | Screenshot of the game's client area |
-| `fit`, `retry`, `enable`, `pause` | Fit the window, retry the connection, enable or pause actions |
+| `fit`, `retry`, `stop-everything` | Fit the window, retry the connection, stop whatever runs (as F8) |
 | `closemap` | Close the galaxy map when it shows (N, else Escape), while Wingman is idle; nothing is pressed when it does not |
-| `start ROUTINE [--wait S]` | Bring the game to the front, enable actions, take the current still-scene token and start the routine, as an F9-F11 press does; `--wait` waits for it to finish |
+| `start ROUTINE [--wait S]` | Bring the game to the front, take the current still-scene token and start the routine, as an F9-F11 press does; `--wait` waits for it to finish |
 | `stop ROUTINE` | Stop it |
 | `log [--last N] [--run ID] [--why] [--file PATH]` | The event log (below); reads the files, so it works with the dashboard down |
 
@@ -794,20 +792,20 @@ Every dashboard start appends one JSON line per event to
 `source` is the launcher, `session`, `controller`, `hotkeys`, `observation`, `ship` or the
 routine (`spectris_farm`, `auto_mine`, `npc_fight`); `run_id` the run's `manual-assist-*`
 folder. Logged: launcher start and exit, game window attach and detach, connection retries,
-the session's start, capture stalls and end, enable and pause (with who paused), hotkey
+the session's start, capture stalls and end, Stop everything (with who used it), hotkey
 presses and claims, start refusals, each run's arming, activation, stop requests (who sent
 them) and end, the routine's state changes and decisions, focus lost and regained, capture
 retries, the hull guard, HUD scale changes, and exceptions with their tracebacks. Only
 changes are written, never a line per frame, and a failed write is ignored.
 
 Every run end says how it stopped: `stop: "manual"` when the user stopped it (panel switch,
-F8/F9, `wingman stop`/`pause`, the pause switch), with what they used as the cause, or
+F8/F9, `wingman stop`/`stop-everything`), with what they used as the cause, or
 `stop: "auto"` when Wingman did or the run ended by itself, with the concrete cause (a
 closing dashboard and why it closed, "game_disconnected: ...", the routine's error). The
 panel's last result carries the same `stop` and `cause`; each run folder gets a
 `stop.json`, and `python -m bsgo_offline.stats stops [--auto]` lists and counts them.
 `wingman log --why` starts with that line and then shows the events from the run's arming
-to its end and what followed (a closed controller, a pause).
+to its end and what followed (a closed controller, a stop).
 
 The game is watched too: a run whose own hull, once read, stays unread for 60 s ends as
 `game_disconnected` when the screen shows the game's CONNECTION LOST message, else as
@@ -833,7 +831,7 @@ where it is safe. It ends with a report. `claude agents` lists the sessions, and
 `claude attach <id>` opens one to read or continue it.
 
 Handed over: Auto-mine, the farms, Auto-fight, Scan field, travel and ship change.
-Not handed over: a stop or pause by the user; an ending by threat or death (`hostile_near`,
+Not handed over: a stop by the user; an ending by threat or death (`hostile_near`,
 `under_attack`, `hull_lost`, a retreat), since no code fixes an overrun sector; a travel or ship
 change that did its job (`arrived`, `ship_changed`); a routine handed over in the last 15 minutes;
 more than 6 a day; or while an earlier hand-over is still working. A hand-over that `claude agents`
@@ -864,11 +862,11 @@ to Tailscale using the login allowed by Wingman. To enable this on another PC:
    Administrator PowerShell window, run `tailscale serve --bg --https=8447 8765`,
    substituting your chosen HTTPS port.
 4. On the phone, open the HTTPS address printed by Serve. Tap a routine to start
-   or stop it, or tap **Pause everything** to pause the session.
+   or stop it, or tap **Stop everything** to stop whatever runs.
 
-**Stop movement** presses Page Down in the attached game while Wingman is idle,
-including when routines are paused. It cancels an active navigation routine so
-the routine can brake and release control. If another routine owns input, pause
+**Stop movement** presses Page Down in the attached game while Wingman is idle.
+It cancels an active navigation routine so
+the routine can brake and release control. If another routine owns input, stop
 it before requesting the brake. Check the Ship speed readout for 0 m/s.
 
 The backend listens on localhost and checks the Tailscale Serve HTTPS origin
@@ -881,7 +879,7 @@ dashboard's opt-in, remove `tailnet.json` and restart Wingman.
 The right-hand farming selector offers **Asteroid mining** or **NPC farming**;
 the game capture and shared instruments remain visible for either feature.
 NPC controls and compact rehearsal results live entirely in that right panel.
-Pause an active routine before switching features. Choosing a feature never
+Stop an active routine before switching features. Choosing a feature never
 starts it; the NPC rehearsal still has no live input authority.
 
 The **NPC farming** feature rehearses step 1 using the same bounded decision
@@ -930,7 +928,7 @@ reader at native 2560 × 1440. It requires complete measured zero-speed text,
 full own hull, a fresh matching frame, and no contradictory calibrated reading.
 This evidence authorizes scanner input only. It does not promote display-only
 telemetry into action fields or enable Approach; target identity, portrait,
-range, pause, ownership and foreground guards remain required. Scan delivery
+range, ownership and foreground guards remain required. Scan delivery
 still does not establish a visible scan result or resource composition.
 
 The same scanner evidence can read complete selected-asteroid HP ratios whose
@@ -943,7 +941,7 @@ proof. The cockpit labels these target readings **scanner only**.
 
 The dashboard now uses the [mode-centered cockpit](../../docs/design/cockpit-astra-20261007/selected-direction.md):
 Assist and Autopilot workspaces, acknowledged active mode and input authority,
-persistent Pause/Cancel, original game pixels, and a focused action panel.
+persistent Stop everything/Cancel, original game pixels, and a focused action panel.
 Selecting a workspace never activates a controller. Assist exposes the existing
 selected-target scan and approach routines, with their assessment requirements.
 Visible/nearby discovery and full Autopilot remain explicitly unavailable with
@@ -958,7 +956,7 @@ label crop is a development regression, not evidence of general scene discovery.
 The image viewer preserves aspect ratio and colors without overlays. It keeps
 verified same-session pixels while a newer frame decodes, labels retained pixels
 as not current, and clears them when the capture session changes. Mutation
-requests have a bounded wait; Pause remains available during a pending request.
+requests have a bounded wait; Stop everything remains available during a pending request.
 [Implementation and validation](../../docs/architecture/mining-cockpit-ui-results.md)
 describe the checks and remaining live verification.
 
@@ -1011,7 +1009,7 @@ The cockpit shows dimensions and calibration status; `/api/startup` and
 `/api/observation` include `game.startup_layout.calibration` progress, scale,
 region boxes and validation limits. A runtime move or resize
 still invalidates the pinned session. Retry creates a fresh session and re-reads
-the current size; it does not reuse old scene assessments or enable actions.
+the current size; it does not reuse old scene assessments.
 
 ### Other window sizes: startup HUD calibration
 
@@ -1167,11 +1165,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/offline-bot/instal
 The installer uses Windows' actual Desktop location, including a redirected
 OneDrive Desktop, and leaves unrelated shortcuts unchanged.
 
-Choose **Enable actions** only when ready. That button acknowledges the
-exact existing mining pause for this dashboard session; it neither removes the
-pause marker nor starts a scan or approach. A later pause-marker change blocks
-actions again. **Pause actions** stops the selected-target scan toggle
-and cancels an owned routine while preserving cleanup evidence. The optional
+**Stop everything** stops the selected-target scan toggle
+and cancels an owned routine while preserving cleanup evidence; the next start is accepted. The optional
 return-to-game setting affects only an explicit routine Start/Cancel and stays
 off by default. Overall control remains Manual: each individual action still
 needs current image readings and its own safety assessment.
@@ -1220,7 +1215,7 @@ is permitted. It skips unverified selections, targets beyond 4,000 m, and known
 scanned markers. It keeps at least 100 readable energy before requesting a
 scan. Fresh zero speed, full hull, capture identity and a stable coarse view
 are checked at delivery. A camera/view change or unreadable ship state stops
-the pass; it never turns the camera or requests movement. Stop and Pause drain
+the pass; it never turns the camera or requests movement. Stop and Stop everything drain
 the scanner/input lease before another action can start.
 
 One pass checks at most 32 spatial candidates or four minutes. The UI shows
@@ -1254,7 +1249,7 @@ by a view change, or refused for want of a readable still scene, is run again
 stop key even after a stop (the player typing elsewhere faulted a move). It is
 armed like Scan this view (stopped, full hull, the press confirms the scene) and
 runs until stopped. Hull loss ends it at once; the stop key also goes through
-after a stop request or pause, and a run whose final stop was not seen keeps
+after a stop request, and a run whose final stop was not seen keeps
 ownership so nothing else starts while the ship may be moving.
 
 Live at 4K: blind 10 s moves gave 13 and 7 scans in three views; steered moves
@@ -1464,13 +1459,11 @@ own cancellation marker:
 
 ```powershell
 $env:PYTHONPATH = 'tools/offline-bot'
-& 'tools/model-runtimes/fastvlm-venv/Scripts/python.exe' -m bsgo_offline.manual_assist_session --hwnd CURRENT_HWND --pid CURRENT_PID --profile largehud-20261003 --output logs/mining/live-20261003/manual-assist-session-001 --runs-root logs/mining/live-20261003 --pause-file logs/mining/live-20261003/continuous-stop.request --cancel-file logs/mining/live-20261003/manual-assist-session-stop.request --wheel-x ASSESSED_X --wheel-y ASSESSED_Y --flight-point-assessed --port 8765
+& 'tools/model-runtimes/fastvlm-venv/Scripts/python.exe' -m bsgo_offline.manual_assist_session --hwnd CURRENT_HWND --pid CURRENT_PID --profile largehud-20261003 --output logs/mining/live-20261003/manual-assist-session-001 --runs-root logs/mining/live-20261003 --cancel-file logs/mining/live-20261003/manual-assist-session-stop.request --wheel-x ASSESSED_X --wheel-y ASSESSED_Y --flight-point-assessed --port 8765
 ```
 
 Use `--flight-point-assessed` only after checking that the supplied native
-client point is clear in the current scene. The existing continuous mining
-pause file is respected and never removed by this command; if it remains
-present, action starts are blocked. Session cancellation uses the independent
+client point is clear in the current scene. Session cancellation uses the
 `manual-assist-session-stop.request` marker. The attached page still reports
 Manual as the overall mode, with temporary routine input ownership shown
 separately. Input requires the exact pinned foreground game window and a fresh
@@ -1494,8 +1487,7 @@ with a **PASSIVE OBSERVATION** banner, image-reading health, field rejection
 reasons, and saved failure images. Stop this reader with Ctrl+C or its separate
 `passive-observer-stop.request` marker. The first 64 routine frames are saved by
 default; later routine frames are budget-skipped and diagnostic completeness
-reflects that limit; failed-recognition images stop at their own limit. This
-cancel marker is separate from the mining pause marker.
+reflects that limit; failed-recognition images stop at their own limit.
 
 ### Observation API for local LLM agents
 
@@ -1521,9 +1513,9 @@ the listener. Poll about once per second while observing.
 | Response member | Meaning |
 | --- | --- |
 | `connection` | Attachment phase, failure cause, session identity and Retry availability. |
-| `control` | Acknowledged actual/requested mode, pending handover, action enable/pause and input ownership. A waiting auto-scan may be ON while input remains human-owned. |
+| `control` | Acknowledged actual/requested mode, pending handover and input ownership. A waiting auto-scan may be ON while input remains human-owned. |
 | `observation` | Current image sequence, age, health, usable lifetime, field issues and readings with units/rejection reasons. |
-| `state_machine` | Active routine, phase, processing, wait, expected next step and blockers. With no active routine this reports idle/paused/connection state. |
+| `state_machine` | Active routine, phase, processing, wait, expected next step and blockers. With no active routine this reports idle or connection state. |
 | `routines` | Availability, active state, machine readiness, blockers and required per-routine scene assessments. |
 | `evidence` | Last input intent, stream delivery and image-confirmed effect, separately. Delivery does not prove a game effect or reward. |
 
@@ -1538,7 +1530,7 @@ and `reader_reason` preserve the reader's result separately from API usability.
 In native 2560 × 1440 flight view, `selected_marker_scan_state` can report
 `scanned` and `selected_scan_resource` can report `Water`, `Titanium`, `Tylium`,
 or `empty`. These are current selected-texture observations, also displayed
-under Scan findings while actions are paused. They require a fresh selected
+under Scan findings while no routine runs. They require a fresh selected
 asteroid, a uniquely located world label and sufficient color evidence. Unknown,
 occluded, small or ambiguous textures stay null; missing color does not mean
 unscanned. A finding does not prove that a particular Z press succeeded or give
@@ -1573,5 +1565,4 @@ retained images and failure sidecars through the existing image/sidecar APIs.
 The live endpoint accepts no query parameters and no mutation requests.
 
 After updating this server code, restart the normal dashboard to load the new
-routes. A page reload alone only updates its HTML. Restart begins with Manual
-actions paused, as usual.
+routes. A page reload alone only updates its HTML.

@@ -324,10 +324,10 @@ class NpcFightTests(unittest.TestCase):
         self.assertIn("Target window is not foreground", result["reason"])
         self.assertEqual(keys, ["click"])
 
-    def test_controller_pause_after_guns_on_still_delivers_the_off_press(self):
+    def test_a_stop_after_guns_on_still_delivers_the_off_press(self):
         from bsgo_offline.manual_routines import GuardedManualRoutines
         with scratch_directory() as directory:
-            made, paused = [], [False]
+            made, stopped = [], [False]
             cancel = directory / "cancel"
             scene = SquadScene({2: npc(2000)})
             def factory(backend, journal):
@@ -335,8 +335,8 @@ class NpcFightTests(unittest.TestCase):
                 return made[-1]
             def delivered(record, outcome):
                 if record.key == "G" and record.kind == "key_down" and outcome == "injected":
-                    paused[0] = True  # F8 lands while the guns are on
-                    cancel.write_text("paused", encoding="utf-8")
+                    stopped[0] = True  # F8 lands while the guns are on
+                    cancel.write_text("explicit stop: stop everything (F8)", encoding="utf-8")
             routines = GuardedManualRoutines(source_factory=None, recognizer_factory=None,
                 dispatcher_factory=factory, profile="largehud-20261003", window_id="1:2",
                 frame_size=(2560, 1440), scope="synthetic", snapshot_provider=scene)
@@ -344,7 +344,7 @@ class NpcFightTests(unittest.TestCase):
             with patch("bsgo_offline.loadout.FARM_GUN_SLOTS", ()), patch("bsgo_offline.loadout.FARM_ROCKET_SLOTS", ()):
                 result = routines("npc_fight", output=directory / "run", cancel_file=cancel,
                     expected_target=None, assessment={}, on_progress=lambda path: None,
-                    on_delivery=delivered, may_deliver=lambda: not paused[0])
+                    on_delivery=delivered, may_deliver=lambda: not stopped[0])
             self.assertEqual(made[-1].keys, ["click", "G", "G"])
             self.assertEqual(scene.clicks, [2])
             self.assertFalse(result["guns_left_on"])
@@ -361,7 +361,7 @@ class NpcFightTests(unittest.TestCase):
                     run_npc_fight(directory / "bad", dispatcher_factory=None, configuration={},
                         profile="p", frame_size=(1, 1), cancel_file=directory / "x", observe=lambda: None, **options)
 
-    def test_controller_starts_without_scene_token_and_respects_pause_and_owner(self):
+    def test_controller_starts_without_scene_token_and_respects_owner(self):
         with scratch_directory() as directory:
             calls, release = [], Event()
             class Runner:
@@ -371,9 +371,7 @@ class NpcFightTests(unittest.TestCase):
                     release.wait(2)
                     return {"state": "recorded", "reason": "stopped",
                             "shutdown": {k: True for k in ("input_idle", "dispatcher", "recognition", "source")}}
-            paused = ManualAssistController(directory / "p", snapshot_provider=snapshot, paused=True, runner=Runner())
-            self.assertFalse(paused.start_action("npc_fight")["accepted"])
-            controller = ManualAssistController(directory / "c", snapshot_provider=lambda: None, paused=False,
+            controller = ManualAssistController(directory / "c", snapshot_provider=lambda: None,
                 runner=Runner(), activation_ready=lambda: None)
             state = controller.actions_snapshot()["routines"]["npc_fight"]
             self.assertTrue(state["available"] and state["ready"], state)
@@ -389,7 +387,7 @@ class NpcFightTests(unittest.TestCase):
 
     def test_unsupported_runner_keeps_npc_fight_unavailable(self):
         with scratch_directory() as directory:
-            controller = ManualAssistController(directory, snapshot_provider=snapshot, paused=False,
+            controller = ManualAssistController(directory, snapshot_provider=snapshot,
                 runner=lambda *a, **kw: None)
             self.assertFalse(controller.actions_snapshot()["routines"]["npc_fight"]["available"])
             self.assertEqual(controller.start_action("npc_fight")["reason"], "npc_fight_not_available")

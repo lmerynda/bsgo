@@ -9,7 +9,7 @@ $powershellPath = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/pow
 $destinationPath = (Resolve-Path -LiteralPath $DestinationDirectory).Path
 $shortcutPath = Join-Path $destinationPath 'BSGO Mining Control.lnk'
 $arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $startupPath + '"'
-$description = 'Open the BSGO mining cockpit. New sessions start in Manual with actions paused.'
+$description = 'Open the BSGO mining cockpit.'
 
 $shortcutShell = New-Object -ComObject WScript.Shell
 $shortcut = $shortcutShell.CreateShortcut($shortcutPath)

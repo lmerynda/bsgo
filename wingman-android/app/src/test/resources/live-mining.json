@@ -1,35 +1,10 @@
 {
  "startup": {
   "phase": "connected",
-  "reason": "Manual observation connected. Enable actions explicitly when ready.",
-  "action_control": {
-   "enabled": true,
-   "paused": false,
-   "pause_reason": null,
-   "global_pause_present": false,
-   "pause_fingerprint": null,
-   "global_pause_acknowledged": false,
-   "acknowledgment_token": "ack",
-   "acknowledgment_required": false,
-   "resume_starts_routine": false,
-   "legacy_pause_file_preserved": true
-  }
+  "reason": "Connected to the game."
  },
  "actions": {
   "actual_mode": "manual",
-  "paused": false,
-  "action_control": {
-   "enabled": true,
-   "paused": false,
-   "pause_reason": null,
-   "global_pause_present": false,
-   "pause_fingerprint": null,
-   "global_pause_acknowledged": false,
-   "acknowledgment_token": "ack",
-   "acknowledgment_required": false,
-   "resume_starts_routine": false,
-   "legacy_pause_file_preserved": true
-  },
   "ownership": {
    "owner": "auto_mine",
    "state": "active",

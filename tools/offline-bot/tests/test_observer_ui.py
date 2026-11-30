@@ -349,7 +349,6 @@ class ObserverUiTests(unittest.TestCase):
                 with urlopen(base + "/api/startup") as response:
                     startup = json.load(response)
                 self.assertEqual(startup["phase"], "unattached")
-                self.assertFalse(startup["action_control"]["enabled"])
                 self.assertEqual(state["actual_mode"], "manual")
                 self.assertIsInstance(state["server_monotonic"], float)
                 self.assertFalse(state["routines"]["scan_nearby_unscanned"]["ready"])
@@ -381,7 +380,7 @@ class ObserverUiTests(unittest.TestCase):
             starts = 0
 
             def actions_snapshot(self):
-                return {"actual_mode":"manual", "paused":False,
+                return {"actual_mode":"manual",
                     "app_control_enabled":self.owner is not None,
                     "ownership":{"owner":self.owner,"state":self.state,
                                  "input_scope":"navigation" if self.owner else None,"run_id":"fake"},
@@ -458,7 +457,7 @@ class ObserverUiTests(unittest.TestCase):
             stopped = False
 
             def actions_snapshot(self):
-                return {"actual_mode":"manual","paused":False,
+                return {"actual_mode":"manual",
                     "ownership":{"owner":None,"state":"idle","input_scope":None},
                     "routines":{"scan_nearby_unscanned":{"active":not self.stopped,
                         "state":"waiting_for_ship_stop"},
@@ -503,7 +502,7 @@ class ObserverUiTests(unittest.TestCase):
             directory = None
 
             def actions_snapshot(self):
-                return {"actual_mode":"manual", "paused":False,
+                return {"actual_mode":"manual",
                     "ownership":{"owner":None,"state":"idle","input_scope":None},
                     "routines":{"auto_scan_selected":{"active":self.active,
                         "kind":"toggle","state":"waiting","waiting_for":"stationary_ship_required"},
@@ -576,7 +575,7 @@ class ObserverUiTests(unittest.TestCase):
             stopped = False
 
             def actions_snapshot(self):
-                return {"actual_mode":"manual","paused":False,
+                return {"actual_mode":"manual",
                     "ownership":{"owner":self.owner,"state":"active" if self.owner else "idle"},
                     "routines":{"scan_selected":{"active":self.owner == "scan_selected",
                         "ready":True,"available":True}}}
@@ -622,39 +621,29 @@ class ObserverUiTests(unittest.TestCase):
                 server.server_close()
                 thread.join(2)
 
-    def test_startup_connection_and_exact_pause_acknowledgment_guard_actions(self):
+    def test_startup_connection_guard_and_stop_everything(self):
         class Startup:
             phase = "waiting_for_game"
-            enabled = False
-            token = "pause-fingerprint-one"
             retry_count = 0
             owner = None
             focus_enabled = False
+            stopped_by = None
 
             def startup_snapshot(self):
                 return {"protocol":"bsgo-manual-assist-launcher-v1", "instance_id":"fixture",
                     "phase":self.phase, "reason":None,
                     "game":{"connection_id":"game-one"} if self.phase == "connected" else None,
                     "focus_handover":{"enabled":self.focus_enabled,"available":self.phase == "connected",
-                        "reason":None if self.phase == "connected" else "game_not_connected"},
-                    "action_control":{"paused":not self.enabled,"enabled":self.enabled,
-                        "global_pause_present":True,"pause_reason":"persistent_mining_pause",
-                        "acknowledgment_required":True,"acknowledgment_token":self.token}}
+                        "reason":None if self.phase == "connected" else "game_not_connected"}}
 
             def retry_connection(self):
                 self.retry_count += 1
                 self.phase = "connected"
                 return {"accepted":True,"reason":"read_only_connection_checked"}
 
-            def resume_actions(self, *, acknowledgment_token):
-                if acknowledgment_token != self.token:
-                    return {"accepted":False,"reason":"pause_acknowledgment_stale"}
-                self.enabled = True
-                return {"accepted":True,"reason":"manual_actions_enabled"}
-
-            def pause_actions(self, source="pause"):
-                self.enabled = False
-                return {"accepted":True,"reason":"manual_actions_paused"}
+            def stop_everything(self, source):
+                self.owner, self.stopped_by = None, source
+                return {"accepted":True,"reason":"stopping"}
 
             def set_focus_handover(self, enabled):
                 if self.phase != "connected":
@@ -663,7 +652,7 @@ class ObserverUiTests(unittest.TestCase):
                 return {"accepted":True,"reason":"focus_preference_updated"}
 
             def actions_snapshot(self):
-                return {"actual_mode":"manual","paused":False,
+                return {"actual_mode":"manual",
                     "ownership":{"owner":self.owner,"state":"active" if self.owner else "idle"},
                     "routines":{"scan_selected":{"available":True,"ready":True,
                         "active":self.owner == "scan_selected"}}}
@@ -696,7 +685,6 @@ class ObserverUiTests(unittest.TestCase):
                     initial = json.load(response)
                 self.assertEqual(initial["phase"], "waiting_for_game")
                 self.assertEqual(adapter.retry_count, 0)
-                self.assertFalse(adapter.enabled)
                 self.assertEqual(post("/api/startup", {"action":"retry_connection"},
                                       origin="http://outside.example")[0], 403)
                 self.assertEqual(post("/api/startup", {"action":"enable_manual_actions"})[0], 400)
@@ -706,59 +694,32 @@ class ObserverUiTests(unittest.TestCase):
                 code, retry = post("/api/startup", {"action":"retry_connection"})
                 self.assertEqual(code, 200)
                 self.assertEqual(retry["state"]["phase"], "connected")
-                self.assertFalse(adapter.enabled)
                 self.assertFalse(adapter.focus_enabled)
                 self.assertEqual(post("/api/startup", {"action":"set_focus_handover",
                     "enabled":True})[0], 200)
                 self.assertTrue(adapter.focus_enabled)
-                self.assertFalse(adapter.enabled)
-                self.assertEqual(post("/api/manual-actions", {"action":"start",
-                    "routine":"scan_selected"})[1]["reason"], "manual_actions_paused")
-                self.assertEqual(post("/api/startup", {"action":"enable_manual_actions",
-                    "acknowledgment_token":"stale"})[1]["reason"], "pause_acknowledgment_stale")
-                self.assertFalse(adapter.enabled)
-                code, enabled = post("/api/startup", {"action":"enable_manual_actions",
-                    "acknowledgment_token":adapter.token})
-                self.assertEqual(code, 200)
-                self.assertTrue(enabled["state"]["action_control"]["enabled"])
                 self.assertEqual(post("/api/manual-actions", {"action":"start",
                     "routine":"scan_selected"})[0], 200)
-                self.assertEqual(post("/api/startup", {"action":"pause_manual_actions"})[0], 200)
-                self.assertFalse(adapter.enabled)
                 self.assertEqual(adapter.owner, "scan_selected")
-                self.assertEqual(post("/api/manual-actions", {"action":"stop",
+                self.assertEqual(post("/api/startup", {"action":"stop_everything",
+                    "source":"panel"})[0], 200)
+                self.assertEqual((adapter.owner, adapter.stopped_by), (None, "stop everything (panel)"))
+                self.assertEqual(post("/api/manual-actions", {"action":"start",
                     "routine":"scan_selected"})[0], 200)
-                adapter.token = "pause-fingerprint-two"
-                self.assertEqual(post("/api/startup", {"action":"enable_manual_actions",
-                    "acknowledgment_token":"pause-fingerprint-one"})[0], 409)
-                self.assertFalse(adapter.enabled)
             finally:
                 server.shutdown()
                 server.server_close()
                 thread.join(2)
 
-    def test_advanced_attached_session_can_enable_without_launcher_adapter(self):
+    def test_advanced_attached_session_starts_without_launcher_adapter(self):
         class PinnedActions:
-            enabled = False
             starts = 0
 
-            def action_control_snapshot(self):
-                return {"enabled":self.enabled,"paused":not self.enabled,
-                    "pause_reason":None if self.enabled else "session_paused",
-                    "acknowledgment_token":"pinned-token"}
-
-            def resume_actions(self, *, acknowledgment_token):
-                if acknowledgment_token != "pinned-token":
-                    return {"accepted":False,"reason":"stale_token"}
-                self.enabled = True
-                return {"accepted":True,"reason":"enabled"}
-
-            def pause_actions(self, source="pause"):
-                self.enabled = False
-                return {"accepted":True,"reason":"paused"}
+            def stop_everything(self, source):
+                return {"accepted":True,"reason":"already_idle"}
 
             def actions_snapshot(self):
-                return {"actual_mode":"manual","paused":not self.enabled,
+                return {"actual_mode":"manual",
                     "ownership":{"owner":None,"state":"idle"},
                     "routines":{"scan_selected":{"available":True,"ready":True,"active":False}}}
 
@@ -787,15 +748,11 @@ class ObserverUiTests(unittest.TestCase):
                 with urlopen(base + "/api/startup") as response:
                     state = json.load(response)
                 self.assertEqual(state["phase"], "connected")
-                self.assertFalse(state["action_control"]["enabled"])
-                self.assertEqual(post("/api/manual-actions", {"action":"start",
-                    "routine":"scan_selected"})[1]["reason"], "manual_actions_paused")
-                self.assertEqual(post("/api/startup", {"action":"retry_connection"})[1]["reason"],
-                                 "pinned_session_retry_unavailable")
-                self.assertEqual(post("/api/startup", {"action":"enable_manual_actions",
-                    "acknowledgment_token":"pinned-token"})[0], 200)
                 self.assertEqual(post("/api/manual-actions", {"action":"start",
                     "routine":"scan_selected"})[0], 200)
+                self.assertEqual(post("/api/startup", {"action":"retry_connection"})[1]["reason"],
+                                 "pinned_session_retry_unavailable")
+                self.assertEqual(post("/api/startup", {"action":"stop_everything"})[1]["reason"], "already_idle")
                 self.assertEqual(actions.starts, 1)
             finally:
                 server.shutdown()
@@ -819,9 +776,9 @@ const current={healthy:true,age_seconds:.4,acquired_at:1,sequence:1,fields:{
   target_identity:field('asteroid:4500'),distance:field(800),speed:field(0),
   hull_current:field(5005),hull_max:field(5005),target_current_hp:field(4500),target_max_hp:field(4500)}};
 const startup={phase:'connected',instance_id:'launcher-A',game:{connection_id:'game-A',client_size:[2560,1440],observation_healthy:true},
-  action_control:{enabled:true},focus_handover:{available:true,enabled:false}};
+  focus_handover:{available:true,enabled:false}};
 const mode={actual_mode:'manual',pending:false};
-const actions={actual_mode:'manual',paused:false,server_monotonic:100,current_observation:current,
+const actions={actual_mode:'manual',server_monotonic:100,current_observation:current,
   ownership:{owner:null,state:'idle'},assessment_context:{token:'first',context_key:'same-target',expires_at:115,
     observation_sequence:1,wheel_point:[1280,400],flight_point_description:'upper-center flight view'},
   routines:{approach_current_target:{available:true,ready:true},scan_selected:{available:true,ready:true},
@@ -848,8 +805,8 @@ actions.current_observation={...current,fields:{...current.fields,distance:field
 const invalidRange={range:elements.range.textContent,markerHidden:elements.targetmarker.hidden,
   issues:elements.issuebutton.textContent,reason:elements.diagfields.textContent};
 actions.ownership={owner:'approach_current_target',state:'active',input_scope:'navigation'};
-startup.action_control.enabled=false;cockpit.renderLive();
-const pausedOwner={owner:elements.inputowner.textContent,cancelDisabled:elements.cancelbutton.disabled,startDisabled:elements.startbutton.disabled};
+cockpit.renderLive();
+const runningOwner={owner:elements.inputowner.textContent,cancelDisabled:elements.cancelbutton.disabled,startDisabled:elements.startbutton.disabled};
 const recorded={run:'sample',manifest:{synthetic:true},lifecycle:'FINALIZED',status:{execution:{phase:'canceled'},
   result:{state:'canceled'},frames:{accepted:64,written:64,budget_skipped:7,dropped:0,unwritten:0,error:null},
   trace:{dropped:0,unwritten:0,error:null},status_write_errors:0},report:{complete_diagnostics:false}};
@@ -857,15 +814,13 @@ cockpit.renderHistory(recorded);
 const history={state:elements.historicstate.textContent,coverage:elements.historiccoverage.textContent,
   synthetic:elements.historicsynthetic.hidden,liveRange:elements.range.textContent};
 startup.game={...startup.game,client_size:[1920,1080],startup_layout:{mode:'auto_calibration',control_supported:false}};
-startup.action_control={enabled:false,acknowledgment_token:'still-a-valid-token'};
 actions.ownership={owner:null,state:'idle'};cockpit.renderLive();
-const scaled={cause:elements.connectioncause.textContent,dimensions:elements.startupdetail.textContent,
-  power:elements.powerbutton.textContent,powerDisabled:elements.powerbutton.disabled};
+const scaled={cause:elements.connectioncause.textContent,dimensions:elements.startupdetail.textContent};
 startup.game.startup_layout.calibration={status:'registered'};cockpit.renderLive();
-const registered={cause:elements.connectioncause.textContent,powerDisabled:elements.powerbutton.disabled};
+const registered={cause:elements.connectioncause.textContent};
 startup.game.startup_layout.calibration={status:'pending',reason:'selected_panel_anchor_missing_or_ambiguous'};cockpit.renderLive();
-const pending={cause:elements.connectioncause.textContent,powerDisabled:elements.powerbutton.disabled};
-console.log(JSON.stringify({normal,assessed,original,expired,stale,offscale,invalidRange,pausedOwner,history,scaled,registered,pending}));
+const pending={cause:elements.connectioncause.textContent};
+console.log(JSON.stringify({normal,assessed,original,expired,stale,offscale,invalidRange,runningOwner,history,scaled,registered,pending}));
 """.replace("SCRIPT", json.dumps(script))
         with scratch_directory() as directory:
             path = Path(directory) / "cockpit-render-smoke.js"
@@ -892,9 +847,9 @@ console.log(JSON.stringify({normal,assessed,original,expired,stale,offscale,inva
         self.assertTrue(rendered["invalidRange"]["markerHidden"])
         self.assertIn("1 field issue", rendered["invalidRange"]["issues"])
         self.assertIn("invalid numeric value", rendered["invalidRange"]["reason"])
-        self.assertFalse(rendered["pausedOwner"]["cancelDisabled"])
-        self.assertTrue(rendered["pausedOwner"]["startDisabled"])
-        self.assertIn("Approach", rendered["pausedOwner"]["owner"])
+        self.assertFalse(rendered["runningOwner"]["cancelDisabled"])
+        self.assertTrue(rendered["runningOwner"]["startDisabled"])
+        self.assertIn("Approach", rendered["runningOwner"]["owner"])
         self.assertIn("canceled", rendered["history"]["state"])
         self.assertIn("budget-skipped 7", rendered["history"]["coverage"])
         self.assertIn("trace dropped 0", rendered["history"]["coverage"])
@@ -902,15 +857,11 @@ console.log(JSON.stringify({normal,assessed,original,expired,stale,offscale,inva
         self.assertEqual(rendered["history"]["liveRange"], "UNKNOWN")
         self.assertEqual(rendered["scaled"]["cause"], "Calibrating HUD")
         self.assertEqual(rendered["registered"]["cause"], "Calibrated observation only")
-        self.assertTrue(rendered["registered"]["powerDisabled"])
         self.assertEqual(rendered["pending"]["cause"], "Select an asteroid for HUD calibration")
-        self.assertTrue(rendered["pending"]["powerDisabled"])
         self.assertIn("1920 × 1080", rendered["scaled"]["dimensions"])
-        self.assertEqual(rendered["scaled"]["power"], "Observation only")
-        self.assertTrue(rendered["scaled"]["powerDisabled"])
 
     @unittest.skipUnless(shutil.which("node"), "Node unavailable for inline UI render smoke")
-    def test_active_owner_can_request_generic_pause_when_live_gets_fail(self):
+    def test_active_owner_can_request_stop_everything_when_live_gets_fail(self):
         script = re.search(r"(?s)<script>(.*?)</script>", HTML.read_text(encoding="utf-8")).group(1)
         script = script.replace("  refreshLive();\n  refreshGameState();\n  setInterval(renderLive,250);\n})();", "  globalThis.cockpit={refreshLive,requestAction,requestStartup};\n})();")
         harness = """
@@ -920,8 +871,8 @@ globalThis.document={getElementById(id){return elements[id] ||= {
   addEventListener(){},scrollIntoView(){},removeAttribute(){},setAttribute(){}};}};
 globalThis.setTimeout=()=>{};
 const field=value=>({value,valid:true,fresh:true,observed_at:1});
-const startup={phase:'connected',instance_id:'live-one',game:{connection_id:'game-one'},action_control:{enabled:true}};
-const actions={actual_mode:'manual',paused:false,server_monotonic:100,
+const startup={phase:'connected',instance_id:'live-one',game:{connection_id:'game-one'}};
+const actions={actual_mode:'manual',server_monotonic:100,
   ownership:{owner:'approach_current_target',state:'active',input_scope:'navigation'},
   current_observation:{healthy:true,age_seconds:.3,acquired_at:1,sequence:1,fields:{distance:field(900),speed:field(5)}},
   routines:{approach_current_target:{active:true,phase:'cruising'}}};
@@ -934,10 +885,10 @@ eval(SCRIPT);
 (async()=>{
   await cockpit.refreshLive();failGets=true;await cockpit.refreshLive();
   const unavailable={range:elements.range.textContent,owner:elements.inputowner.textContent,
-    cancelDisabled:elements.cancelbutton.disabled,pauseDisabled:elements.powerbutton.disabled,
-    pauseLabel:elements.powerbutton.textContent,startDisabled:elements.startbutton.disabled,
+    cancelDisabled:elements.cancelbutton.disabled,stopDisabled:elements.globalstop.disabled,
+    startDisabled:elements.startbutton.disabled,
     instruction:elements.instruction.textContent};
-  await cockpit.requestStartup('pause_manual_actions');
+  await cockpit.requestStartup('stop_everything',{source:'panel'});
   console.log(JSON.stringify({unavailable,posts}));
 })().catch(error=>{console.error(error);process.exitCode=1});
 """.replace("SCRIPT", json.dumps(script))
@@ -950,12 +901,43 @@ eval(SCRIPT);
         self.assertEqual(rendered["unavailable"]["range"], "UNKNOWN")
         self.assertEqual(rendered["unavailable"]["owner"], "UNKNOWN")
         self.assertTrue(rendered["unavailable"]["cancelDisabled"])
-        self.assertFalse(rendered["unavailable"]["pauseDisabled"])
+        self.assertFalse(rendered["unavailable"]["stopDisabled"])
         self.assertTrue(rendered["unavailable"]["startDisabled"])
-        self.assertIn("status unknown", rendered["unavailable"]["pauseLabel"])
         self.assertIn("Routine state unknown", rendered["unavailable"]["instruction"])
         self.assertEqual([(row["url"], row["body"]["action"]) for row in rendered["posts"]],
-                         [("/api/startup", "pause_manual_actions")])
+                         [("/api/startup", "stop_everything")])
+
+    @unittest.skipUnless(shutil.which("node"), "Node unavailable for inline UI render smoke")
+    def test_a_panel_routine_owning_input_renders_and_stop_everything_stays_available(self):
+        # Live 2026-11-29: with Auto-mine running, every render threw on checks['auto_mine'].
+        script = re.search(r"(?s)<script>(.*?)</script>", HTML.read_text(encoding="utf-8")).group(1)
+        script = script.replace("  refreshLive();\n  refreshGameState();\n  setInterval(renderLive,250);\n})();", "  globalThis.setCockpit=(s,m,a)=>{startup=s;mode=m;actions=a;}; globalThis.cockpit={renderLive};\n})();")
+        harness = """
+const elements={};
+globalThis.document={getElementById(id){return elements[id] ||= {
+  textContent:'',hidden:false,checked:false,disabled:false,className:'',dataset:{},style:{},attributes:{},
+  addEventListener(){},scrollIntoView(){},removeAttribute(){},setAttribute(k,v){this.attributes[k]=String(v)}};}};
+eval(SCRIPT);
+const startup={phase:'connected',instance_id:'i',game:{connection_id:'g'}};
+const routines={scan_selected:{available:true,ready:true},auto_mine:{active:true,state:'active'}};
+setCockpit(startup,{actual_mode:'manual',pending:false},{actual_mode:'manual',server_monotonic:100,
+  ownership:{owner:'auto_mine',state:'active',input_scope:'selection_navigation_and_weapons'},routines});
+cockpit.renderLive();
+const running={state:elements.operationstate.textContent,owner:elements.inputowner.textContent,stop:elements.globalstop.disabled};
+setCockpit(startup,{actual_mode:'manual',pending:false},{actual_mode:'manual',server_monotonic:101,
+  ownership:{owner:null,state:'idle'},routines:{...routines,auto_mine:{active:false,state:'canceled'}}});
+cockpit.renderLive();
+console.log(JSON.stringify({running,after:elements.startbutton.textContent}));
+""".replace("SCRIPT", json.dumps(script))
+        with scratch_directory() as directory:
+            path = Path(directory) / "cockpit-panel-owner.js"
+            path.write_text(harness, encoding="utf-8")
+            result = subprocess.run(["node", str(path)], capture_output=True,
+                                    text=True, encoding="utf-8", timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = json.loads(result.stdout)
+        self.assertEqual(rendered["running"], {"state": "Routine active", "owner": "auto_mine · active", "stop": False})
+        self.assertEqual(rendered["after"], "Start visible scan")
 
     @unittest.skipUnless(shutil.which("node"), "Node unavailable for inline UI render smoke")
     def test_stalled_poll_ages_image_and_original_assessment_without_renewal(self):
@@ -972,8 +954,8 @@ globalThis.document={getElementById(id){return elements[id] ||= {
   textContent:'',hidden:false,checked:false,disabled:false,className:'',dataset:{},style:{},
   addEventListener(){},scrollIntoView(){},removeAttribute(){},setAttribute(){}};}};
 const field=value=>({value,valid:true,fresh:true,observed_at:1});
-const startup={phase:'connected',instance_id:'i',game:{connection_id:'g'},action_control:{enabled:true}};
-const actions={actual_mode:'manual',paused:false,server_monotonic:100,ownership:{owner:null,state:'idle'},
+const startup={phase:'connected',instance_id:'i',game:{connection_id:'g'}};
+const actions={actual_mode:'manual',server_monotonic:100,ownership:{owner:null,state:'idle'},
   current_observation:{healthy:true,age_seconds:.1,acquired_at:1,sequence:1,fields:{distance:field(700),speed:field(0)}},
   assessment_context:{token:'original',context_key:'target',expires_at:115,observation_sequence:1},
   routines:{scan_selected:{available:true,ready:true},approach_current_target:{available:true,ready:true}}};
@@ -992,7 +974,7 @@ eval(SCRIPT);
   clock=19000;for(const timer of timers.filter(row=>!row.cleared&&row.ms===3000))timer.callback();
   await pending;
   console.log(JSON.stringify({first,stale,expired,afterTimeout:elements.range.textContent,
-    pauseDisabled:elements.powerbutton.disabled}));
+    stopDisabled:elements.globalstop.disabled}));
 })().catch(error=>{console.error(error);process.exitCode=1});
 """.replace("SCRIPT", json.dumps(script))
         with scratch_directory() as directory:
@@ -1006,7 +988,7 @@ eval(SCRIPT);
         self.assertIn("STALE", rendered["stale"]["age"])
         self.assertFalse(rendered["expired"])
         self.assertEqual(rendered["afterTimeout"], "UNKNOWN")
-        self.assertFalse(rendered["pauseDisabled"])
+        self.assertFalse(rendered["stopDisabled"])
 
 
 if __name__ == "__main__":

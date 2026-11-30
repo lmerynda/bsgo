@@ -43,7 +43,7 @@ def hull_ok(current, maximum):
     return 0 < current <= maximum and current >= HULL_FLOOR * maximum
 
 
-# Routines armed with no scene token: they read their own images; pause, ownership and focus still gate them.
+# Routines armed with no scene token: they read their own images; ownership and focus still gate them.
 TOKENLESS = ("npc_fight", "spectris_farm", "ship_change", "travel", "auto_mine", "ui_probe", "gear_change")
 # Routines armed by a still-scene token rather than a selected target.
 VISIBLE_SCANS = ("scan_nearby_unscanned", "scan_field")
@@ -166,7 +166,7 @@ class ManualAssistController:
     Nearby automatic discovery remains explicitly unsupported.
     """
     def __init__(self, directory, *, snapshot_provider, runner=None,
-                 activation_ready=None, pause_file=None, paused=False,
+                 activation_ready=None,
                  clock=time.monotonic, arming_seconds=15., wheel_point=None,
                  focus_handover=None, selection_track_provider=None, action_output_root=None,
                  focus_handover_capability=None, wheel_point_description=None):
@@ -178,8 +178,7 @@ class ManualAssistController:
         self.action_output_root.mkdir(parents=True, exist_ok=True)
         self.snapshot_provider, self.runner = snapshot_provider, runner
         self.activation_ready = activation_ready or (lambda: None)
-        self.pause_file = Path(pause_file).resolve() if pause_file is not None else None
-        self.paused, self.clock, self.arming_seconds = paused, clock, arming_seconds
+        self.clock, self.arming_seconds = clock, arming_seconds
         self.focus_handover = focus_handover
         self.focus_handover_capability = focus_handover_capability or focus_handover
         self.wheel_point_description = wheel_point_description
@@ -203,107 +202,23 @@ class ManualAssistController:
         self._closed = False
         self._requested_mode = "manual"
         self._last_ack = None
-        self._pause_nonce = uuid4().hex
-        self._pause_revision = 0
-        self._acknowledged_pause = None
 
-    def _pause_marker(self):
-        if self.pause_file is None:
-            return None, None
-        try:
-            stat = self.pause_file.stat()
-            if stat.st_size > 4096:
-                return None, "pause_marker_exceeds_bounded_read"
-            contents = self.pause_file.read_bytes()
-            after = self.pause_file.stat()
-            def metadata(row):
-                return (row.st_ino,row.st_size,row.st_mtime_ns,row.st_ctime_ns)
-            if metadata(stat) != metadata(after):
-                return None, "pause_marker_changed_during_read"
-            return (*metadata(after),hashlib.sha256(contents).hexdigest()), None
-        except FileNotFoundError:
-            return None, None
-        except OSError:
-            return None, "pause_channel_unavailable"
-
-    def _pause_reason(self):
-        if self.paused:
-            return "session_paused"
-        marker, error = self._pause_marker()
-        if error:
-            return error
-        if marker is not None and marker != self._acknowledged_pause:
-            return "mining_pause_marker_changed" if self._acknowledged_pause else "mining_pause_marker_present"
-        return None
-
-    def action_control_snapshot(self):
-        marker, error = self._pause_marker()
+    def stop_everything(self, source):
+        """The user's Stop everything (F8, the panel, `wingman stop-everything`): ends whatever runs and any
+        pending restart; later starts are not blocked. `source` says which (F8, panel, cli)."""
         with self._lock:
-            closed, paused, revision = self._closed,self.paused,self._pause_revision
-            acknowledgment = self._acknowledged_pause
-            owned_fault = bool(self._job and self._job["state"] == "faulted")
-        reason = error
-        if marker is not None and marker != acknowledgment:
-            reason = reason or ("mining_pause_marker_changed" if acknowledgment else "mining_pause_marker_present")
-        if paused:
-            reason = "session_paused"
-        if owned_fault:
-            reason = "cleanup_unresolved"
-        if closed:
-            reason = "controller_closed"
-        fingerprint = hashlib.sha256(json.dumps(marker).encode()).hexdigest() if marker else None
-        token = None if closed or error else hashlib.sha256(
-            (self._pause_nonce+str(revision)+json.dumps(marker)).encode()).hexdigest()
-        return {"enabled": reason is None,"paused": reason is not None,"pause_reason": reason,
-            "global_pause_present": marker is not None if not error else None,
-            "pause_fingerprint": fingerprint,"global_pause_acknowledged": bool(marker and marker == acknowledgment),
-            "acknowledgment_token": token,"acknowledgment_required": reason is not None,
-            "resume_starts_routine": False,"legacy_pause_file_preserved": True}
-
-    def resume_actions(self, *, acknowledgment_token=None):
-        current = self.action_control_snapshot()
-        if acknowledgment_token != current["acknowledgment_token"] or acknowledgment_token is None:
-            event_log.emit("controller", "enable_refused", reason="current_pause_acknowledgment_token_required",
-                           pause_reason=current["pause_reason"])
-            return {"accepted":False,"reason":"current_pause_acknowledgment_token_required","state":current}
-        marker, error = self._pause_marker()
-        with self._lock:
-            expected = hashlib.sha256((self._pause_nonce+str(self._pause_revision)+json.dumps(marker)).encode()).hexdigest()
-            reason = error or ("controller_closed" if self._closed else None)
-            if self._job is not None:
-                reason = reason or "action_cleanup_or_ownership_in_progress"
-            if self._toggle.enabled or self._toggle_thread and self._toggle_thread.is_alive():
-                reason = reason or "stop_selected_scan_toggle_before_resume"
-            if expected != acknowledgment_token:
-                reason = reason or "pause_marker_changed_refresh_acknowledgment"
-            if reason is None:
-                self._acknowledged_pause = marker
-                self.paused = False
-                self._pause_revision += 1
-        event_log.emit("controller", "actions_enabled" if reason is None else "enable_refused",
-                       reason=reason, pause_reason=current["pause_reason"])
-        return {"accepted":reason is None,"reason":reason or "manual_actions_enabled",
-                "state":self.action_control_snapshot()}
-
-    def pause_actions(self, source="pause"):
-        """The user's pause (F8, the panel, `wingman pause`); `source` says which."""
-        with self._lock:
-            if self._job:
-                # Before the pause watch sees the pause: the run's cause is who paused, not "paused".
-                try:
-                    request_stop(self._job["cancel"], event_log.USER_STOP + source)
-                except OSError:
-                    pass
-            self.paused = True
-            self._pause_revision += 1
-            self._tokens.clear()
-            self._toggle.stop()
-            self._toggle_stop.set()
+            for event in self._resuming.values():
+                event.set()
+            self._resuming.clear()
             owner = self._job["name"] if self._job else None
-        event_log.emit("controller", "actions_paused", owner=owner, source=source)
+            toggle = self._toggle.enabled or bool(self._toggle_thread and self._toggle_thread.is_alive())
+        event_log.emit("controller", "stop_everything", owner=owner, source=source)
+        if toggle and owner != "auto_scan_selected":
+            self.stop_action("auto_scan_selected", focus_requested=False, source=source)
         if owner:
-            self.stop_action(owner,focus_requested=False,source=source)
-        return {"accepted":True,"reason":"manual_actions_paused","state":self.action_control_snapshot()}
+            self.stop_action(owner, focus_requested=False, source=source)
+        return {"accepted": True, "reason": "stopping" if owner or toggle else "already_idle",
+                "state": self.actions_snapshot()}
 
     def focus_handover_snapshot(self):
         return {"enabled":self.focus_handover is not None,"available":self.focus_handover_capability is not None,
@@ -388,7 +303,6 @@ class ManualAssistController:
         scan_reading, scan_reason = reading, reason
         if reading and reading.get('scanner_only'):
             reason = 'calibrated_navigation_evidence_required'
-        pause = self._pause_reason()
         with self._lock:
             job = dict(self._job) if self._job else None
             last = dict(self._last)
@@ -417,7 +331,7 @@ class ManualAssistController:
         execution = (status or {}).get("execution") or {}
         routines = {}
         for name, (kind, scope) in ROUTINES.items():
-            blocked = pause or ("controller_closed" if closed else None)
+            blocked = "controller_closed" if closed else None
             if self.runner is None:
                 blocked = blocked or "controller_not_attached"
             if owner is not None:
@@ -467,7 +381,7 @@ class ManualAssistController:
                 "available": self.runner is not None and (name not in VISIBLE_SCANS or getattr(self.runner, "supports_visible_scan", False))
                     and (name not in TOKENLESS or getattr(self.runner, "supports_" + name, False))
                     and (name != "auto_scan_selected" or self.selection_track_provider is not None), "ready": blocked is None,
-                "start_allowed": not pause and not closed and self.runner is not None
+                "start_allowed": not closed and self.runner is not None
                     and owner is None and blocked is None and not toggle_enabled,
                 "reason": blocked, "active": active,
                 "state": state if owner == name else "waiting" if active else item.get("state", "idle"),
@@ -498,8 +412,7 @@ class ManualAssistController:
                 routines[name].update(phase="faulted", processing="action cleanup remains unresolved",
                     waiting_for="fresh image-verified stop and drained input ownership",
                     expected_next_step="human intervention or explicit recovery is required; new actions remain blocked")
-        return {"actual_mode": "manual", "paused": bool(pause), "pause_reason": pause,
-            "action_control": self.action_control_snapshot(),
+        return {"actual_mode": "manual",
             "focus_handover_enabled": self.focus_handover is not None,
             "app_control_enabled": control, "decisions_enabled": False,
             "routine_decisions_enabled": state == "active", "attached_controller": "manual_assist",
@@ -537,10 +450,10 @@ class ManualAssistController:
             return self._start_tokenless(name, request)
         observation, reading, reason, token = self._current(for_scan=name in ('scan_selected','auto_scan_selected',*VISIBLE_SCANS),
             for_visible=name in VISIBLE_SCANS)
-        rejection = self._pause_reason()
+        rejection = None
         if name == "approach_current_target" and self._scaled_hud():
             # Approach's flight checks have native readers only.
-            rejection = rejection or "approach_requires_native_hud_scale"
+            rejection = "approach_requires_native_hud_scale"
         with self._lock:
             if self._closed:
                 rejection = rejection or "controller_closed"
@@ -618,8 +531,8 @@ class ManualAssistController:
         return {"accepted": True, "reason": "arming", "state": self.actions_snapshot()}
 
     def _start_tokenless(self, name, request=None):
-        """No scene token: the routine reads its own images; pause, ownership and focus still gate it."""
-        rejection = self._pause_reason()
+        """No scene token: the routine reads its own images; ownership and focus still gate it."""
+        rejection = None
         assessment = {}
         if name == "spectris_farm":
             # The player's target toggles, as Auto-mine's resources.
@@ -707,29 +620,15 @@ class ManualAssistController:
         result = None
         error = None
         ran = False
-        monitor_stop = Event()
         event_log.emit("controller", "run_arming", job["id"], routine=job.get("runner_name", job["name"]),
                        assessment=job["assessment"], owner=job["name"])
-        def monitor():
-            while not monitor_stop.wait(.05):
-                pause = self._pause_reason()
-                if pause:
-                    if not job["stop"].is_set():
-                        event_log.emit("controller", "stop_requested", job["id"], routine=job["name"],
-                                       source="pause: " + pause)
-                    job["stop"].set()
-                    try:
-                        request_stop(job["cancel"], event_log.PAUSED + pause)
-                    except OSError:
-                        pass
-        monitor_thread = Thread(target=monitor, daemon=True, name="manual-assist-pause-watch")
         try:
             handed_over = False
             while True:
-                if job["stop"].is_set() or self._pause_reason():
+                if job["stop"].is_set():
                     raise RuntimeError("action_canceled_before_input")
                 if job['name'] in TOKENLESS:
-                    pass  # no scene token; foreground and pause are still required below
+                    pass  # no scene token; foreground is still required below
                 elif job['name'] in VISIBLE_SCANS:
                     current = scan_scene_reading(self.snapshot_provider(), self.clock(), allow_selected=True)
                     if not current or current['context'] != job['pin']['context']:
@@ -763,7 +662,6 @@ class ManualAssistController:
             with self._lock:
                 job["state"] = "active"
             event_log.emit("controller", "run_active", job["id"], routine=job["name"])
-            monitor_thread.start()
             def progress(path):
                 with self._lock:
                     job["status_path"] = str(Path(path) / "status.json")
@@ -775,7 +673,7 @@ class ManualAssistController:
             result = self.runner(job.get("runner_name",job["name"]), output=self.action_output_root / job["id"],
                 cancel_file=job["cancel"], expected_target=job["pin"],
                 assessment=job["assessment"], on_progress=progress, on_delivery=acknowledge,
-                may_deliver=lambda: not job["stop"].is_set() and not self._pause_reason()
+                may_deliver=lambda: not job["stop"].is_set()
                     # A routine armed by a scene token must act on it in time; a tokenless one
                     # reads its own scene and may wait (live: Spectris farm found its first drone
                     # after 20 s and every click was refused).
@@ -784,9 +682,6 @@ class ManualAssistController:
             error = f"{type(exc).__name__}: {exc}"
             event_log.error("controller", "run_error", exc, job["id"], routine=job["name"], ran=ran)
         finally:
-            monitor_stop.set()
-            if monitor_thread.ident is not None:
-                monitor_thread.join(.2)
             result = result or {"state": "blocked", "reason": error,
                                 "shutdown": {}, "complete_diagnostics": True}
             shutdown = result.get("shutdown", {})
@@ -893,7 +788,7 @@ class ManualAssistController:
 
     def _toggle_loop(self, context, assessment, stop_event):
         """Intention observation owns no input; each guarded Z takes a lease."""
-        if self.focus_handover and not stop_event.is_set() and not self._pause_reason():
+        if self.focus_handover and not stop_event.is_set():
             self._toggle_focus = self.focus_handover("start")
         while not stop_event.wait(.1):
             snapshot = self.snapshot_provider()
@@ -906,15 +801,11 @@ class ManualAssistController:
                 if (self._closed or not self._toggle.enabled or stop_event.is_set()
                         or stop_event is not self._toggle_stop):
                     break
-                pause = self._pause_reason()
-                if pause:
-                    self._toggle_progress = ScanToggleDecision("wait",pause)
-                    continue
                 decision = self._toggle.evaluate(snapshot,track,marker_scan_state=marker_state,now=self.clock())
                 self._toggle_progress = decision
                 if decision.action != "scan":
                     continue
-                if pause or self._job is not None or not snapshot or plain(snapshot.context) != context:
+                if self._job is not None or not snapshot or plain(snapshot.context) != context:
                     self._toggle.record_result(decision.request_id,delivered=False)
                     continue
                 pin, invalid = target_reading(snapshot,self.clock(),require_stopped=False,
@@ -963,7 +854,7 @@ class ManualAssistController:
             elif job or self._toggle.enabled or self._toggle_thread and self._toggle_thread.is_alive():
                 return {"accepted": False, "reason": "stop_movement_input_busy"}
             else:
-                # Braking is an explicit manual action, including while routines are paused.
+                # Braking is an explicit manual action.
                 reason = self.activation_ready()
                 if reason and self.focus_handover_capability is not None:
                     self.focus_handover_capability("stop_movement")

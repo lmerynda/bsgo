@@ -108,7 +108,7 @@ class SelectedScanResourceTests(unittest.TestCase):
             self.assertEqual(row["usable"], change is None, change)
             self.assertEqual(row["value"], "Water" if change is None else None, change)
 
-    def test_paused_http_publishes_resource_without_mining_authority(self):
+    def test_http_publishes_resource_without_mining_authority(self):
         with cockpit() as (fixture, _):
             at = fixture.row.acquired_at
             fixture.row = replace(fixture.row, frame_size=(2560, 1440), fields={**fixture.row.fields,

@@ -1,6 +1,8 @@
 """Wingman as its users drive it: the CLI client against the real dashboard server and the real
 routine controller, with only the game side (the routine's body and the screen reading) faked."""
+from contextlib import redirect_stdout
 from http.client import HTTPConnection
+import io
 import json
 import threading
 from threading import Event, Thread
@@ -10,12 +12,17 @@ import unittest
 from unittest.mock import Mock, patch
 
 from bsgo_offline import event_log
+from bsgo_offline.easy_launcher import GAME_TITLE, EasyLauncher
 from bsgo_offline.manual_assist import ManualAssistController
+from bsgo_offline.manual_assist_session import run_manual_assist_session
 from bsgo_offline.manual_routines import GuardedManualRoutines
 from bsgo_offline.observer_ui import TailnetAccess, make_server
 from bsgo_offline.state import FieldValue, Snapshot
+from bsgo_offline.native_capture import WindowGeometry
+from bsgo_offline import wingman as wingman_cli
 from bsgo_offline.wingman import Wingman
 from support import scratch_directory
+from test_dashboard_session import Capture, recognizer
 
 PHONE = TailnetAccess("https://workstation.example.ts.net:8447", "owner@example.com")
 
@@ -162,7 +169,6 @@ class WingmanTests(unittest.TestCase):
         self.game.end(reason="under_attack", final_stop_observed=False)
         self.wait_for_idle()
         status = self.wingman.status()
-        self.assertTrue(status["control"]["enabled"], status["control"])
         self.assertIn("navigation_stop_not_observed", status["routines"]["auto_mine"]["error"])
         self.game.started.clear()
         self.game.finish.clear()
@@ -177,8 +183,8 @@ class WingmanTests(unittest.TestCase):
         while self.owner()["state"] != "faulted" and time.monotonic() < deadline:
             time.sleep(.02)
         self.assertEqual(self.owner()["state"], "faulted")
-        self.assertEqual(self.wingman.status()["control"]["pause_reason"], "cleanup_unresolved")
-        self.assertFalse(self.wingman.start("gemino_farm")["accepted"])
+        self.assertEqual(self.wingman.status()["routines"]["spectris_farm"]["reason"], "cleanup_unresolved")
+        self.assertEqual(self.wingman.start("gemino_farm")["reason"], "input_owner_busy")
 
     def test_only_one_routine_runs_at_a_time(self):
         self.start_farm()
@@ -186,10 +192,28 @@ class WingmanTests(unittest.TestCase):
         self.game.end()
         self.wait_for_idle()
 
-    def test_pause_blocks_starts_until_enabled_again(self):
-        self.wingman.post("/api/startup", {"action": "pause_manual_actions"})
-        self.assertFalse(self.wingman.status()["control"]["enabled"])
-        self.start_farm()  # the CLI's start enables first, as its docs say
+    def cli(self, *argv):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            wingman_cli.main(["--port", str(self.server.server_port), *argv])
+        return json.loads(out.getvalue())
+
+    def test_stop_everything_stops_a_running_routine_and_the_next_start_is_accepted(self):
+        self.start_farm()
+        self.assertTrue(self.cli("stop-everything")["accepted"])
+        self.wait_for_idle()
+        self.assertEqual(self.game.cancels, ["explicit stop: stop everything (cli)"])
+        result = self.wingman.status()["routines"]["spectris_farm"]["result"]
+        self.assertEqual((result["stop"], result["cause"]), ("manual", "stop everything (cli)"))
+        self.start_farm()
+        self.assertEqual(self.owner()["owner"], "spectris_farm")
+        self.game.end()
+        self.wait_for_idle()
+
+    def test_stop_everything_with_nothing_running_is_accepted_and_blocks_nothing(self):
+        reply = self.cli("stop-everything")
+        self.assertEqual((reply["accepted"], reply["reason"]), (True, "already_idle"))
+        self.start_farm()
         self.game.end()
         self.wait_for_idle()
 
@@ -234,7 +258,7 @@ class WingmanTests(unittest.TestCase):
         self.assertEqual(request("GET", "/", **rewritten_host)[0], 200)
         self.assertEqual(request("GET", "/api/dock", **proxy_headers)[0], 403)
 
-        pause = {"action": "pause_manual_actions"}
+        stop_all = {"action": "stop_everything"}
         start = {"action": "start", "routine": "spectris_farm",
                  "request": {"targets": ["Platforms", "Drones"]}}
         other_user = {**proxy_headers, "Tailscale-User-Login": "another@example.com"}
@@ -242,7 +266,7 @@ class WingmanTests(unittest.TestCase):
         self.assertEqual(request("POST", "/api/manual-actions", start, **other_user)[0], 403)
         no_identity = {k: v for k, v in link_headers.items() if k != "Tailscale-User-Login"}
         self.assertEqual(request("GET", "/", **no_identity)[0], 403)
-        self.assertEqual(request("POST", "/api/startup", pause, **link_headers)[0], 403)
+        self.assertEqual(request("POST", "/api/startup", stop_all, **link_headers)[0], 403)
 
         self.assertEqual(request("POST", "/api/manual-actions", start, **{
             **proxy_headers, "Origin": "https://unrelated.example",
@@ -252,11 +276,11 @@ class WingmanTests(unittest.TestCase):
         self.assertEqual(request("POST", "/api/manual-actions", start, **proxy_headers)[0], 200)
         self.assertTrue(self.game.started.wait(2))
         self.assertEqual(self.owner()["owner"], "spectris_farm")
-        self.assertEqual(request("POST", "/api/startup", pause, **proxy_headers)[0], 200)
+        self.assertEqual(request("POST", "/api/startup", stop_all, **proxy_headers)[0], 200)
         self.wait_for_idle()
-        self.assertFalse(self.wingman.status()["control"]["enabled"])
+        self.assertEqual(self.game.cancels, ["explicit stop: stop everything"])
 
-    def test_stop_movement_sends_one_page_down_even_while_actions_are_paused(self):
+    def test_stop_movement_sends_one_page_down_when_nothing_runs(self):
         dispatcher = Mock()
         dispatcher.dispatch.return_value = SimpleNamespace(outcome="injected")
         dispatcher.stop.return_value = True
@@ -264,7 +288,6 @@ class WingmanTests(unittest.TestCase):
             dispatcher_factory=lambda backend, journal: dispatcher, profile="largehud-20261003",
             window_id="42:17", frame_size=(4, 3), scope="synthetic")
         self.game.stop_movement = runner.stop_movement
-        self.wingman.post("/api/startup", {"action": "pause_manual_actions"})
         reply = self.wingman.post("/api/startup", {"action": "stop_movement"})
         self.assertTrue(reply["accepted"], reply)
         self.assertEqual(reply["reason"], "stop_movement_sent")
@@ -272,7 +295,6 @@ class WingmanTests(unittest.TestCase):
                           for call in dispatcher.dispatch.call_args_list],
                          [("key_down", "PageDown"), ("key_up", "PageDown")])
         dispatcher.stop.assert_called_once()
-        self.assertFalse(self.wingman.status()["control"]["enabled"])
 
     def test_close_map_presses_n_only_while_the_galaxy_map_shows(self):
         # Live: Auto-mine's closing N was refused under the map, and with the HUD hidden no
@@ -332,14 +354,14 @@ class WingmanTests(unittest.TestCase):
     def ended(self):
         return [row for row in self.logged() if row["kind"] == "run_ended"]
 
-    def test_the_event_log_shows_a_run_start_its_stop_and_a_pause_in_order(self):
+    def test_the_event_log_shows_a_run_start_its_stop_and_a_stop_everything_in_order(self):
         self.start_farm("bonamist_farm")
         self.assertTrue(self.wingman.stop("spectris_farm")["accepted"])
         self.wait_for_idle()
-        self.wingman.post("/api/startup", {"action": "pause_manual_actions", "source": "cli"})
+        self.wingman.post("/api/startup", {"action": "stop_everything", "source": "cli"})
         rows = self.logged()
         kinds = [row["kind"] for row in rows]
-        order = ["run_arming", "run_active", "stop_requested", "run_ended", "actions_paused"]
+        order = ["run_arming", "run_active", "stop_requested", "run_ended", "stop_everything"]
         self.assertEqual([kind for kind in kinds if kind in order], order, kinds)
         run = next(row for row in rows if row["kind"] == "run_arming")
         self.assertTrue(run["run_id"].startswith("manual-assist-"))
@@ -350,8 +372,8 @@ class WingmanTests(unittest.TestCase):
             self.assertIsInstance(row["mono"], float)
         self.assertEqual([row["mono"] for row in rows], sorted(row["mono"] for row in rows))
         self.assertEqual(self.ended()[0]["run_id"], run["run_id"])
-        self.assertEqual(next(row for row in rows if row["kind"] == "actions_paused")["detail"]["source"],
-                         "pause (cli)")
+        self.assertEqual(next(row for row in rows if row["kind"] == "stop_everything")["detail"]["source"],
+                         "stop everything (cli)")
 
     def test_a_user_stop_is_manual_and_a_closing_dashboard_is_auto_with_its_real_cause(self):
         # Live 2026-11-24 02:49: the dashboard's capture timed out, its session closed the controller,
@@ -384,6 +406,13 @@ class WingmanTests(unittest.TestCase):
     def resume_rows(self):
         return [(row["kind"], row["detail"].get("why")) for row in self.logged()
                 if row["kind"] in ("resume_planned", "resumed", "resume_skipped")]
+
+    def last_resume_row(self):
+        """The planned restart's outcome once logged: the restart thread may already be gone."""
+        deadline = time.monotonic() + 2
+        while self.resume_rows()[-1][0] == "resume_planned" and time.monotonic() < deadline:
+            time.sleep(.02)
+        return self.resume_rows()[-1]
 
     def test_a_run_ended_by_windows_dropping_input_brings_the_game_forward_and_starts_again(self):
         from bsgo_offline.escalate import Escalation
@@ -423,11 +452,21 @@ class WingmanTests(unittest.TestCase):
         self.wait_for_idle()
         self.assertTrue(self.game.forwarding.wait(2))
         self.assertTrue(self.wingman.stop("auto_mine")["accepted"])
-        (resume,) = [thread for thread in threading.enumerate() if thread.name == "resume-auto_mine"]
-        resume.join(2)
-        self.assertEqual(self.resume_rows()[-1], ("resume_skipped", "stopped"))
+        self.assertEqual(self.last_resume_row(), ("resume_skipped", "stopped"))
         self.assertFalse(self.game.started.is_set())
         self.assertEqual(self.owner()["owner"], None)
+
+    def test_stop_everything_while_the_game_is_brought_forward_starts_nothing(self):
+        self.game.in_front.clear()  # another window keeps the front
+        self.assertTrue(self.wingman.start("auto_mine", resources=["Tylium"])["accepted"])
+        self.assertTrue(self.game.started.wait(2))
+        self.game.end(state="blocked", reason=self.DROPPED)
+        self.wait_for_idle()
+        self.assertTrue(self.game.forwarding.wait(2))
+        self.assertTrue(self.cli("stop-everything")["accepted"])
+        self.assertEqual(self.last_resume_row(), ("resume_skipped", "stopped"))
+        self.assertFalse(self.game.started.is_set())
+        self.assertFalse(self.wingman.status()["routines"]["auto_mine"].get("active"))
 
     def test_threats_user_stops_and_other_failures_are_not_started_again(self):
         for ending in ({"reason": "hostile_near: blue enemy at 2427 m"}, {"state": "blocked", "reason": "no_rocks_in_view"}):
@@ -441,12 +480,12 @@ class WingmanTests(unittest.TestCase):
         self.assertEqual(self.resume_rows(), [])
         self.assertEqual(self.game.forward, [])
 
-    def test_an_f8_pause_stops_the_run_as_a_manual_stop(self):
+    def test_f8_stops_everything_as_a_manual_stop(self):
         self.start_farm()
-        self.server.hotkey_pause()
+        self.server.hotkey_stop_everything()
         self.wait_for_idle()
         result = self.wingman.status()["routines"]["spectris_farm"]["result"]
-        self.assertEqual((result["stop"], result["cause"]), ("manual", "pause (F8)"))
+        self.assertEqual((result["stop"], result["cause"]), ("manual", "stop everything (F8)"))
 
     def test_log_why_leads_with_how_the_last_run_ended(self):
         from bsgo_offline.wingman import log
@@ -461,6 +500,47 @@ class WingmanTests(unittest.TestCase):
     def test_the_chosen_resources_are_kept(self):
         self.assertEqual(self.wingman.resources(["Water", "Titanium"])["resources"], ["Water", "Titanium"])
         self.assertEqual(self.wingman.status()["mining_resources"], ["Water", "Titanium"])
+
+
+
+class FreshDashboardTests(unittest.TestCase):
+    """The dashboard as Mining Dashboard starts it: the launcher finds the game and attaches."""
+
+    def test_a_fresh_dashboard_with_a_game_starts_auto_mine_on_the_first_start_request(self):
+        self._scratch = scratch_directory()
+        directory = self._scratch.__enter__()
+        self.addCleanup(self._scratch.__exit__, None, None, None)
+        game, window = Game(), WindowGeometry(17, 42, GAME_TITLE, (2560, 1440), (20, 30))
+        attached = Event()
+
+        def session(output, **args):
+            # The real session with what the launcher hands it; only the capture, the HUD reading
+            # and the routine's body are faked.
+            ready = args["on_ready"]
+            return run_manual_assist_session(output, **{**args, "runner": game,
+                "source_factory": Capture(failures=0).factory, "recognizer_factory": lambda: recognizer,
+                "on_ready": lambda controller, server: (ready(controller, server), attached.set()),
+                "shutdown_timeout": 5.})
+
+        launcher = EasyLauncher(directory, directory / "runs", discover=lambda: [window],
+            binding=lambda *args, **kw: (window, Mock(), lambda: Mock(), Mock(), lambda: None, None),
+            session_runner=session, synthetic=True)
+        self.addCleanup(launcher.close)
+        server = make_server(directory / "runs", 0, action_adapter=launcher, startup_adapter=launcher)
+        Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        client = Wingman(server.server_port)
+        self.assertTrue(client.post("/api/startup", {"action": "retry_connection"})["accepted"])
+        self.assertTrue(attached.wait(3))
+        self.assertEqual(client.status()["phase"], "connected")
+        reply = client.post("/api/manual-actions", {"action": "start", "routine": "auto_mine",
+                                                     "request": {"resources": ["Water"]}})
+        self.assertTrue(reply["accepted"], reply)
+        self.assertTrue(game.started.wait(2))
+        self.assertEqual(game.assessment, {"resources": ["Water"]})
+        self.assertEqual(client.status()["owner"]["owner"], "auto_mine")
+        game.end()
 
 
 if __name__ == "__main__":

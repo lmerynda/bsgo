@@ -24,8 +24,8 @@ val FARM_TARGETS = listOf("Platforms", "Drones")
 /** A tap, as one POST: path and body. */
 data class Command(val path: String, val body: JSONObject, val doneText: String)
 
-/** Why a toggle can't start now, or null when it can (dock.html readiness()), and whether to enable first. */
-data class Readiness(val ok: Boolean, val why: String? = null, val running: Boolean = false, val enableFirst: Boolean = false)
+/** Why a toggle can't start now, or null when it can (dock.html readiness()). */
+data class Readiness(val ok: Boolean, val why: String? = null, val running: Boolean = false)
 
 fun readiness(panel: Panel, toggle: Toggle, mode: Mode, farmTargets: Set<String>): Readiness {
     val r = panel.routines[toggle.routine]
@@ -33,14 +33,9 @@ fun readiness(panel: Panel, toggle: Toggle, mode: Mode, farmTargets: Set<String>
     if (toggle == Toggle.AUTO_MINE && panel.resources.isEmpty()) return Readiness(false, "Pick at least one resource to mine.")
     if (toggle == Toggle.FARM && mode == Mode.SPECTRIS && farmTargets.isEmpty()) return Readiness(false, "Pick what to fire at.")
     if (!panel.connected) return Readiness(false, "Waiting for the game.")
-    val paused = !panel.control.enabled || panel.paused
-    if (paused && !panel.autoEnable) {
-        return Readiness(false, if (panel.control.globalPause) "A pause switch is on. Use Enable actions." else "Enable actions first.")
-    }
     if (!panel.manualMode) return Readiness(false, "Switch to Assist first.")
     panel.active?.let { return Readiness(false, "${labelOf(it)} is running.") }
     if (r?.available != true) return Readiness(false, words(r?.reason) ?: "Not available.")
-    if (paused) return Readiness(ok = true, enableFirst = true)
     if (r.ready != true) return Readiness(false, words(r.reason) ?: "Waiting for a clear reading.")
     if (toggle.token != Toggle.Token.NONE && token(panel, toggle) == null) return Readiness(false, "Waiting for a still view. Stop the ship.")
     return Readiness(true)
@@ -77,11 +72,8 @@ fun startCommand(panel: Panel, toggle: Toggle, mode: Mode, farmTargets: Set<Stri
 fun stopCommand(routine: String) = Command("/api/manual-actions",
     JSONObject().put("action", "stop").put("routine", routine).put("source", "native app"), "Stopping ${labelOf(routine).lowercase()}.")
 
-fun pauseCommand() = Command("/api/startup", JSONObject().put("action", "pause_manual_actions").put("source", "panel"),
-    "Paused. Nothing will act until you enable actions.")
-
-fun enableCommand(panel: Panel) = Command("/api/startup",
-    JSONObject().put("action", "enable_manual_actions").put("acknowledgment_token", panel.control.ackToken ?: ""), "Actions enabled.")
+fun stopEverythingCommand() = Command("/api/startup", JSONObject().put("action", "stop_everything").put("source", "native app"),
+    "Stopping everything.")
 
 fun stopMovementCommand() = Command("/api/startup", JSONObject().put("action", "stop_movement"), "Page Down sent. Check ship speed.")
 
@@ -106,9 +98,9 @@ fun labelOf(routine: String): String = when (routine) {
 
 private val WORDS = mapOf(
     "game_connection_not_attached" to "The game is not connected.", "controller_not_attached" to "The game is not connected.",
-    "manual_actions_paused" to "Actions are paused.", "input_owner_busy" to "Another action is still running.",
+    "input_owner_busy" to "Another action is still running.",
     "manual_mode_required" to "Switch to Assist first.", "routine_not_ready" to "Not ready yet.",
-    "routine_not_active" to "That action is not running.", "session_paused" to "Actions are paused.", "operator_pause" to "Paused by you.",
+    "routine_not_active" to "That action is not running.",
     "fresh_healthy_image_not_available" to "Waiting for a fresh game image.", "selected_target_card_unverified" to "No asteroid selected.",
     "cancel_requested" to "Stopped.", "fresh_stopped_scene_with_half_hull_required" to "Needs a still view and at least half the hull.",
     "already_active" to "Already running.", "waiting_for_game_focus" to "Click into the game window to let it start.",

@@ -30,7 +30,6 @@
     #modepending { font-size:11px; color:var(--amber); }
     .authority { margin-left:auto; color:var(--muted); }
     .authority strong { color:var(--text); }
-    #powerbutton { color:var(--amber); border-color:#94763d; background:#302b20; white-space:nowrap; }
     .instrument { padding:14px 17px 12px; margin-bottom:10px; }
     .instrumenttop { display:flex; justify-content:space-between; gap:14px; align-items:start; }
     .eyebrow { font-size:11px; letter-spacing:.15em; font-weight:750; color:var(--muted); text-transform:uppercase; }
@@ -110,11 +109,11 @@
     .modechooser button[aria-pressed="true"] { color:var(--cyan); border-color:#5d9aa5; background:#183c48; }
     .modechooser .small { margin-left:7px; font-size:10px; font-weight:400; }
     .strip { margin:0; min-height:48px; padding:8px 12px; gap:12px; background:var(--panel); }
-    .strip .authority { margin-left:0; }.strip #powerbutton { margin-left:auto; }
+    .strip .authority { margin-left:0; }
     .mode { font-size:12px; padding:4px 8px; }.small { font-size:12px; }
     #operationstate { color:var(--amber); font-weight:650; }
-    #globalpause { color:var(--amber); border-color:#79663e; background:#292219; min-height:34px; padding:5px 10px; }
-    .strip #powerbutton[hidden] ~ #globalpause { margin-left:auto; }
+    #globalstop { color:var(--amber); border-color:#79663e; background:#292219; min-height:34px; padding:5px 10px; margin-left:auto; }
+    .strip #globalcancel:not([hidden]) { margin-left:auto; }.strip #globalcancel:not([hidden]) + #globalstop { margin-left:0; }
     .deck { display:grid; grid-template-columns:minmax(0,1fr) 370px; gap:16px; flex:1; min-height:0; }
     .visual { display:flex; flex-direction:column; gap:10px; min-width:0; }
     .instrument { margin:0; padding:0; border-radius:9px; overflow:hidden; display:grid; grid-template-columns:1.1fr .8fr 1fr 1fr 1fr; background:var(--line); gap:1px; }
@@ -157,9 +156,9 @@
     .schematic { max-width:350px; }button:focus-visible,summary:focus-visible { outline:3px solid var(--cyan); outline-offset:3px; }
     @media(min-width:1001px) and (min-height:740px) { main.shell { height:100dvh; min-height:0; }.captureviewport { min-height:0; }.workspace { overflow:auto; } }
     @media(min-width:1600px) { main.shell { padding:20px 28px; gap:16px; }.deck { grid-template-columns:minmax(0,1fr) 408px; gap:20px; }.range,.readout .value { font-size:clamp(15px,17cqi,35px); }.readout .pair { font-size:clamp(12px,14cqi,22px); }.readout { padding:13px 16px; }.workbody { padding:18px; gap:16px; }.checks { gap:13px; }.checks label { font-size:15px; } }
-    @media(max-width:1100px) { main.shell { padding:12px; }.deck { grid-template-columns:minmax(0,1fr) 340px; gap:12px; }.range,.readout .value { font-size:clamp(15px,17cqi,23px); }.readout { padding:9px; }.readout .pair { font-size:clamp(12px,14cqi,15px); }.strip { gap:8px; }.strip #powerbutton { margin-left:0; } }
+    @media(max-width:1100px) { main.shell { padding:12px; }.deck { grid-template-columns:minmax(0,1fr) 340px; gap:12px; }.range,.readout .value { font-size:clamp(15px,17cqi,23px); }.readout { padding:9px; }.readout .pair { font-size:clamp(12px,14cqi,15px); }.strip { gap:8px; } }
     @media(max-width:850px) { main.shell { height:auto; }.deck { grid-template-columns:1fr; }.capture { flex:none; }.captureviewport { aspect-ratio:16/9; min-height:0; }.workspace { overflow:visible; }.instrument { grid-template-columns:repeat(3,minmax(0,1fr)); }.readout:nth-last-child(-n+2) { grid-column:span 1; }.workbody { gap:14px; }.checks { grid-template-columns:repeat(2,minmax(0,1fr)); }.execution { position:sticky; bottom:0; background:var(--panel); padding:12px; margin:0 -12px -12px; border-top-color:#526473; z-index:1; }header { flex-wrap:wrap; }.modechooser { margin-left:auto; }.capturefoot { flex-wrap:wrap; } }
-    @media(max-width:480px) { main.shell { padding:10px; gap:10px; }h1 { font-size:19px; }.brandmark { display:none; }.modechooser { width:100%; }.modechooser button { flex:1; }.strip { font-size:12px; }.strip #powerbutton { margin-left:auto; }.instrument { grid-template-columns:repeat(2,minmax(0,1fr)); }.readout:nth-child(3) { grid-column:1/-1; }.readout .pair { font-size:clamp(12px,14cqi,18px); }.checks { grid-template-columns:1fr; }.drawers { gap:6px; }.drawer summary { padding:7px 10px; }.modeintro { line-height:1.5; } }
+    @media(max-width:480px) { main.shell { padding:10px; gap:10px; }h1 { font-size:19px; }.brandmark { display:none; }.modechooser { width:100%; }.modechooser button { flex:1; }.strip { font-size:12px; }.instrument { grid-template-columns:repeat(2,minmax(0,1fr)); }.readout:nth-child(3) { grid-column:1/-1; }.readout .pair { font-size:clamp(12px,14cqi,18px); }.checks { grid-template-columns:1fr; }.drawers { gap:6px; }.drawer summary { padding:7px 10px; }.modeintro { line-height:1.5; } }
     .featurechooser { display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:12px; border-bottom:1px solid var(--line); position:sticky; top:0; z-index:2; background:var(--panel); }
     .featurechooser button { padding:9px 6px; font-size:13px; font-weight:650; }
     .featurechooser button[aria-pressed="true"] { color:var(--cyan); border-color:#5d9aa5; background:#183c48; }
@@ -189,7 +188,7 @@
   <section class="strip" aria-label="Connection and control authority">
     <span><span id="connectiondot" class="dot"></span><strong id="connectionlabel">Checking game</strong></span><span id="imageage" class="small">Image UNKNOWN</span><button id="issuebutton" type="button">Field issues UNKNOWN ›</button><button id="retrybutton" type="button" hidden>Retry connection</button>
     <span id="actualmode" class="mode">Mode UNKNOWN</span><span id="operationstate">Waiting for status</span><span id="modepending" hidden></span><span class="authority">Input: <strong id="inputowner">UNKNOWN</strong></span>
-    <button id="powerbutton" type="button" disabled>Enable actions</button><button id="globalcancel" type="button" hidden disabled>Cancel routine</button><button id="globalpause" type="button" disabled>Pause</button><span id="connectioncause" hidden></span>
+    <button id="globalcancel" type="button" hidden disabled>Cancel routine</button><button id="globalstop" type="button">Stop everything</button><span id="connectioncause" hidden></span>
   </section>
   <div class="deck"><div class="visual">
     <section class="instrument" aria-label="Current instruments">
@@ -222,7 +221,7 @@
     <section id="autopilotworkspace" class="workbody autopilotbody" aria-label="Autopilot controls" hidden>
       <div class="phase"><span class="dot warn"></span><strong id="autopilotstate">Autopilot unavailable</strong></div><p id="autopilotdetail">An automatic mining controller is not connected. Assist remains available for the supported routines.</p>
       <div class="missionrow"><strong>Objective</strong><span id="missionobjective">Automatic mining cycle · unavailable</span></div><div class="missionrow"><strong>Current target</strong><span id="missiontarget">UNKNOWN</span></div><div class="missionrow"><strong>Cycle phase / next step</strong><span id="missionphase">No active automatic mining cycle</span></div>
-      <p class="small">Choosing this workspace does not enable actions or start flying.</p><div class="execution"><button id="activateautopilot" type="button" disabled>Activate Autopilot</button><p id="modeack" class="small" role="status"></p><button id="returnassist" type="button">Back to Assist</button></div>
+      <p class="small">Choosing this workspace does not start flying.</p><div class="execution"><button id="activateautopilot" type="button" disabled>Activate Autopilot</button><p id="modeack" class="small" role="status"></p><button id="returnassist" type="button">Back to Assist</button></div>
     </section>
     </div>
     <section id="npcworkspace" class="workbody" aria-label="NPC farm controls" hidden>
@@ -264,9 +263,9 @@
       <p id="historicwarnings" class="warn"></p><button id="privacy" type="button" aria-pressed="false">Show retained images</button><div id="images" class="images" hidden><figure><img id="currentimg" alt="Latest retained recorded frame"><figcaption id="currentpath">UNKNOWN</figcaption></figure><figure><img id="failureimg" alt="First recorded recognition failure"><figcaption><span id="failurepath">UNKNOWN</span> · <a id="sidecar" target="_blank" rel="noopener" hidden>View sidecar</a><br><span id="failurereasons"></span></figcaption></figure></div>
     </div></details>
     <details id="settings" class="drawer"><summary>Settings</summary><div class="drawerbody">
-      <p><strong id="startupstate">Checking game</strong> · <span id="startupdetail">No connection action has been requested.</span></p><p id="startuppausereason" class="small"></p><p id="startupacknotice" class="small"></p>
+      <p><strong id="startupstate">Checking game</strong> · <span id="startupdetail">No connection action has been requested.</span></p><p id="startupacknotice" class="small"></p>
       <button id="startupretry" type="button" disabled>Retry game connection</button> <button id="startupfocus" type="button" aria-pressed="false" disabled>Return to game on Start/Cancel: OFF</button>
-      <p id="startupfocusreason" class="small">This setting never focuses the game on page load, Retry, or Enable.</p>
+      <p id="startupfocusreason" class="small">This setting never focuses the game on page load or Retry.</p>
       <p id="flightpointdescription" class="small">Configured flight point: UNKNOWN</p><div id="flightdiagram" class="schematic" role="img" aria-label="Schematic game view with configured candidate flight point; not a game capture"><span id="flightdiagrammark" class="point">⊕</span></div><p class="small">Schematic only. Inspect the actual game view before checking Flight point. This diagram cannot assert safety.</p>
     </div></details>
   </div>
@@ -281,7 +280,7 @@
   const label = name => ({scan_nearby_unscanned:'Scan visible',scan_selected:'Scan once',auto_scan_selected:'Auto-scan',approach_current_target:'Approach'})[name] || name;
   let startup=null,mode=null,actions=null,history=null,selectedRun='',selectedAction='scan_nearby_unscanned',selectedMode='assist',selectedFeature='mining';
   let gameState=null,lastGameReceivedAt=null,featureInFlight=false;
-  let inFlight=false,pauseInFlight=false,imagesVisible=false,connectionKey=null,contextKey=null,lastNotice=null,statusFault=null,lastKnownActive=false,lastKnownEnabled=false,lastActionReceivedAt=null;
+  let inFlight=false,stopInFlight=false,imagesVisible=false,connectionKey=null,contextKey=null,lastNotice=null,statusFault=null,lastKnownActive=false,lastActionReceivedAt=null;
   const assessments={scan_nearby_unscanned:null,scan_selected:null,auto_scan_selected:null,approach_current_target:null};
   const checks={scan_nearby_unscanned:['visiblesafe'],scan_selected:['scanselectedsafe'],auto_scan_selected:['autoscansafe'],approach_current_target:['clearcorridor','alignedheading','safestopped','flightpoint']};
   const priorActive={scan_nearby_unscanned:false,scan_selected:false,auto_scan_selected:false,approach_current_target:false};
@@ -360,9 +359,8 @@
   }
   function clearAssessment(name) { assessments[name]=null; for (const id of checks[name]) $(id).checked=false; }
   function renderLive() {
-    const game=startup?.game || {}, control=startup?.action_control || {}, ownership=actions?.ownership || {}, routines=actions?.routines || {};
+    const game=startup?.game || {}, ownership=actions?.ownership || {}, routines=actions?.routines || {};
     if (actions) lastKnownActive=Boolean(ownership.owner || routines.auto_scan_selected?.active===true);
-    if (startup?.action_control) lastKnownEnabled=startup.action_control.enabled===true;
     const current=gameState ? gameState.observation : startup?.phase==='connected' ? actions?.current_observation : null;
     const mining=gameState?.features?.mining || startup?.features?.mining;
     const miningEnabled=mining?.enabled!==false;
@@ -378,14 +376,13 @@
     set('startupstate',connection);
     const dimensions=Array.isArray(game.client_size) ? `${game.client_size[0]} × ${game.client_size[1]} · ` : '';
     set('startupdetail',startup?.phase==='connected' ? dimensions+(game.observation_healthy===true ? 'Window attached; fresh image reading available' : `Window attached; image ${short(game.observation_reason || 'not yet verified')}`) : cause || 'Waiting for a game window');
-    set('startuppausereason',control.enabled===true ? 'Manual actions enabled for this session' : `Manual actions paused · ${short(control.pause_reason || 'not enabled')}`);
     setOptional('startupacknotice',lastNotice);
     $('startupretry').disabled=inFlight || startup?.retry_available!==true;
     const focus=startup?.focus_handover || {};
     $('startupfocus').disabled=inFlight || focus.available!==true;
     $('startupfocus').setAttribute('aria-pressed',String(focus.enabled===true));
     set('startupfocus',`Return to game on Start/Cancel: ${focus.enabled===true?'ON':'OFF'}`);
-    set('startupfocusreason',focus.reason || 'This setting never focuses the game on page load, Retry, or Enable.');
+    set('startupfocusreason',focus.reason || 'This setting never focuses the game on page load or Retry.');
     $('connectiondot').className=`dot ${startup?.phase==='connected' ? 'live' : startup?.phase==='connecting' || startup?.phase==='waiting_for_game' ? 'warn' : 'bad'}`;
     const age=imageAge(current);
     set('imageage',age===null ? 'Image UNKNOWN' : `Image ${age.toFixed(1)}s${age>=2 ? ' · STALE' : ''}`);
@@ -409,15 +406,9 @@
     set('modepending',mode?.pending ? `Requested ${mode.requested_mode || 'UNKNOWN'} · pending` : null);
     const owner=ownership.owner;
     set('inputowner',owner ? `${label(owner)} · ${ownership.state || 'active'}` : startup?.phase==='connected' && actions?.ownership && ownership.owner===null ? 'Human' : 'UNKNOWN');
-    const power=control.enabled===true, uncertainPause=!actions && (lastKnownActive || lastKnownEnabled);
-    const pauseChoice=power || uncertainPause || Boolean(lastKnownActive && control.enabled!==true);
-    set('powerbutton',pauseChoice ? uncertainPause ? 'Pause actions · status unknown' : 'Pause actions' : game.startup_layout?.control_supported===false ? 'Observation only' : 'Enable actions');
-    $('powerbutton').hidden=pauseChoice;
-    $('powerbutton').disabled=inFlight || pauseInFlight || (!pauseChoice && (startup?.phase!=='connected' || !control.acknowledgment_token || game.startup_layout?.control_supported===false));
-    $('globalpause').disabled=pauseInFlight || !(power || lastKnownEnabled || lastKnownActive || inFlight);
+    $('globalstop').disabled=stopInFlight;
     $('globalcancel').hidden=!lastKnownActive;
     $('globalcancel').disabled=inFlight || !actions || !lastKnownActive;
-    $('powerbutton').title=pauseChoice ? 'Request Manual action pause; current routine state may be unavailable' : control.pause_reason || 'Acknowledge the current pause for this session';
 
     const observedTarget=gameState?.target;
     const observedTargetFresh=observedTarget?.present===true && age!==null && age>=0 && age<2;
@@ -469,7 +460,7 @@
     $('actionartifactlink').dataset.run=artifact.run || '';
     set('capabilities','Nearby discovery: unavailable without a verified scene-rock provider. Radar interpretation: unavailable. Auto-scan covers only the human-selected target and never steers or brakes.');
     renderPreview();
-    renderAction(current,control,ownership,routines);
+    renderAction(current,ownership,routines);
     renderModes(current);
   }
 
@@ -491,18 +482,18 @@
     $('npcmode').disabled=Boolean(actions?.ownership?.owner || actions?.routines?.auto_scan_selected?.active || actual==='autopilot');
     set('workspacetitle',npc?'NPC farm':auto?'Autopilot':'Assist');
     set('workspacestate',npc?'Offline rehearsal':auto?'Automatic mining cycle':'You choose each action');
-    set('operationstate',!mode || !actions ? 'Status unknown' : mode.pending===true ? 'Mode change pending' : inFlight || pauseInFlight ? 'Request pending' : startup?.action_control?.enabled!==true ? 'Actions paused' : actions.ownership?.owner ? 'Routine active' : actions.routines?.auto_scan_selected?.active===true ? 'Auto-scan watching' : 'Actions enabled');
+    set('operationstate',!mode || !actions ? 'Status unknown' : mode.pending===true ? 'Mode change pending' : inFlight || stopInFlight ? 'Request pending' : actions.ownership?.owner ? 'Routine active' : actions.routines?.auto_scan_selected?.active===true ? 'Auto-scan watching' : 'Ready');
     set('autopilotavailability',mode?.autopilot_available===true?'':'Unavailable');
     const available=mode?.autopilot_available===true;
-    $('activateautopilot').disabled=inFlight || pauseInFlight || !available || startup?.phase!=='connected' || mode?.pending===true || actual==='autopilot';
+    $('activateautopilot').disabled=inFlight || stopInFlight || !available || startup?.phase!=='connected' || mode?.pending===true || actual==='autopilot';
     $('activateassist').hidden=actual!=='autopilot';
-    $('activateassist').disabled=inFlight || pauseInFlight || mode?.pending===true;
+    $('activateassist').disabled=inFlight || stopInFlight || mode?.pending===true;
     set('autopilotstate',!mode?'Controller status unavailable':mode.pending===true?'Awaiting mode acknowledgment':actual==='autopilot'?'Autopilot active':available?'Ready for explicit activation':'Autopilot unavailable');
     set('autopilotdetail',!mode?'Wait for current controller status. No mode handover can be verified.':!available?'An automatic mining controller is not connected. Nearby discovery and automatic mining are unavailable.':mode.pending===true?'A mode change was requested; the acknowledged mode and input owner remain authoritative.':actual==='autopilot'?'The attached controller owns mission decisions. Observe its current phase and input authority.':'Review the original game scene before explicitly activating the attached controller.');
     set('missionobjective',actual==='autopilot' ? mode?.objective || 'Controller objective not reported' : 'Automatic mining cycle · '+(available?'not activated':'unavailable'));
     set('missiontarget',liveField(current,'asteroid_selected')===true ? liveField(current,'target_identity') : null);
     set('missionphase',actual==='autopilot' ? mode?.phase || 'Current mining phase not reported' : 'No active automatic mining cycle');
-    if (auto || npc || actual!=='manual' || mode?.pending===true || pauseInFlight) $('startbutton').disabled=true;
+    if (auto || npc || actual!=='manual' || mode?.pending===true || stopInFlight) $('startbutton').disabled=true;
     const toggle=actions?.selected_scan_toggle, result=toggle?.last_result || actions?.routines?.scan_selected?.result;
     $('scanfindings').parentElement && ($('scanfindings').parentElement.hidden=selectedAction==='approach_current_target');
     set('scanscopelabel','· current selected target');
@@ -516,7 +507,7 @@
     set('scanfindings',finding+activity+history+(selectedAction==='scan_nearby_unscanned'?' Visible pass results are listed above.':' Nearby findings are unavailable.'));
   }
   async function requestMode(target) {
-    if (inFlight || pauseInFlight || !mode || mode.pending===true || (target==='autopilot' && mode.autopilot_available!==true)) return;
+    if (inFlight || stopInFlight || !mode || mode.pending===true || (target==='autopilot' && mode.autopilot_available!==true)) return;
     inFlight=true; renderLive();
     try {
       const decision=await post('/api/control-mode',{mode:target});
@@ -533,7 +524,7 @@
   $('returnassist').addEventListener('click',()=>selectMode('assist'));
   $('activateautopilot').addEventListener('click',()=>requestMode('autopilot'));
   $('activateassist').addEventListener('click',()=>requestMode('manual'));
-  $('globalpause').addEventListener('click',()=>requestStartup('pause_manual_actions'));
+  $('globalstop').addEventListener('click',()=>requestStartup('stop_everything',{source:'panel'}));
   $('globalcancel').addEventListener('click',()=>requestAction('stop'));
 
   function renderPreview() {
@@ -554,12 +545,11 @@
   function compactIntent(value) { return value ? `${value.kind || 'command'} ${value.key || value.button || (value.wheel_steps==null?'':`wheel ${value.wheel_steps}`)} · request #${value.sequence ?? 'UNKNOWN'}` : 'UNKNOWN'; }
   function compactDelivery(value) { return value ? `${value.outcome || 'UNKNOWN'} · request #${value.request_sequence ?? 'UNKNOWN'} · inserted ${value.inserted_count ?? 'UNKNOWN'}/${value.requested_count ?? 'UNKNOWN'}` : 'UNKNOWN'; }
   function compactEffect(value) { return value ? `${value.effect || 'UNKNOWN'} · latest image #${Array.isArray(value.observation_sequences)&&value.observation_sequences.length?value.observation_sequences.at(-1):'UNKNOWN'}` : 'UNKNOWN'; }
-  function autoScanState(current,routine,ownership,control) {
-    if (!actions) return ['Status unavailable','Wait for auto-scan status. Use Pause if a scan may still be active.'];
+  function autoScanState(current,routine,ownership) {
+    if (!actions) return ['Status unavailable','Wait for auto-scan status. Use Stop everything if a scan may still be active.'];
     if (routine.state==='stopping') return ['Stopping auto-scan','Waiting for the current scan to finish cleanup.'];
-    if (routine.state==='faulted') return ['Scan cleanup needs attention','Pause actions and inspect Diagnostics before starting again.'];
+    if (routine.state==='faulted') return ['Scan cleanup needs attention','Stop everything and inspect Diagnostics before starting again.'];
     if (startup?.phase!=='connected') return ['Waiting for game','Connect the game to use auto-scan.'];
-    if (control.enabled!==true) return ['Auto-scan paused','Enable actions, confirm the stopped scene, then start auto-scan.'];
     if (routine.active && ownership.owner==='auto_scan_selected') return routine.state==='arming'
       ? ['Preparing scan','Return to the game window. The target is checked again before scanning.']
       : ['Scanning selected asteroid','Keep the ship stopped and this target selected until the scan finishes.'];
@@ -579,7 +569,7 @@
     if (routine.ready) return ['Ready for auto-scan','Confirm the stopped scene and start. Each newly selected asteroid gets one scan attempt.'];
     return ['Auto-scan unavailable','Wait for a fresh stopped ship and selected-target reading. Details are in Diagnostics.'];
   }
-  function renderAction(current,control,ownership,routines) {
+  function renderAction(current,ownership,routines) {
     const context=assessmentContext(selectedAction) || {}, nextKey=context.context_key || null;
     const nextConnection=startup?.instance_id ? `${startup.instance_id}:${startup.game?.connection_id || ''}` : null;
     if (nextConnection!==connectionKey || nextKey!==contextKey) {
@@ -596,18 +586,19 @@
     }
     const owner=ownership.owner && ownership.owner!=='none' && ownership.owner!=='idle' ? ownership.owner : null;
     const activeToggle=routines.auto_scan_selected?.active===true ? 'auto_scan_selected' : null;
-    const name=owner || activeToggle || selectedAction;
-    if (owner || activeToggle) selectedAction=name;
+    // Auto-mine, the farms and the other panel routines own input too; only Assist's own routines are selectable here.
+    const name=(checks[owner] ? owner : null) || activeToggle || selectedAction;
+    if (checks[name]) selectedAction=name;
     for (const [id,routine] of [['scanvisible','scan_nearby_unscanned'],['scanonce','scan_selected'],['autoscan','auto_scan_selected'],['approach','approach_current_target']]) {
       $(id).setAttribute('aria-selected',String(name===routine));
       $(id).disabled=(!actions && lastKnownActive) || Boolean(owner || activeToggle) && name!==routine;
     }
     set('autoscan',`Auto-scan ${routines.auto_scan_selected?.active===true?'ON':'OFF'}`);
     const routine=routines[name] || {}, owned=owner===name || routine.active===true;
-    const phase=!actions ? 'Status unavailable' : owned ? (routine.phase || routine.state || 'Active') : startup?.phase!=='connected' ? 'Waiting for game' : control.enabled!==true ? 'Paused' : routine.ready===true ? 'Awaiting checks' : 'Not ready';
+    const phase=!actions ? 'Status unavailable' : owned ? (routine.phase || routine.state || 'Active') : startup?.phase!=='connected' ? 'Waiting for game' : routine.ready===true ? 'Awaiting checks' : 'Not ready';
     set('phasetext',short(phase));
     $('phasedot').className=`dot ${routine.error || routine.state==='faulted' ? 'bad' : owned ? 'live' : 'warn'}`;
-    const instruction=!actions ? lastKnownActive ? 'Routine state unknown. Use Pause actions to request cancellation; verify cleanup when status returns.' : 'Wait for current routine status.' : owned ? (routine.waiting_for || routine.expected_next_step || routine.error) : startup?.phase!=='connected' ? 'Connect a game window before starting.' : control.enabled!==true ? `Enable Assist actions when ready · ${short(control.pause_reason || 'session paused')}` : routine.reason || (routine.ready===true ? 'Confirm the assessment below' : 'Waiting for current target and image');
+    const instruction=!actions ? lastKnownActive ? 'Routine state unknown. Use Stop everything to request cancellation; verify cleanup when status returns.' : 'Wait for current routine status.' : owned ? (routine.waiting_for || routine.expected_next_step || routine.error) : startup?.phase!=='connected' ? 'Connect a game window before starting.' : routine.reason || (routine.ready===true ? 'Confirm the assessment below' : 'Waiting for current target and image');
     const concise=short(instruction || '');
     setOptional('instruction',concise && concise.toLowerCase()!==short(phase).toLowerCase() ? concise : '');
     const isVisible=name==='scan_nearby_unscanned';
@@ -625,7 +616,7 @@
     $('autoscanhelp').hidden=!isAuto;
     $('autoscanprogress').hidden=!isAuto;
     if (isAuto) {
-      const [state,hint]=autoScanState(current,routine,ownership,control);
+      const [state,hint]=autoScanState(current,routine,ownership);
       set('phasetext',state); set('instruction',hint);
       const toggle=actions?.selected_scan_toggle;
       set('autoscanprogress',toggle && Number.isInteger(toggle.attempts) && Number.isInteger(toggle.delivered)
@@ -643,12 +634,12 @@
     set('expiry',bound ? `Assessed image #${bound.observation_sequence ?? 'UNKNOWN'} · ${remaining===null?'expiry UNKNOWN':`expires ${remaining.toFixed(0)}s`}` : context.token ? `Fresh context · ${remaining===null?'expiry UNKNOWN':`expires ${remaining.toFixed(0)}s`}` : 'No fresh target context');
     const noOther=Object.entries(routines).every(([other,row])=>other===name || row?.active!==true);
     const checksPass=checks[name].every(id=>$(id).checked) && Boolean(bound && bound.context_key===nextKey && now!==null && now<bound.expires_at);
-    const ready=actions?.actual_mode==='manual' && actions?.mode_pending!==true && startup?.phase==='connected' && control.enabled===true && actions?.paused===false && routine.available===true && routine.ready===true && !owner && noOther && checksPass && (name!=='approach_current_target' || pointKnown) && !inFlight;
+    const ready=actions?.actual_mode==='manual' && actions?.mode_pending!==true && startup?.phase==='connected' && routine.available===true && routine.ready===true && !owner && noOther && checksPass && (name!=='approach_current_target' || pointKnown) && !inFlight;
     $('startbutton').disabled=!ready || owned;
     set('startbutton',name==='scan_nearby_unscanned'?'Start visible scan':name==='auto_scan_selected'?'Enable auto-scan':name==='scan_selected'?'Scan once':'Start approach');
     $('cancelbutton').disabled=!owned || ownership.state==='stopping' || routine.state==='stopping' || inFlight;
     set('cancelbutton',name==='scan_nearby_unscanned'?'Stop visible scan':name==='auto_scan_selected'?'Stop auto-scan':name==='scan_selected'?'Cancel scan':'Cancel approach');
-    $('cancelbutton').title=owned ? `Stop ${label(name)}; available even while new starts are blocked` : actions ? 'No active routine' : 'Current routine ownership unverified; use Pause actions if status is unavailable';
+    $('cancelbutton').title=owned ? `Stop ${label(name)}; available even while new starts are blocked` : actions ? 'No active routine' : 'Current routine ownership unverified; use Stop everything if status is unavailable';
   }
   function captureAssessment(name) {
     const ids=checks[name];
@@ -670,7 +661,7 @@
     return {assessment_token:token,supervisor_assessment:{safe_stopped_scene:$(name==='scan_nearby_unscanned'?'visiblesafe':name==='auto_scan_selected'?'autoscansafe':'scanselectedsafe').checked}};
   }
   async function requestAction(action) {
-    if (inFlight || !actions || (action==='start' && (pauseInFlight || selectedFeature!=='mining' || selectedMode!=='assist' || mode?.actual_mode!=='manual' || mode?.pending===true))) return;
+    if (inFlight || !actions || (action==='start' && (stopInFlight || selectedFeature!=='mining' || selectedMode!=='assist' || mode?.actual_mode!=='manual' || mode?.pending===true))) return;
     const ownership=actions.ownership || {}, routines=actions.routines || {};
     const name=ownership.owner || (routines.auto_scan_selected?.active===true?'auto_scan_selected':selectedAction);
     const request=actionRequest(name,action);
@@ -681,22 +672,21 @@
       lastNotice=decision.accepted ? null : `Action rejected: ${short(decision.reason || 'controller response')}`;
       if (action==='start') clearAssessment(name);
       if (decision.state) actions=decision.state;
-    } catch(error) { lastNotice=`Action acknowledgment unavailable: ${short(error)}. Use Pause if input may be active.`; set('actionack',lastNotice); }
+    } catch(error) { lastNotice=`Action acknowledgment unavailable: ${short(error)}. Use Stop everything if input may be active.`; set('actionack',lastNotice); }
     finally { inFlight=false; renderLive(); }
   }
   async function requestStartup(action,extra={}) {
-    const pausing=action==='pause_manual_actions';
-    if ((pausing ? pauseInFlight : inFlight || pauseInFlight) || (!startup && !pausing)) return;
-    const token=startup?.action_control?.acknowledgment_token;
-    if (pausing) pauseInFlight=true; else inFlight=true;
+    const stopping=action==='stop_everything';
+    if ((stopping ? stopInFlight : inFlight || stopInFlight) || (!startup && !stopping)) return;
+    if (stopping) stopInFlight=true; else inFlight=true;
     renderLive();
     try {
-      const decision=await post('/api/startup',{action,...extra,...(action==='enable_manual_actions'?{acknowledgment_token:token}:{})});
+      const decision=await post('/api/startup',{action,...extra});
       set('startupack',`${decision.accepted?'Accepted':'Rejected'} ${action.replaceAll('_',' ')}: ${decision.reason || 'controller response'}`);
       lastNotice=decision.accepted ? null : `Control request rejected: ${short(decision.reason || 'controller response')}`;
       if (decision.state) startup=decision.state;
     } catch(error) { lastNotice=`Control request failed: ${short(error)}`; set('startupack',`Control request failed: ${error}`); }
-    finally { if (pausing) pauseInFlight=false; else inFlight=false; renderLive(); }
+    finally { if (stopping) stopInFlight=false; else inFlight=false; renderLive(); }
   }
   async function post(url,body) {
     const controller=new AbortController(); let timer;
@@ -812,7 +802,6 @@
     finally { featureInFlight=false; renderLive(); }
   });
   $('retrybutton').addEventListener('click',()=>requestStartup('retry_connection'));
-  $('powerbutton').addEventListener('click',()=>requestStartup(startup?.action_control?.enabled===true || lastKnownEnabled || lastKnownActive?'pause_manual_actions':'enable_manual_actions'));
   $('scanonce').addEventListener('click',()=>selectAction('scan_selected'));
   $('scanvisible').addEventListener('click',()=>selectAction('scan_nearby_unscanned'));
   $('autoscan').addEventListener('click',()=>selectAction('auto_scan_selected'));

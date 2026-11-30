@@ -130,19 +130,18 @@ def _marker_reader(sample,result):
 
 class EasyLauncher:
     """Persistent UI supervisor with at most one drained, pinned game session."""
-    def __init__(self,workspace,runs_root,*,pause_file,discover=discover_game_windows,
+    def __init__(self,workspace,runs_root,*,discover=discover_game_windows,
                  binding=native_binding,session_runner=run_manual_assist_session,synthetic=False,
                  fit_window=fit_game_client):
         self.workspace,self.runs_root=Path(workspace).resolve(),Path(runs_root).resolve()
         self.runs_root.mkdir(parents=True,exist_ok=True)
-        self.pause_file=Path(pause_file).resolve()
         self.discover,self.binding,self.session_runner=discover,binding,session_runner
         self.fit_window=fit_window
         self.synthetic=synthetic
         self.instance_id=uuid4().hex
         self._lock=Lock()
         self._phase="waiting_for_game"
-        self._reason="Open the game, then choose Retry connection. Manual actions start paused."
+        self._reason="Open the game, then choose Retry connection."
         self._candidates=[]
         self._game=None
         self._controller=None
@@ -190,13 +189,12 @@ class EasyLauncher:
             if state.get('ownership', {}).get('owner') is not None:
                 return {'accepted': False, 'reason': 'stop_active_routine_before_feature_change',
                         'state': self.features_snapshot()}
-            # Enabling a feature only makes its UI/recognition available. Every
-            # change clears assessments and leaves input explicitly paused.
-            controller.pause_actions("pause (feature switch)")
+            # Enabling a feature only makes its UI/recognition available; a change ends the scan toggle.
+            controller.stop_everything("feature switch")
         with self._lock:
             self._mining_enabled = enabled
         event_log.emit("launcher", "feature_set", feature=name, enabled=enabled)
-        return {'accepted': True, 'reason': 'feature_enabled_actions_paused' if enabled else 'feature_disabled',
+        return {'accepted': True, 'reason': 'feature_enabled' if enabled else 'feature_disabled',
                 'state': self.features_snapshot()}
 
     def live_frame_snapshot(self):
@@ -229,21 +227,6 @@ class EasyLauncher:
             raise LiveImageError(404, "live_image_unavailable")
         return provider(identity, version)
 
-    def action_control_snapshot(self):
-        controller=self._current_controller()
-        state=controller.action_control_snapshot() if controller else {
-            "enabled":False,"paused":True,"pause_reason":"game_connection_not_attached",
-            "global_pause_present":self.pause_file.exists(),"pause_fingerprint":None,
-            "acknowledgment_token":None,"acknowledgment_required":True,
-            "resume_starts_routine":False,"legacy_pause_file_preserved":True}
-        with self._lock:
-            layout=self._game.get("startup_layout") if self._game else None
-        if layout and not layout["control_supported"] and not layout.get("scaled_routines"):
-            state={**state,"enabled":False,"paused":True,"pause_reason":layout["control_reason"]}
-        if not self.mining_enabled():
-            state={**state,"enabled":False,"paused":True,"pause_reason":"mining_feature_disabled"}
-        return state
-
     def startup_snapshot(self):
         with self._lock:
             phase,reason,game,candidates=self._phase,self._reason,self._game,list(self._candidates)
@@ -274,7 +257,6 @@ class EasyLauncher:
             "retry_available":not closed and not session_running and not cleanup_unresolved,
             "cleanup_unresolved":cleanup_unresolved,
             "features":self.features_snapshot(),
-            "action_control":self.action_control_snapshot(),
             "focus_handover":controller.focus_handover_snapshot() if controller else
                 {"enabled":False,"available":False,"reason":"game_connection_not_attached"}}
 
@@ -294,14 +276,11 @@ class EasyLauncher:
                 "routines":{name:item if name in allowed else
                             {**item,"ready":False,"start_allowed":False,"reason":layout["control_reason"]}
                             for name,item in state.get("routines",{}).items()}}
-            if not allowed:
-                state.update(paused=True,pause_reason=layout["control_reason"])
         if not self.mining_enabled():
-            state={**state,"paused":True,"pause_reason":"mining_feature_disabled",
-                "assessment_context":None,"visible_assessment_context":None,
+            state={**state,"assessment_context":None,"visible_assessment_context":None,
                 "routines":{name:{**item,"available":False,"ready":False,"start_allowed":False,
                     "reason":"mining_feature_disabled"} for name,item in state.get("routines",{}).items()}}
-        return {**state,"action_control":self.action_control_snapshot()}
+        return state
 
     def start_action(self,name,request=None):
         if not self.mining_enabled():
@@ -333,26 +312,11 @@ class EasyLauncher:
             return {"accepted": False, "reason": "game_connection_not_attached"}
         return controller.stop_movement()
 
-    def resume_actions(self,*,acknowledgment_token=None):
-        if not self.mining_enabled():
-            return {"accepted":False,"reason":"mining_feature_disabled","state":self.startup_snapshot()}
-        with self._lock:
-            layout=self._game.get("startup_layout") if self._game else None
-        if layout and not layout["control_supported"] and not layout.get("scaled_routines"):
-            return {"accepted":False,"reason":layout["control_reason"],"state":self.startup_snapshot()}
+    def stop_everything(self,source):
         controller=self._current_controller()
         if not controller:
-            return {"accepted":False,"reason":"game_connection_not_attached","state":self.startup_snapshot()}
-        outcome=controller.resume_actions(acknowledgment_token=acknowledgment_token)
-        return {**outcome,"state":self.startup_snapshot()}
-
-    def pause_actions(self,source="pause"):
-        controller=self._current_controller()
-        if controller:
-            outcome=controller.pause_actions(source)
-        else:
-            outcome={"accepted":True,"reason":"manual_actions_already_paused"}
-        return {**outcome,"state":self.startup_snapshot()}
+            return {"accepted":True,"reason":"already_idle","state":self.actions_snapshot()}
+        return controller.stop_everything(source)
 
     def set_focus_handover(self,enabled):
         controller=self._current_controller()
@@ -478,7 +442,7 @@ class EasyLauncher:
                     self._phase="connected"
                     event_log.emit("launcher","game_attached",hwnd=geometry.hwnd,pid=geometry.pid,
                         client_size=geometry.client_size,connection_id=connection_id,output=str(output))
-                    self._reason=("Manual observation connected. Enable actions explicitly when ready."
+                    self._reason=("Connected to the game."
                         if layout.control_supported else
                         f"Detected {geometry.client_size[0]}x{geometry.client_size[1]} client. "
                         + "Routines read the HUD at its measured scale; Approach needs 2560x1440.")
@@ -491,10 +455,10 @@ class EasyLauncher:
             session_entered=True
             report=self.session_runner(output,source_factory=lambda:source(.5,action=False),
                 recognizer_factory=lambda:reader,selection_track_provider=reader.track_for,runner=runner,
-                configuration=configuration,pause_file=self.pause_file,cancel_file=cancel,
+                configuration=configuration,cancel_file=cancel,
                 activation_ready=ready,focus_handover=None,focus_handover_capability=handover,
                 wheel_point=wheel_point,wheel_point_description=FLIGHT_DESCRIPTION,
-                action_output_root=self.runs_root,actions_paused=True,synthetic=self.synthetic,on_ready=connected)
+                action_output_root=self.runs_root,synthetic=self.synthetic,on_ready=connected)
             with self._lock:
                 self._last_report=report
                 shutdown=report.get("shutdown",{})
@@ -645,8 +609,7 @@ def main():
     # Old runs' images go once per start (log_retention.py); the JSON stays.
     from .log_retention import prune_images
     Thread(target=lambda:prune_images(runs_root),daemon=True,name="log-retention").start()
-    launcher=EasyLauncher(workspace,runs_root,
-        pause_file=workspace/"logs/mining/live-20261003/continuous-stop.request")
+    launcher=EasyLauncher(workspace,runs_root)
     # One event log per dashboard start (event_log.py; read with `wingman log`).
     event_log.start(local/"events"/(datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-")+launcher.instance_id[:8]+".jsonl"))
     event_log.emit("launcher","launcher_started",pid=os.getpid(),workspace=str(workspace),
@@ -671,8 +634,8 @@ def main():
         thread.start()
         print(f"Mining dashboard: {url}",flush=True)
         event_log.emit("launcher","dashboard_listening",url=url)
-        # Hotkeys never send game input: F8 pauses, F9-F11 are requests the panel checks.
-        registered=panel.start_hotkeys(server.hotkey_pause)
+        # Hotkeys never send game input: F8 stops everything, F9-F11 are requests the panel checks.
+        registered=panel.start_hotkeys(server.hotkey_stop_everything)
         # Snap any Wingman window to the game's screen, even one opened by a repeat launch.
         panel.follower.start()
         print("Hotkeys: "+", ".join(f"{key} {'ready' if ok else 'unavailable'}" for key,ok in registered.items()),flush=True)

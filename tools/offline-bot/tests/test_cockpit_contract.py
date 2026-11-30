@@ -25,7 +25,7 @@ class CockpitFixture:
         self.release = Event()
         self.controller = ManualAssistController(directory / "session",
             snapshot_provider=lambda: self.row, clock=lambda: self.now,
-            runner=self.run, paused=True, wheel_point=(2, 1),
+            runner=self.run, wheel_point=(2, 1),
             focus_handover_capability=lambda cause: self.calls.append("focus"))
         self.server = make_server(directory, 0, action_adapter=self.controller)
         self.thread = Thread(target=self.server.serve_forever, daemon=True)
@@ -55,11 +55,6 @@ class CockpitFixture:
         code, state = self.http("/api/manual-actions")
         assert code == 200
         return state
-
-    def enable(self):
-        _, startup = self.http("/api/startup")
-        return self.http("/api/startup", {"action": "enable_manual_actions",
-            "acknowledgment_token": startup["action_control"]["acknowledgment_token"]})
 
     def request(self):
         return {"assessment_token": self.state()["assessment_context"]["token"],
@@ -93,11 +88,9 @@ def cockpit():
 
 
 class CockpitContractTests(unittest.TestCase):
-    def test_enable_and_reading_or_history_selection_never_dispatch(self):
+    def test_reading_or_history_selection_never_dispatch(self):
         with cockpit() as (fixture, directory):
             package(directory, "historical", finished=True)
-            self.assertEqual(fixture.start(fixture.request())[0], 409)
-            self.assertEqual(fixture.enable()[0], 200)
             fixture.http("/api/status?run=historical")
             state = fixture.state()
             self.assertEqual(state["current_observation"]["distance"], 1000)
@@ -148,7 +141,6 @@ class CockpitContractTests(unittest.TestCase):
 
     def test_original_checked_token_expires_even_after_fresh_polling(self):
         with cockpit() as (fixture, _):
-            fixture.enable()
             request = fixture.request()
             original = fixture.state()["assessment_context"]
             for _ in range(16):
@@ -162,9 +154,8 @@ class CockpitContractTests(unittest.TestCase):
             self.assertEqual(result["reason"], "fresh_target_assessment_token_required")
             self.assertEqual(fixture.calls, [])
 
-    def test_four_assessments_required_and_cancel_remains_reachable_while_paused(self):
+    def test_four_assessments_required_and_cancel_remains_reachable_after_stop_everything(self):
         with cockpit() as (fixture, _):
-            fixture.enable()
             request = fixture.request()
             for key in tuple(request["supervisor_assessment"]):
                 rejected = {**request, "supervisor_assessment": {
@@ -177,14 +168,13 @@ class CockpitContractTests(unittest.TestCase):
             self.assertEqual(state["ownership"]["owner"], "approach_current_target")
             self.assertTrue(state["app_control_enabled"])
             self.assertFalse(state["decisions_enabled"])
-            self.assertEqual(fixture.http("/api/startup", {"action": "pause_manual_actions"})[0], 200)
+            self.assertEqual(fixture.http("/api/startup", {"action": "stop_everything"})[0], 200)
             self.assertEqual(fixture.http("/api/manual-actions", {"action": "stop",
                 "routine": "approach_current_target"})[0], 200)
             self.assertNotIn("focus", fixture.calls)
 
     def test_disabled_capabilities_and_mutation_origin_guards(self):
         with cockpit() as (fixture, _):
-            fixture.enable()
             state = fixture.state()
             self.assertFalse(state["routines"]["scan_nearby_unscanned"]["available"])
             code, result = fixture.http("/api/control-mode", {"mode": "autopilot"})
@@ -194,15 +184,15 @@ class CockpitContractTests(unittest.TestCase):
             for headers in ({"Origin": "http://other.invalid"}, {"Host": "other.invalid"},
                             {"Sec-Fetch-Site": "cross-site"}):
                 self.assertEqual(fixture.http("/api/startup",
-                    {"action": "pause_manual_actions"}, **headers)[0], 403)
+                    {"action": "stop_everything"}, **headers)[0], 403)
             self.assertEqual(fixture.calls, [])
 
-    def test_mode_mutation_serializes_with_pause(self):
+    def test_mode_mutation_serializes_with_stop_everything(self):
         with cockpit() as (fixture, directory):
             fixture.server.shutdown()
             fixture.server.server_close()
             fixture.thread.join(2)
-            entered, release, paused, pause_sent = Event(), Event(), Event(), Event()
+            entered, release, stopped, stop_sent = Event(), Event(), Event(), Event()
             class Mode:
                 def snapshot(self):
                     return {"actual_mode": "manual", "pending": False}
@@ -210,11 +200,11 @@ class CockpitContractTests(unittest.TestCase):
                     entered.set()
                     release.wait(2)
                     return {"accepted": True}
-            original_pause = fixture.controller.pause_actions
-            def pause(source="pause"):
-                paused.set()
-                return original_pause(source)
-            fixture.controller.pause_actions = pause
+            original_stop = fixture.controller.stop_everything
+            def stop_everything(source):
+                stopped.set()
+                return original_stop(source)
+            fixture.controller.stop_everything = stop_everything
             fixture.server = make_server(directory, 0, action_adapter=fixture.controller,
                 mode_controller=Mode())
             fixture.thread = Thread(target=fixture.server.serve_forever, daemon=True)
@@ -223,22 +213,22 @@ class CockpitContractTests(unittest.TestCase):
             replies = []
             first = Thread(target=lambda: replies.append(fixture.http(
                 "/api/control-mode", {"mode": "manual"})))
-            def send_pause():
-                pause_sent.set()
-                replies.append(fixture.http("/api/startup", {"action": "pause_manual_actions"}))
-            second = Thread(target=send_pause)
+            def send_stop():
+                stop_sent.set()
+                replies.append(fixture.http("/api/startup", {"action": "stop_everything"}))
+            second = Thread(target=send_stop)
             try:
                 first.start()
                 self.assertTrue(entered.wait(1))
                 second.start()
-                self.assertTrue(pause_sent.wait(1))
-                self.assertFalse(paused.wait(.15), "Pause raced an unacknowledged mode mutation")
+                self.assertTrue(stop_sent.wait(1))
+                self.assertFalse(stopped.wait(.15), "Stop everything raced an unacknowledged mode mutation")
             finally:
                 release.set()
                 first.join(2)
                 if second.ident is not None:
                     second.join(2)
-            self.assertTrue(paused.is_set())
+            self.assertTrue(stopped.is_set())
             self.assertEqual([code for code, _ in replies], [200, 200])
 
 
