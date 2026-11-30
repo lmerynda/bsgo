@@ -112,6 +112,12 @@ def fit_game_client(hwnd,client_size):
     return (inner.right,inner.bottom)
 
 
+def _windows(candidates):
+    """The game windows a discovery saw, as a comparable tuple of their handles."""
+    return tuple(sorted((candidate.get("hwnd") if isinstance(candidate,dict) else candidate.hwnd) or 0
+                        for candidate in candidates))
+
+
 def _marker_reader(sample,result):
     from .selected_scan_vision import read_selected_marker
     from .visible_scan_probe import hud_scale
@@ -153,6 +159,7 @@ class EasyLauncher:
         self._last_report=None
         self._cleanup_unresolved=False
         self._unattached=UnattachedManualActions()
+        self._tried_windows=None  # the game windows the last connection attempt saw
 
     def _current_controller(self):
         with self._lock:
@@ -342,6 +349,31 @@ class EasyLauncher:
         return {"accepted":reason is None,"reason":reason or "connection_retry_started",
                 "state":self.startup_snapshot()}
 
+    def reattach(self):
+        """One look for a game to attach to: when no session runs and the game windows differ from
+        those the last attempt saw, retry the connection. Live 2026-11-30 the game was closed at 01:44
+        and reopened; the dashboard stayed on the dead session until restarted, and a travel start from
+        the phone was refused as game_window_not_foreground. Starts are one click: no Retry first."""
+        with self._lock:
+            if (self._closed or self._cleanup_unresolved or (self._thread and self._thread.is_alive())
+                    or self._phase=="connected"):
+                return False
+            tried=self._tried_windows
+        windows=_windows(self.discover())
+        if not windows or windows==tried:
+            return False
+        event_log.emit("launcher","game_window_appeared",windows=list(windows))
+        return self.retry_connection()["accepted"]
+
+    def watch_game(self,interval=5.):
+        """reattach every `interval` seconds until the launcher closes."""
+        while not self._closed:
+            try:
+                self.reattach()
+            except Exception as exc:
+                event_log.error("launcher","reattach_failed",exc)
+            time.sleep(interval)
+
     def fit_game_window(self):
         """Resize the game client to the validated size, then reconnect."""
         with self._lock:
@@ -393,6 +425,7 @@ class EasyLauncher:
             candidates=list(self.discover())
             with self._lock:
                 self._candidates=[plain(candidate) for candidate in candidates]
+                self._tried_windows=_windows(candidates)
             if not candidates:
                 raise ValueError("No visible game window found. Open or restore the game, then Retry connection.")
             if len(candidates)!=1:
@@ -645,6 +678,7 @@ def main():
             if args.dashboard or not opened:
                 webbrowser.open(url)
         launcher.retry_connection()
+        Thread(target=launcher.watch_game,daemon=True,name="game-window-watch").start()
         while thread.is_alive():
             thread.join(.5)
     except KeyboardInterrupt:

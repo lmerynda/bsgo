@@ -136,6 +136,34 @@ class EasyLauncherTests(unittest.TestCase):
             self.assertNotEqual(first["game"]["connection_id"],second["game"]["connection_id"])
             self.assertTrue(launcher.close())
 
+    def test_a_reopened_game_is_attached_without_retry_or_restart(self):
+        # Live 2026-11-30: the game closed at 01:44 and was reopened; the dashboard kept the dead
+        # session and refused a travel start until it was restarted.
+        with scratch_directory() as directory:
+            game=[GAME]
+            sessions=[]
+            def session(output,**args):
+                sessions.append(args["configuration"]["hwnd"])
+                controller=ManualAssistController(output,snapshot_provider=snapshot)
+                args["on_ready"](controller,None)
+                controller.close()
+                return {"shutdown":dict.fromkeys(("recognition","source","manual_actions","observer_server"),True),
+                        "error":"source_failure: NativeCaptureError: Target window is no longer alive"}
+            launcher=self.create(directory,discover=lambda:list(game),
+                binding=lambda *args,**kw:(game[0],Mock(),lambda:Mock(),Mock(),Mock(),None),session_runner=session)
+            launcher.retry_connection()
+            self.assertEqual(wait_done(launcher)["phase"],"blocked")
+            self.assertFalse(launcher.reattach(),"the same dead window: no retry loop")
+            game.clear()
+            self.assertFalse(launcher.reattach(),"no game open: nothing to attach")
+            game.append(replace(GAME,hwnd=99,pid=77))
+            self.assertTrue(launcher.reattach(),"the reopened game")
+            wait_done(launcher)
+            self.assertEqual(sessions,[17,99])
+            self.assertFalse(launcher.reattach(),"attached once per window")
+            self.assertTrue(launcher.close())
+            self.assertFalse(launcher.reattach(),"a closed launcher attaches nothing")
+
     def test_attach_is_unassessed_and_does_not_activate_game(self):
         with scratch_directory() as directory:
             ready,finish=Event(),Event()
