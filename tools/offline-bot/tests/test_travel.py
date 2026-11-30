@@ -9,7 +9,7 @@ import unittest
 from PIL import Image
 
 import fixture_data  # noqa: F401  restores packed test images first
-from bsgo_offline.galaxy_map import jump_rows, sector_point
+from bsgo_offline.galaxy_map import SECTORS, distance_ly, jump_rows, sector_point
 from bsgo_offline.travel import run_travel
 from support import scratch_directory, snapshot
 from test_npc_fight import KeyDispatcher
@@ -30,17 +30,22 @@ def load(name):
 class Galaxy:
     """N opens the map; a click on a sector opens its card as seen from here; a click on one of its
     jump rows jumps there (two captures of tunnel, then the new sector's top bar)."""
-    def __init__(self, here="51 BONAMIST", reach=CARDS):
-        self.here, self.reach = here, reach
+    def __init__(self, here="51 BONAMIST", reach=CARDS, elsewhere=False):
+        """`elsewhere`: every other sector's click opens Hatir's out-of-range card beside it."""
+        self.here, self.reach, self.elsewhere = here, reach, elsewhere
+        self.opened = []
         self.map_open, self.card, self.jumping, self.dispatcher, self.keys_seen = False, None, 0, None, 0
         self.map = load("map-bonamist-2560")
         self.jumps, self.paid_rows = [], []
 
     def view(self):
         frame = self.map.copy()
-        if self.card:
+        if self.card in [sector for here, sector in self.reach if here == self.here]:
             name, box = self.reach[(self.here, self.card)]
             frame.paste(load(name).crop(box), box[:2])
+        elif self.card:  # Hatir's out-of-range card, cut 52 x 78 px left of and above its click
+            x, y = sector_point(self.map, self.card)
+            frame.paste(load("travel-card-hatir-out-of-range").crop((1100, 270, 1560, 560)), (x - 52, y - 78))
         return frame
 
     def on_click(self, point):
@@ -53,10 +58,11 @@ class Galaxy:
                 self.jumps.append((self.here, self.card, "beacon" if hit[0] == len(rows) - 1 else "sector"))
                 self.here, self.jumping, self.map_open, self.card = self.card, 3, False, None
                 return
-        for sector in ("HATIR", "MUNINN", "51 BONAMIST"):
+        for sector in SECTORS:
             target = sector_point(self.map, sector)
-            if abs(point[0] - target[0]) <= 40 and abs(point[1] - target[1]) <= 40:
-                self.card = sector if (self.here, sector) in self.reach else None
+            if abs(point[0] - target[0]) <= 8 and abs(point[1] - target[1]) <= 8:
+                self.opened.append(sector)
+                self.card = sector if (self.here, sector) in self.reach or self.elsewhere else None
                 return
 
     def frame(self):
@@ -114,6 +120,23 @@ class TravelTests(unittest.TestCase):
             result = self.travel(directory, galaxy, "HATIR")
             self.assertEqual(result["reason"], "no_route")
             self.assertEqual(galaxy.jumps, [])
+            self.assertFalse(galaxy.map_open)
+
+    def test_a_short_range_ship_never_opens_a_sector_as_far_as_one_out_of_range(self):
+        # Live 2026-11-30 a Jormung (~10 LY) failed Hatir -> 47 Tartalon: four guessed hops, all out
+        # of range. Now every sector on the way may be tried, nearest the target first, but a card
+        # without jump rows rules out every sector at least as far from here.
+        with scratch_directory() as directory:
+            galaxy = Galaxy(reach={("51 BONAMIST", "HATIR"): CARDS[("51 BONAMIST", "HATIR")]}, elsewhere=True)
+            result = self.travel(directory, galaxy, "HATIR")
+            self.assertEqual(result["reason"], "no_route")
+            self.assertEqual(galaxy.jumps, [])
+            self.assertEqual(galaxy.opened[0], "HATIR")
+            far = [distance_ly("51 BONAMIST", name) for name in galaxy.opened[1:]]
+            self.assertGreaterEqual(len(far), 2, galaxy.opened)
+            self.assertEqual(far, sorted(far, reverse=True), "each card opened is nearer than every one before")
+            self.assertEqual(len(far), len(set(far)), galaxy.opened)
+            self.assertLessEqual(len(galaxy.opened), 13, "a card budget per hop")
             self.assertFalse(galaxy.map_open)
 
     def test_a_sector_never_measured_is_refused_before_any_input(self):

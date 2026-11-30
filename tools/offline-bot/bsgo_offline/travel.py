@@ -3,10 +3,15 @@
 In space only (docked, every other sector's card has no jump rows). Each hop: galaxy map (N), the
 destination's circle, its card. With jump rows the destination is in range: the jump takes its
 Beacon row (it lands at the beacon: in dock range, and where Auto-mine's transit starts). Without
-rows it is out of range: measured sectors nearest the destination are tried in turn, and the first
-with rows is jumped to (its Sector row, the cheaper). The jump is waited out until the top bar
-names another sector and the hull reads again; then the next hop. Tylium is paid as the card shows
-(Bonamist -> Muninn 7.9 LY: 1769 Sector / 3007 Beacon).
+rows it is out of range, and the next hop is the sector nearest the destination whose card has
+rows (its Sector row, the cheaper); Colonial outposts are tried after every other sector.
+
+The ship's jump range is not assumed (ships differ: live 2026-11-30 the Jormung reached ~10 LY,
+and Hatir -> 47 Tartalon, 23 LY, ran out of its four guessed hops). It is learnt from the cards:
+a card with rows proves the range reaches its distance, one without rows that it does not, so
+sectors at least that far are no longer opened, on this hop or the next. The jump is waited out
+until the top bar names another sector and the hull reads again; then the next hop. Tylium is paid
+as the card shows (Bonamist -> Muninn 7.9 LY: 1769 Sector / 3007 Beacon).
 
 Every failure is an auto stop with its cause: docked, sector_unread, map_not_shown, no_route,
 jump_timeout, too_many_hops.
@@ -15,8 +20,8 @@ from pathlib import Path
 import time
 
 from . import station
-from .galaxy_map import (SECTORS, card_shown, colonial, jump_rows, map_shown, nearest_hops, reads_as,
-                         same_sector, sector_point)
+from .galaxy_map import (SECTORS, card_shown, colonial, distance_ly, hops_toward, jump_rows, known_sector,
+                         map_shown, reads_as, same_sector, sector_point)
 from .program import Program, run_program
 from .sector import read_sector
 
@@ -26,13 +31,14 @@ class Travel(Program):
     initial = "where"
     hud_watch = False  # the jump and its loading screens hide the HUD: timeouts instead
 
-    def __init__(self, sector, *, settle=1.5, jump_seconds=150., max_hops=4, sleep=time.sleep,
+    def __init__(self, sector, *, settle=1.5, jump_seconds=150., max_hops=8, max_cards=12, sleep=time.sleep,
                  clock=time.monotonic):
         super().__init__()
         self.target = (sector or "").strip().upper()
         if self.target not in SECTORS:
             raise ValueError("sector_unknown: " + str(sector))
-        self.settle, self.jump_seconds, self.max_hops = settle, jump_seconds, max_hops
+        self.settle, self.jump_seconds, self.max_hops, self.max_cards = settle, jump_seconds, max_hops, max_cards
+        self.reach = [0., float("inf")]  # the ship's range in LY: at least, under
         self.sleep, self.clock = sleep, clock
         self.folder, self.shots, self.here = None, 0, None
         self.result.update(target=self.target, hops=[])
@@ -63,7 +69,8 @@ class Travel(Program):
         if self.result["hops"]:
             self.here = self.result["hops"][-1]["to"]  # where the last jump went: its top bar read changed
         else:
-            self.here = next((name for name in SECTORS if same_sector(read, name)), read)
+            # Live 2026-11-29 21 Tiche read "?1TIOHE": no exact match, so every sector looked like a hop.
+            self.here = next((name for name in SECTORS if same_sector(read, name)), None) or known_sector(read) or read
         self.decide("where", sector=self.here, read=read, target=self.target)
         if not self.here:
             return self.fail("sector_unread")
@@ -75,40 +82,54 @@ class Travel(Program):
         return "hop"
 
     def open_card(self, ship, sector):
-        """Click `sector` on the open map: (card frame, its jump rows)."""
+        """Click `sector` on the open map: its jump rows, or None when no card showed."""
         image = ship.capture()
         point = sector_point(image, sector)
         if point is None:
-            return image, []
+            return None
         ship.click(point[0], point[1], "galaxy_sector")
         self.sleep(self.settle)
         card = ship.capture()
         scale = station.scale_of(card)
         self.keep(card, "card-" + sector.replace(" ", "_"))
-        return card, jump_rows(card, point, scale) if card_shown(card, point, scale) else []
+        if not card_shown(card, point, scale):
+            return None
+        rows = jump_rows(card, point, scale)
+        if self.here in SECTORS:  # what the card says of the ship's range
+            distance = distance_ly(self.here, sector)
+            if rows:
+                self.reach[0] = max(self.reach[0], distance)
+            else:
+                self.reach[1] = min(self.reach[1], distance)
+        return rows
 
     def state_hop(self, ship):
         ship.press("N", "galaxy_map")
         self.sleep(self.settle)
         if not map_shown(ship.capture()):
             return self.fail("map_not_shown")
-        _, rows = self.open_card(ship, self.target)
+        rows = self.open_card(ship, self.target)
         hop, row = self.target, rows[-1] if rows else None  # in range: the destination's Beacon row
-        tried = [self.target] if row is None else []
+        tried, skipped = [] if row else [self.target], []
         if row is None:
             image = ship.capture()  # the map: Colonial outposts are hops of last resort
-            hops = sorted(nearest_hops(self.here, self.target)[:6], key=lambda name: colonial(image, name))
-            for name in hops[:4]:
-                _, rows = self.open_card(ship, name)
+            for name in sorted(hops_toward(self.here, self.target), key=lambda name: colonial(image, name)):
+                if self.here in SECTORS and distance_ly(self.here, name) >= self.reach[1]:
+                    skipped.append(name)  # past a card without rows: out of range
+                    continue
+                if len(tried) >= self.max_cards:
+                    break
+                rows = self.open_card(ship, name)
                 tried.append(name)
                 if rows:
                     hop, row = name, rows[0]  # a hop on the way: its Sector row
                     break
         if row is None:
             self.close_map(ship)
-            return self.fail("no_route", here=self.here, tried=tried)
+            return self.fail("no_route", here=self.here, tried=tried, reach=list(self.reach))
         ship.click(row[0], row[1], "galaxy_jump")
-        self.decide("jump", to=hop, row=row, beacon=hop == self.target, out_of_range=tried)
+        self.decide("jump", to=hop, row=row, beacon=hop == self.target, out_of_range=tried[:-1] if hop != self.target else [],
+                    skipped=len(skipped), reach=list(self.reach))
         self.sleep(self.settle)
         if map_shown(ship.capture()):
             self.close_map(ship)
@@ -142,7 +163,7 @@ class Travel(Program):
 
 
 def run_travel(output, sector, **kwargs):
-    options = {key: kwargs.pop(key) for key in ("settle", "jump_seconds", "max_hops", "sleep", "clock")
+    options = {key: kwargs.pop(key) for key in ("settle", "jump_seconds", "max_hops", "max_cards", "sleep", "clock")
                if key in kwargs}
     program = Travel(sector, **options)
     program.folder = Path(output) / "frames"

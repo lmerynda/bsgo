@@ -68,9 +68,8 @@ SECTORS = {"101 CRUCIS": (1.3207, 0.7561),
            "VIDOFNIR": (0.8663, 0.2222),
            "WEGELIN": (0.3930, 0.7841)}
 # Map distance to light years: Bonamist -> Hatir 15.6 LY, -> Muninn 7.9, -> Nastrond 3.2 (their
-# cards) all give 30.1-30.4 LY per unit. The range circle around the own sector is ~12 LY.
+# cards) all give 30.1-30.4 LY per unit.
 LY_PER_UNIT = 30.2
-RANGE_LY = 12.
 
 
 def sector_named(text):
@@ -88,18 +87,27 @@ def distance_ly(a, b):
     return LY_PER_UNIT * ((ax - bx) ** 2 + (ay - by) ** 2) ** .5
 
 
-# The card's light body, from the sector's point, in HUD units.
-CARD_BODY = (60, 100, 330, 120)
-CARD_GREEN = 150  # the body's mean green: 184 live on the card, 98 on the bare map there
+# Where the card's left border can be, from the sector's point, in HUD units: x from, x to, y from, y to.
+CARD_EDGE = (20, 50, 25, 125)
+CARD_BORDER = 220   # the border line's grey: 238-248 live, over the map's red, the nebula or black
+CARD_STEP = 40      # the card's body is this much lighter than what is left of it: 50-88 live
 
 
 def card_shown(image, point, scale):
-    """Whether the sector card shows beside `point` (the click that opened it)."""
+    """Whether the sector card shows beside `point` (the click that opened it): its left border, a
+    bright 1-px line ~34 HUD units right of the click, with the card's translucent body lighter
+    than what is beside it. Live 2026-11-30 the cards of Spectris and 101 Crucis hung past the
+    map panel over black: their body read green 136-139, under the old light-body test's 150, so
+    travel took them for no card and dropped their jump rows (Tartalon "out of range" at 3.8 LY)."""
     if image is None or point is None or not scale:
         return False
-    left, top, right, bottom = (round(point[i % 2] + value * scale) for i, value in enumerate(CARD_BODY))
-    box = np.asarray(image.convert("RGB").crop((left, top, right, bottom)), dtype=np.int16)
-    return box.size > 0 and float(box[..., 1].mean()) >= CARD_GREEN
+    x0, x1, y0, y1 = (round(point[i // 2] + value * scale) for i, value in enumerate(CARD_EDGE))
+    grey = np.asarray(image.convert("L").crop((x0 - 4, y0, x1 + 4, y1)), dtype=np.int16)
+    if grey.shape[0] < 10 or grey.shape[1] < 9:
+        return False
+    column = np.median(grey, axis=0)
+    return any(column[x] >= CARD_BORDER and column[x + 3] >= column[x - 3] + CARD_STEP
+               for x in range(4, len(column) - 4))
 
 
 ROW_BAND = (60, 60, 330, 300)  # where the card's jump rows can be, from the click, in HUD units
@@ -179,15 +187,14 @@ def reads_as(read, name, other):
     return same_sector(read, name) or near(name) > near(other)
 
 
-def nearest_hops(here, target):
-    """Sectors to try as the next hop when `target` is out of range: within ~RANGE_LY of `here`
-    and nearer the target than `here` is, nearest the target first. The card's jump rows decide
-    which is really in range."""
+def hops_toward(here, target):
+    """Sectors to try as the next hop when `target` is out of range: every sector nearer the target
+    than `here` is, nearest the target first (the most progress). The ship's range is not assumed:
+    ships differ (live 2026-11-30 the Jormung's circle was ~10 LY, not 12), so travel learns it
+    from the cards it opens and skips sectors past a card that had no jump rows."""
     goal = distance_ly(here, target) if here in SECTORS else float("inf")
-    near = [name for name in SECTORS if name not in (here, target)
-            and (here not in SECTORS or distance_ly(here, name) <= RANGE_LY * 1.1)
-            and distance_ly(name, target) < goal]
-    return sorted(near, key=lambda name: distance_ly(name, target))
+    return sorted((name for name in SECTORS if name not in (here, target) and distance_ly(name, target) < goal),
+                  key=lambda name: distance_ly(name, target))
 
 
 def colonial(image, sector):

@@ -4,7 +4,9 @@ import unittest
 
 from PIL import Image
 
-from bsgo_offline.galaxy_map import beacon_point, card_shown, map_area, map_shown, sector_point
+import fixture_data  # noqa: F401  restores packed test images first
+
+from bsgo_offline.galaxy_map import beacon_point, card_shown, jump_rows, map_area, map_shown, sector_point
 
 FIXTURES = Path(__file__).parent / "fixtures" / "galaxy_map"
 
@@ -54,7 +56,7 @@ class GalaxyMapTests(unittest.TestCase):
                 self.assertIsNone(row, "no card, no row: nothing clicked")
 
     def test_sectors_are_named_by_any_unique_part_and_measured_in_light_years(self):
-        from bsgo_offline.galaxy_map import distance_ly, nearest_hops, sector_named
+        from bsgo_offline.galaxy_map import distance_ly, hops_toward, sector_named
         self.assertEqual(sector_named("bonamist"), "51 BONAMIST")
         self.assertEqual(sector_named(" Hatir "), "HATIR")
         self.assertIsNone(sector_named("TAU"), "Tau Altaar, Tau Carinai, Tau Nehmet: ambiguous")
@@ -64,9 +66,14 @@ class GalaxyMapTests(unittest.TestCase):
         self.assertAlmostEqual(distance_ly("51 BONAMIST", "HATIR"), 15.6, delta=.3)
         self.assertAlmostEqual(distance_ly("51 BONAMIST", "MUNINN"), 7.9, delta=.3)
         self.assertAlmostEqual(distance_ly("51 BONAMIST", "NASTROND"), 3.2, delta=.3)
-        hops = nearest_hops("51 BONAMIST", "HATIR")
-        self.assertIn("MUNINN", hops[:4], "the hop taken live")
+        hops = hops_toward("51 BONAMIST", "HATIR")
+        self.assertIn("MUNINN", hops, "the hop taken live")
         self.assertTrue(all(distance_ly(name, "HATIR") < 15.6 for name in hops), "every hop gets nearer")
+        self.assertEqual(hops, sorted(hops, key=lambda name: distance_ly(name, "HATIR")), "most progress first")
+        far = hops_toward("HATIR", "47 TARTALON")  # 23 LY: past the ~10 LY a Jormung reaches
+        self.assertGreater(distance_ly("HATIR", "47 TARTALON"), 22)
+        self.assertIn("21 TICHE", far, "every sector on the way, not only those a guessed range allows")
+        self.assertEqual(hops_toward("47 TARTALON", "47 TARTALON"), [])
 
     def test_a_jump_arrives_only_once_the_top_bar_reads_like_the_destination(self):
         from bsgo_offline.galaxy_map import reads_as
@@ -107,6 +114,25 @@ class GalaxyMapTests(unittest.TestCase):
             frame.paste(piece.convert("RGB"), (1400, 650))
         x, y = beacon_point(frame, (1526, 784), 1440 / 1665)
         self.assertTrue(1600 <= x <= 1820 and 926 <= y <= 944, (x, y))
+
+    def test_a_card_shows_by_its_border_over_the_map_or_past_its_edge(self):
+        # Live 2026-11-30 from 47 Tartalon (2560 x 1440): Spectris's and 101 Crucis's cards hung past
+        # the map panel over black (body green 136-139, the old test wanted 150) and Hatir's, out of
+        # range, lay over the map's red. Each frame holds the card, or the same spot before the click.
+        scale = 1440 / 1665
+        cards = {"spectris": ((1917, 861), 2), "21-tiche": ((1775, 746), 1), "hatir": ((1152, 348), 0),
+                 "101-crucis": ((1947, 965), 1)}
+        for slug, (click, rows) in cards.items():
+            with Image.open(FIXTURES / f"edge-card-{slug}-2560.png") as frame:
+                card = frame.convert("RGB")
+            with Image.open(FIXTURES / f"edge-no-card-{slug}-2560.png") as frame:
+                bare = frame.convert("RGB")
+            self.assertTrue(card_shown(card, click, scale), slug)
+            self.assertFalse(card_shown(bare, click, scale), slug + ": no card yet")
+            self.assertEqual(len(jump_rows(card, click, scale)), rows, slug)
+        self.assertFalse(card_shown(card, None, scale))
+        self.assertFalse(card_shown(card, (2558, 1438), scale), "a click at the corner: nothing to read")
+
 
 if __name__ == "__main__":
     unittest.main()

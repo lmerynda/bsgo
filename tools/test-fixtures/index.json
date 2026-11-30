@@ -13577,6 +13577,198 @@
     2560,
     1440
    ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/edge-card-spectris-2560.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      480,
+      360
+     ],
+     "box": [
+      1857,
+      801,
+      2337,
+      1161
+     ],
+     "sheet": "sheet-30.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/edge-no-card-spectris-2560.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      360,
+      480,
+      360
+     ],
+     "box": [
+      1857,
+      801,
+      2337,
+      1161
+     ],
+     "sheet": "sheet-30.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/edge-card-21-tiche-2560.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      720,
+      480,
+      360
+     ],
+     "box": [
+      1715,
+      686,
+      2195,
+      1046
+     ],
+     "sheet": "sheet-30.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/edge-no-card-21-tiche-2560.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      1080,
+      480,
+      360
+     ],
+     "box": [
+      1715,
+      686,
+      2195,
+      1046
+     ],
+     "sheet": "sheet-30.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/edge-card-hatir-2560.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      1440,
+      480,
+      360
+     ],
+     "box": [
+      1092,
+      288,
+      1572,
+      648
+     ],
+     "sheet": "sheet-30.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/edge-no-card-hatir-2560.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      480,
+      0,
+      480,
+      360
+     ],
+     "box": [
+      1092,
+      288,
+      1572,
+      648
+     ],
+     "sheet": "sheet-30.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/edge-card-101-crucis-2560.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      480,
+      360,
+      480,
+      360
+     ],
+     "box": [
+      1887,
+      905,
+      2367,
+      1265
+     ],
+     "sheet": "sheet-30.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/galaxy_map/edge-no-card-101-crucis-2560.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      480,
+      720,
+      480,
+      360
+     ],
+     "box": [
+      1887,
+      905,
+      2367,
+      1265
+     ],
+     "sheet": "sheet-30.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
   }
  }
 }
