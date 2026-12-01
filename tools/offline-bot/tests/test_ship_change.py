@@ -112,6 +112,13 @@ class ShipChangeTests(unittest.TestCase):
             scope="synthetic", settle=.01, jump_seconds=2., dock_seconds=2., undock_seconds=5.,
             sleep=lambda seconds: time.sleep(min(seconds, .01)))
 
+    def test_the_outpost_a_lost_ship_comes_back_to_reads_docked_and_flight_does_not(self):
+        # Live 2026-11-30, Hatir: chat full of outpost alerts and the daily list open over the station.
+        self.assertTrue(station.docked(load("docked-after-loss")))
+        for flying in ("arrival", "flight-start", "outpost-selected"):
+            with self.subTest(frame=flying):
+                self.assertFalse(station.docked(load(flying)))
+
     def test_from_space_it_jumps_to_the_beacon_docks_and_commands_the_hel(self):
         with scratch_directory() as directory:
             game = Game()

@@ -50,6 +50,7 @@ from .factions import enemy_markers
 from .dialogs import dialog_shown
 from .galaxy_map import beacon_point, card_shown, map_shown, sector_point
 from .program import stopped_by
+from . import station
 from .visible_scan_vision import (card_brightness, darkest_turn_point, dense_heading, pitch_point, same_view, scanned_rocks,
                                   too_bright, turn_point, view_brightness, view_fingerprint)
 
@@ -459,10 +460,16 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         decide("mending", hull=field(latest(), "hull_current"))
         until = time.monotonic() + mend_seconds
         while not canceled() and time.monotonic() < until:
-            check_threats()
             snapshot = latest()
             if hull_ok_now(snapshot):
                 return True
+            if field(snapshot, "hull_current") is None and station.docked(capture()):
+                # Live 2026-11-30: lost to a yellow NPC mid-retreat, the ship came back docked at the
+                # outpost and the run sat here 10 minutes with no hull to read, then ended hull_below_half.
+                decide("destroyed")
+                result.update(state="recorded", reason="destroyed")
+                return False
+            check_threats()
             publish("mending", hull=field(snapshot, "hull_current"))
             time.sleep(1.)
         if not canceled():

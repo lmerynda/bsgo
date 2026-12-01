@@ -53,6 +53,11 @@ class EscalationTests(unittest.TestCase):
             self.assertEqual(hand.handle(failure(
                 cause="RuntimeError: hull_below_half: mining_select_not_delivered: skipped_dependency"))["why"],
                 "threat_or_death")
+            # Live 2026-11-30: a ship lost mid-retreat ended with this cause and the routine's own reason.
+            lost = {**failure(cause="navigation_stop_not_observed"), "routine_reason": "hull_below_half"}
+            self.assertEqual(hand.handle(lost)["why"], "threat_or_death")
+            docked = {**failure(cause="navigation_stop_not_observed"), "routine_reason": "destroyed"}
+            self.assertEqual(hand.handle(docked)["why"], "threat_or_death")
             self.assertEqual(self.calls, [])
 
     def test_a_routine_is_handed_over_again_only_after_the_cooldown(self):

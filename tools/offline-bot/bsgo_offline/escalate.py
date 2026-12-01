@@ -23,7 +23,7 @@ CLAUDE = Path.home() / ".local" / "bin" / "claude.exe"
 REPO = Path(__file__).resolve().parents[3]
 PYTHON = REPO / "tools" / "model-runtimes" / "fastvlm-venv" / "Scripts" / "python.exe"
 ROUTINES = ("auto_mine", "spectris_farm", "npc_fight", "scan_field", "travel", "ship_change")
-DANGER = ("hostile_near", "under_attack", "hull_lost", "hull_below_half", "retreat")
+DANGER = ("hostile_near", "under_attack", "hull_lost", "hull_below_half", "retreat", "destroyed")
 # Endings that did what was asked: travel and ship change end by themselves when done. Live 2026-11-27
 # a travel's "arrived" reached the hand-over, skipped only because another hand-over looked busy.
 DONE = ("arrived", "ship_changed", "ship_already")
@@ -67,6 +67,9 @@ class Escalation:
         """(True, None) to hand the run over, else (False, why not)."""
         data = self.state()
         cause = str(end.get("cause") or end.get("reason") or "")
+        # The routine's own reason counts too: live 2026-11-30 a ship lost to a yellow NPC ended
+        # with cause navigation_stop_not_observed and routine reason hull_below_half, and was handed over.
+        said = " ".join(str(end.get(name) or "") for name in ("cause", "reason", "routine_reason"))
         if not data["enabled"]:
             return False, "off"
         if end.get("routine") not in ROUTINES:
@@ -75,7 +78,7 @@ class Escalation:
             return False, "stopped_by_user"
         if cause in DONE:
             return False, "finished"
-        if any(word in cause for word in DANGER):
+        if any(word in said for word in DANGER):
             return False, "threat_or_death"
         from .manual_assist import RESUMABLE  # brought forward and started again by the controller
         if end["routine"] in RESUMABLE and event_log.interrupted(cause):
