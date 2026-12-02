@@ -48,7 +48,7 @@ class PanelTest {
         val gemino = startCommand(panel, Toggle.FARM, Mode.GEMINO, emptySet())!!.body.getJSONObject("request")
         assertEquals("blue", gemino.getString("prey"))
         val bonamist = startCommand(panel, Toggle.FARM, Mode.BONAMIST, emptySet())!!.body.getJSONObject("request")
-        assertTrue(bonamist.getBoolean("all_rockets"))
+        assertEquals(4250, bonamist.getInt("platform_hp"))
         val spectris = startCommand(panel, Toggle.FARM, Mode.SPECTRIS, setOf("Drones"))!!.body.getJSONObject("request")
         assertEquals("""["Drones"]""", spectris.getJSONArray("targets").toString())
         assertEquals("Pick what to fire at.", readiness(panel.copy(owner = null, routines = emptyMap()), Toggle.FARM, Mode.SPECTRIS, emptySet()).why)

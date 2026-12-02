@@ -56,7 +56,7 @@ fun startCommand(panel: Panel, toggle: Toggle, mode: Mode, farmTargets: Set<Stri
             Mode.GEMINO -> JSONObject().put("targets", JSONArray(listOf("Drones"))).put("prey", "blue").put("max_hp", 1000000)
             // Bonamist farm: its one 4250-HP platform and its drones under 2,000 HP, all rockets per target.
             Mode.BONAMIST -> JSONObject().put("targets", JSONArray(FARM_TARGETS)).put("prey", "yellow")
-                .put("max_hp", 2000).put("platform_hp", 4250).put("all_rockets", true)
+                .put("max_hp", 2000).put("platform_hp", 4250)
             else -> JSONObject().put("targets", JSONArray(FARM_TARGETS.filter { it in farmTargets }))
         }
         else -> {

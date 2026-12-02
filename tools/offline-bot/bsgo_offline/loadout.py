@@ -5,13 +5,12 @@ range", "we can just assume that we can do it". If a fit changes, change it here
 
 # Farms and Auto-fight: rockets of 2805, 2805 and 2750 m (Damage 55, Reload 7.71 s), guns of 2000 m
 # (optimal 1320 m).
-# The farm fit as Wingman installs it (gear.LOADOUTS, launchers into the diagram's W1-W3): on the
-# flight HUD the launchers come up in slots 3, 4 and 6 and the guns in 1, 2, 5, 7 and 8 (live
-# 2026-11-29 on the Jormung, read by the ammo under each slot: 2034 missiles, 9259 heavy rounds).
-FARM_ROCKET_SLOTS = (3, 4, 6)
-FARM_GUN_SLOTS = (1, 2, 5, 7, 8)
+# The farm fit on the flight HUD: launchers in slots 1-3 (the user, 2026-11-29: all three on the
+# left), guns in 4-8. Live 2026-12-02 in Spectris on the Jormung, read by the ammo under each slot:
+# 2418 missiles under 1-3, 6709 heavy rounds under 4-8.
+FARM_ROCKET_SLOTS = (1, 2, 3)
+FARM_GUN_SLOTS = (4, 5, 6, 7, 8)
 FARM_RANGE = 2700.  # NPCs within this are fired at
-FARM_ROCKET_DAMAGE, FARM_ROCKET_RELOAD = 55., 7.71
 
 # Auto-mine (Hel as read live on every run 2026-11-24/27): mining lasers in slots 2-7, range 1595 m,
 # optimal 844.44 m.

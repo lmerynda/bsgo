@@ -298,7 +298,7 @@ const READY_LINE=remoteDock
 const GEMINO_REQUEST={targets:['Drones'],prey:'blue',max_hp:1000000};
 // Bonamist farm is Spectris farm on its one platform (a 4250-HP Medium Interdiction Platform) and
 // its drones (1650-HP Hunter Drones live).
-const BONAMIST_REQUEST={targets:['Platforms','Drones'],prey:'yellow',max_hp:2000,platform_hp:4250,all_rockets:true};
+const BONAMIST_REQUEST={targets:['Platforms','Drones'],prey:'yellow',max_hp:2000,platform_hp:4250};
 const FARM_REQUEST={gemino:GEMINO_REQUEST,bonamist:BONAMIST_REQUEST};
 const FARM_NAME={spectris:'Spectris farm',gemino:'Gemino farm',bonamist:'Bonamist farm'};
 const FARM_MODES=['spectris','gemino','bonamist'];
@@ -563,15 +563,13 @@ const GRAPHS={
     stats:l=>{ const mined=Object.entries(l.mined||{}).map(([k,v])=>`${v} ${k}`+(l.yield?.[k]?` (+${fmt(l.yield[k])})`:''));
       return [mined.length?mined.join(', '):'0 mined',count(l.spot?.scanned,'rock')+' scanned here',count(l.moves,'move')].join(' · '); }},
   spectris_farm:{title:'Spectris farm loop',nodes:[
-    {step:'look',label:'Look',hint:L=>`Click markers in view: a platform (${fmt(L.platform_hp??1250)} HP) in a free side's arc gets that side's rockets`},
-    {step:'firing',label:'Fire',hint:()=>'Launcher 4 at the left platform, launcher 5 at the right',
-      live:l=>Object.keys(l.engaged||{}).join(' + ')||'—'},
-    {step:'drone',label:'Drone',hint:L=>`Rockets at one drone under ${fmt(L.drone_max_hp??1000)} HP within ${fmt(L.rocket_range??2680)} m`,live:l=>`HP ${fmt(l.hp)}`,
-      exit:{kind:'drone_stalled',text:'↩ stalled'}},
+    {step:'look',label:'Look',hint:L=>`Click markers within ${fmt(L.rocket_range??2700)} m: a platform (${fmt(L.platform_hp??1250)} HP) first, else a drone under ${fmt(L.drone_max_hp??1000)} HP`},
+    {step:'target',label:'Fire',hint:()=>'F and G: every rocket and gun on that one target until it dies',
+      live:l=>`${Object.values(l.engaged||{}).join('')||'—'} · HP ${fmt(l.hp)}`,
+      exit:{kind:'target_stalled',text:'↩ stalled'}},
     {step:'waiting',label:'Wait',hint:()=>'Nothing to shoot: look again in a few seconds'}],
-    goal:(l,L)=>({look:'Find a platform for each free side',
-      firing:`Rockets on ${Object.entries(l.engaged||{}).map(([s,w])=>`${s} ${w}`).join(' · ')||'—'} · wait for a kill`,
-      drone:`Rockets at a drone under ${fmt(L.drone_max_hp)} HP`,
+    goal:(l,L)=>({look:'Find one target: a platform first',
+      target:`Every weapon on the ${Object.values(l.engaged||{}).join('')||'target'} · wait for the kill`,
       waiting:'Platforms respawning · look again soon'})[l.step],
     stats:l=>{ const c=l.counts||{}; return [count(c.platforms,'platform'),count(c.drones,'drone'),count(c.clicks,'click')].join(' · '); }},
   scan_field:{title:'Scan run loop',nodes:[
@@ -610,15 +608,15 @@ const DECISION={
   heading:d=>`Heading for ${fmt(d.rocks)} rocks`,
   moved:d=>`Moved ${fmt(d.travelled_m)} m`,
   ended:d=>`Ended: ${human(d.reason)}`+(d.by?` (by ${String(d.by).replace(/^explicit stop: /,'')})`:''),
-  platform_fired:d=>`${d.slot?`Launcher ${d.slot}`:'Rockets'} at the ${d.side} platform · ${fmt(d.distance)} m`,
-  platform_down:d=>`The ${d.side} platform is down`,
-  drone_fired:d=>`Rockets at a drone (${fmt(d.max_hp)} HP) · ${d.side==='all'?'all six (F)':d.side+' side'} · ${fmt(d.distance)} m`,
+  platform_fired:d=>`Every weapon at a platform (${fmt(d.max_hp)} HP) · ${fmt(d.distance)} m`,
+  platform_down:()=>'Platform down',
+  drone_fired:d=>`Every weapon at a drone (${fmt(d.max_hp)} HP) · ${fmt(d.distance)} m`,
   drone_down:()=>'Drone down',
   drone_too_strong:d=>`A drone of ${fmt(d.max_hp)} HP at ${fmt(d.distance)} m · over the ${fmt(d.limit)} HP limit, not fired at`,
   view_reset:()=>'Nothing in view: selection dropped (C) to bring the camera back',
   hull_recovering:d=>`Hull ${fmt(d.hull)} / ${fmt(d.maximum)} · waiting for it to regenerate`,
-  platform_out_of_arc:d=>`A platform at ${fmt(d.distance)} m is in no side's arc`,
-  drone_stalled:d=>`The drone's HP stopped dropping (${fmt(d.hp)}) · its side stays on it`,
+  platform_skipped:d=>`A platform at ${fmt(d.distance)} m passed over: ${human(d.why)}`,
+  target_stalled:d=>`The ${d.what}'s HP stopped dropping (${fmt(d.hp)}) · every weapon stays on it`,
   nothing_to_fire:d=>`Nothing to fire at · ${count(d.markers,'marker')} in view`,
 };
 const clock=at=>{ const d=new Date(at*1000); return [d.getHours(),d.getMinutes(),d.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':'); };

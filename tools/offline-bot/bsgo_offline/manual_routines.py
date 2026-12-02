@@ -252,22 +252,16 @@ class GuardedManualRoutines:
                 max_range=FARM_RANGE, stats_directory=getattr(self, "stats_directory", None),
                 focused=self._game_in_front if self.scope == "native" else None)
         if name == "spectris_farm":
-            from .loadout import (FARM_GUN_SLOTS, FARM_RANGE, FARM_ROCKET_DAMAGE, FARM_ROCKET_RELOAD,
-                                  FARM_ROCKET_SLOTS)
+            from .loadout import FARM_GUN_SLOTS, FARM_RANGE, FARM_ROCKET_SLOTS
             from .spectris_farm import run_spectris_farm
-            # Drones only (Gemino's blue NPCs): each gets the salvos its HP needs, then the next one.
-            salvo = {"salvos": "Platforms" not in (assessment.get("targets") or ()),
-                     "salvo_damage": FARM_ROCKET_DAMAGE, "reload": FARM_ROCKET_RELOAD}
-            slots = {"laser_slots": FARM_GUN_SLOTS, "rocket_slots": FARM_ROCKET_SLOTS}
+            slots = {"gun_slots": FARM_GUN_SLOTS, "rocket_slots": FARM_ROCKET_SLOTS}
             on_progress(output / "spectris_farm")
             targets = assessment.get("targets") or ()
             limit = {"drone_max_hp": assessment["max_hp"]} if assessment.get("max_hp") else {}
             if assessment.get("platform_hp"):
                 limit["platform_hp"] = assessment["platform_hp"]
-            if assessment.get("all_rockets"):
-                limit["all_rockets"] = True
             return run_spectris_farm(output, platforms="Platforms" in targets, drones="Drones" in targets,
-                prey=assessment.get("prey", "yellow"), **limit, **slots, **salvo, repair_enabled=repair_enabled,
+                prey=assessment.get("prey", "yellow"), **limit, **slots, repair_enabled=repair_enabled,
                 restock_enabled=restock_enabled,
                 rocket_range=FARM_RANGE,
                 dispatcher_factory=dispatcher, observe=self.snapshot_provider,

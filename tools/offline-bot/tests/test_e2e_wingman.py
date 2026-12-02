@@ -143,15 +143,14 @@ class WingmanTests(unittest.TestCase):
         self.assertFalse(self.wingman.status()["routines"]["spectris_farm"].get("active"))
 
     def test_farm_presets_start_spectris_farm_with_their_targets_prey_and_hp_limit(self):
-        for preset, wanted in (("gemino_farm", (["Drones"], "blue", 1000000, None, None)),
-                               ("bonamist_farm", (["Platforms", "Drones"], "yellow", 2000, 4250, True))):
+        for preset, wanted in (("gemino_farm", (["Drones"], "blue", 1000000, None)),
+                               ("bonamist_farm", (["Platforms", "Drones"], "yellow", 2000, 4250))):
             with self.subTest(preset):
                 self.game.started.clear(); self.game.finish.clear()
                 self.start_farm(preset)
                 self.assertEqual(self.owner()["owner"], "spectris_farm")
                 a = self.game.assessment
-                self.assertEqual((list(a["targets"]), a["prey"], a["max_hp"], a.get("platform_hp"),
-                                  a.get("all_rockets")), wanted)
+                self.assertEqual((list(a["targets"]), a["prey"], a["max_hp"], a.get("platform_hp")), wanted)
                 self.game.end()
                 self.wait_for_idle()
 
