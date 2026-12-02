@@ -356,13 +356,16 @@ class LargeHudTests(unittest.TestCase):
         # Live 2026-12-02 Spectris, Jormung: 4505/4719 puts the slash at x 77-84 (the
         # narrow 1 in 4719 recentres the text); the hull read nothing for 90 s and every
         # key was refused until the farm ended C_not_delivered: skipped_dependency.
+        # At 2472/4719 the bar's fill edge sits under 4719 and its 4, 7 and 9 differ
+        # 1-3 % from the stored rasters (the next nearest digit is over 30 % off).
         data = json.loads((ROOT/'largehud-calibration.json').read_text())
-        im = fixture_image()
-        with Image.open(FIXTURES/'hull-4505-4719.png') as crop:
-            im.paste(crop,tuple(data['hull_box'][:2]))
-        fields = MiningHudRecognizer(PROFILE)(native(im)).fields
-        self.assertEqual(fields['hull_current'].value,4505)
-        self.assertEqual(fields['hull_max'].value,4719)
+        for current in (4505, 2472):
+            im = fixture_image()
+            with Image.open(FIXTURES/f'hull-{current}-4719.png') as crop:
+                im.paste(crop,tuple(data['hull_box'][:2]))
+            fields = MiningHudRecognizer(PROFILE)(native(im)).fields
+            self.assertEqual(fields['hull_current'].value,current)
+            self.assertEqual(fields['hull_max'].value,4719)
 
     def test_own_hull_remains_readable_without_an_asteroid_selected(self):
         im = fixture_image()

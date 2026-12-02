@@ -339,7 +339,7 @@ class LargeHudReader:
         return value, None, round(confidence, 3)
 
     def complete_number(self, glyphs, *, digit_count=4, field='hull', bank=None,
-                        allow_zero=False):
+                        allow_zero=False, max_error=.02):
         """Match measured shared HUD font rasters without resizing glyphs."""
         text, confidence = '', 1.
         for _, _, top, glyph in glyphs:
@@ -350,7 +350,7 @@ class LargeHudReader:
                         scores.append((float(np.mean(glyph != expected)), digit))
             by_digit = sorted((min(error for error, d in scores if d == digit), digit)
                               for digit in {d for _, d in scores})
-            if (not by_digit or by_digit[0][0] > .02
+            if (not by_digit or by_digit[0][0] > max_error
                     or len(by_digit) > 1 and by_digit[1][0]-by_digit[0][0] < .035):
                 return None, 'incomplete_or_ambiguous_'+field+'_glyph', 0.
             error, digit = by_digit[0]
@@ -383,8 +383,10 @@ class LargeHudReader:
                        for group in (current, maximum)
                        for a_, b in zip(group, group[1:]))):
             return rejected
-        value, reason, confidence = self.complete_number(current)
-        limit, limit_reason, limit_confidence = self.complete_number(maximum)
+        # The bar's fill edge under a digit shifts a few edge pixels (live 2472/4719:
+        # 4, 7, 9 off by 1-3 %, every other digit over 30 %); the gap still rules.
+        value, reason, confidence = self.complete_number(current, max_error=.04)
+        limit, limit_reason, limit_confidence = self.complete_number(maximum, max_error=.04)
         if reason or limit_reason:
             return None, None, reason or limit_reason, 0., 0.
         if value > limit:

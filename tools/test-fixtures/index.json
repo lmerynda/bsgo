@@ -13817,6 +13817,30 @@
     151,
     18
    ]
+  },
+  "tools/hud-reader/fixtures/largehud-20261003/hull-2472-4719.png": {
+   "frame": false,
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      151,
+      18
+     ],
+     "box": [
+      0,
+      0,
+      151,
+      18
+     ],
+     "sheet": "sheet-33.png"
+    }
+   ],
+   "size": [
+    151,
+    18
+   ]
   }
  }
 }
