@@ -372,7 +372,8 @@ class LargeHudReader:
         current, separator, maximum = gs[:4], gs[4], gs[-4:]
         left, right, top, slash = separator
         ys, xs = np.where(slash)
-        if ((left, right) not in ((72, 79), (68, 75)) or top != 3
+        # The ratio is centred, so narrow 1s move the slash (live 4505/4719: x 77-84).
+        if (right-left != 7 or top != 3
                 or slash.shape != (12, 7) or not slash[0, -1] or not slash[-1, 0]
                 or not 11 <= len(ys) <= 18
                 or float(np.abs(xs/6+ys/11-1).max()) > .20

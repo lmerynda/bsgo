@@ -13793,6 +13793,30 @@
     2560,
     1440
    ]
+  },
+  "tools/hud-reader/fixtures/largehud-20261003/hull-4505-4719.png": {
+   "frame": false,
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      151,
+      18
+     ],
+     "box": [
+      0,
+      0,
+      151,
+      18
+     ],
+     "sheet": "sheet-32.png"
+    }
+   ],
+   "size": [
+    151,
+    18
+   ]
   }
  }
 }
