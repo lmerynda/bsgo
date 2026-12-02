@@ -88,11 +88,14 @@ def docked(image, scale=None):
 
 def dock_offered(image, scale=None):
     """Whether the in-flight DOCK button shows at the top centre: its white icon and word (live:
-    0.146 of the box over 170 grey; 0.0 on every flight and map frame without it)."""
+    0.148 of the box white; 0.0 on every flight and map frame without it). White, not only
+    bright: live 2026-12-02 Hatir's yellow nebula behind the box read 0.07-0.09 over 170 grey,
+    so a dock was clicked with no button there and the dock failed."""
     if image is None or docked(image, scale) or map_shown(image):
         return False
-    grey = crop(image, DOCK_BOX, "TOP", scale).mean(axis=2)
-    return grey.size > 0 and float((grey > 170).mean()) >= .04
+    box = crop(image, DOCK_BOX, "TOP", scale).astype(np.int16)
+    white = (box.mean(axis=2) > 170) & (box.max(axis=2) - box.min(axis=2) < 40)
+    return white.size > 0 and float(white.mean()) >= .04
 
 
 def friendly_names(image, scale=1.):

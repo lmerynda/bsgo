@@ -119,6 +119,13 @@ class ShipChangeTests(unittest.TestCase):
             with self.subTest(frame=flying):
                 self.assertFalse(station.docked(load(flying)))
 
+    def test_dock_is_offered_only_by_the_white_button_not_a_bright_nebula_behind_it(self):
+        # Live 2026-12-02, Hatir: the yellow nebula at the top centre passed for the DOCK button.
+        self.assertTrue(station.dock_offered(load("outpost-selected")))
+        for flying in ("flight-start", "arrival", "flight-hatir-nebula"):
+            with self.subTest(frame=flying):
+                self.assertFalse(station.dock_offered(load(flying)))
+
     def test_from_space_it_jumps_to_the_beacon_docks_and_commands_the_hel(self):
         with scratch_directory() as directory:
             game = Game()

@@ -13769,6 +13769,30 @@
     2560,
     1440
    ]
+  },
+  "tools/offline-bot/tests/fixtures/station/flight-hatir-nebula.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      400,
+      240
+     ],
+     "box": [
+      1080,
+      0,
+      1480,
+      240
+     ],
+     "sheet": "sheet-31.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
   }
  }
 }
