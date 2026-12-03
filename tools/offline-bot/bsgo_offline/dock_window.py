@@ -12,7 +12,7 @@ import subprocess
 from threading import Event, Thread
 
 
-PANEL_TITLE = "Wingman"
+PANEL_TITLE = "BSGO Wingman"
 PANEL_WIDTH = 640
 GAME_TITLE = "Battlestar Galactica Online"
 HWND_TOPMOST = -1

@@ -334,8 +334,8 @@ const scenarios={
     await poll();assert.equal(status().line,'Click into the game window to let it start.');
     S.actions=readyActions({ownership:{owner:'approach_current_target',state:'arming'},routines:{...readyActions().routines,
       approach_current_target:{...idleRoutine,active:true,state:'arming',
-        waiting_for:"game_window_guard_failed: Target client rectangle is occluded at a sampled point (3839, 0) by 'Wingman'"}}});
-    await poll();assert.equal(status().line,'"Wingman" covers the game window at 3839, 0.');
+        waiting_for:"game_window_guard_failed: Target client rectangle is occluded at a sampled point (3839, 0) by 'BSGO Wingman'"}}});
+    await poll();assert.equal(status().line,'"BSGO Wingman" covers the game window at 3839, 0.');
     // A routine that completes normally adds no failure notice.
     S.actions=readyActions({routines:{...readyActions().routines,approach_current_target:{...idleRoutine,state:'completed'}}});
     el('notice').textContent='';await poll();assert.equal(status().notice,'');
