@@ -463,11 +463,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             snapshot = latest()
             if hull_ok_now(snapshot):
                 return True
-            if field(snapshot, "hull_current") is None and station.docked(capture()):
+            if field(snapshot, "hull_current") is None and lost():
                 # Live 2026-11-30: lost to a yellow NPC mid-retreat, the ship came back docked at the
                 # outpost and the run sat here 10 minutes with no hull to read, then ended hull_below_half.
-                decide("destroyed")
-                result.update(state="recorded", reason="destroyed")
                 return False
             check_threats()
             publish("mending", hull=field(snapshot, "hull_current"))
@@ -655,7 +653,20 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     moving_state["on"] = False
                     result["final_stop_observed"] = True
                     return
+        if lost():
+            # Live 2026-12-03 in Hatir: a Revenant destroyed the ship mid-retreat; docked, there is
+            # no speed to read and the run ended navigation_stop_not_observed.
+            return
         raise RuntimeError("stop_not_observed")
+
+    def lost():
+        """The ship shows docked at the outpost where it should be flying: it was destroyed."""
+        if not station.docked(capture()):
+            return False
+        moving_state["on"] = False
+        decide("destroyed")
+        result.update(state="recorded", reason="destroyed")
+        return True
 
     def selected(snapshot):
         if field(snapshot, "asteroid_selected") is not True:
@@ -1598,6 +1609,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 guard["hull"].clear()
                 guard["drain"].clear()
                 stop_ship()
+                if result["reason"] == "destroyed":
+                    break
                 spot.update(turns=0, scanned=0, first=None, turning=True, dark_turns=0, pitches=0, skip=[])
                 rescanned, empty_moves = False, 0
                 current[0] = None

@@ -115,6 +115,9 @@ class ShipChangeTests(unittest.TestCase):
     def test_the_outpost_a_lost_ship_comes_back_to_reads_docked_and_flight_does_not(self):
         # Live 2026-11-30, Hatir: chat full of outpost alerts and the daily list open over the station.
         self.assertTrue(station.docked(load("docked-after-loss")))
+        # Live 2026-12-03, Hatir: destroyed by a Revenant mid-retreat, combat log open over the
+        # station; Auto-mine's stop must read this as the ship lost, not a stop not observed.
+        self.assertTrue(station.docked(load("docked-after-revenant")))
         for flying in ("arrival", "flight-start", "outpost-selected"):
             with self.subTest(frame=flying):
                 self.assertFalse(station.docked(load(flying)))
