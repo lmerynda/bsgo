@@ -141,7 +141,7 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                           configuration=None, scope='native', safe_scene_assessed=False,
                           cancel_file=None, scene_recognizer_factory=VisibleSceneRecognizer, stop_when=None,
                           unchanged_after=1.2, confirm=False, colour_within=None, z_again=2.5, z_presses=3,
-                          skip=(), scan_within=None):
+                          skip=(), scan_within=None, give_up_after=10):
     """`confirm`: wait for two matching readings before Z and for the scan colour after it.
     Off (the default) one reading of a newly selected asteroid is enough and the pass moves
     on right after Z; the colours are read off the rocks later (Auto-mine picks by colour).
@@ -158,6 +158,10 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
     `skip`: points (screen x, y) not to click: earlier passes from this spot learnt them.
     `scan_within`: rocks farther than this get no Z (status beyond_reach): a ship that stays
     put cannot mine them. Live, one rock at 1844 m got a Z in each of seven passes.
+
+    `give_up_after`: this many clicks in a row that select nothing end the pass (reason
+    nothing_selectable). Live 2026-12-04 in Hatir, a view full of tiny far rocks took 32 clicks
+    and 72 s and selected none; over 472 passes no rock was found after more than 8 misses in a row.
 
     `stop_when(row)`: end the pass at the first scanned row it accepts (Auto-mine: a wanted
     rock in firing range is mined at once; live, a Water rock scanned at 600 m waited while the
@@ -180,7 +184,7 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
     result = {'state':'blocked', 'reason':'not_started', 'visible_scan':progress, 'mining_ready':False}
     shutdown = {}
     context = fingerprint = candidate = pin = None
-    sequence = 0
+    sequence = misses = 0
     request_at = None
     error = None
 
@@ -382,10 +386,14 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                 publish('settling')
                 snapshot, scene = settle()
                 continue
+            misses = misses + 1 if pin is None else 0
             if pin is None:
                 row['status']='selection_unverified'
                 if not_an_asteroid(snapshot):
                     shunned.append(dict(candidate))
+                if misses >= give_up_after:
+                    result.update(state='recorded',reason='nothing_selectable')
+                    break
             elif pin['distance'] > 4000:
                 row.update(status='outside_scanner_range',distance=pin['distance'])
                 far.append(dict(candidate))

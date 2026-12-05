@@ -163,6 +163,27 @@ class VisibleScanTests(unittest.TestCase):
             points = [row['point'] for row in result['visible_scan']['rows']]
             self.assertEqual(points, [[500, 500], [1500, 500]], "the proposal beside the planetoid click is skipped")
 
+    def test_ten_clicks_in_a_row_that_select_nothing_end_the_pass(self):
+        # Live 2026-12-04 in Hatir: 32 clicks on tiny far rocks, 72 s, nothing selected.
+        class Debris(SceneSource):
+            clicked = property(lambda self: False, lambda self, value: None)
+        def specks(count):
+            class Specks(SceneReader):
+                def __call__(self, sample):
+                    result = super().__call__(sample)
+                    self.scenes[sample.acquisition_sequence]['candidates'] = [
+                        {'x': 300 + 150 * (i % 12), 'y': 300 + 150 * (i // 12), 'area': 50} for i in range(count)]
+                    return result
+            return Specks
+        for count, rows, reason in ((15, 10, 'nothing_selectable'), (9, 9, 'visible_pass_complete')):
+            with self.subTest(count=count), scratch_directory() as directory:
+                source = Debris()
+                source.distance = None
+                result, _ = self.run_pass(directory, source, reader=specks(count), confirm=False, unchanged_after=.1)
+                self.assertEqual(result['reason'], reason, result)
+                self.assertEqual(len(result['visible_scan']['rows']), rows)
+                self.assertEqual({row['status'] for row in result['visible_scan']['rows']}, {'selection_unverified'})
+
     def test_stop_after_click_suppresses_z_and_drains(self):
         with scratch_directory() as directory:
             result,_=self.run_pass(directory,SceneSource(),cancel_click=True)
