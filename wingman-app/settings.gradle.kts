@@ -13,4 +13,5 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Wingman"
-include(":app")
+// The phone app and the PC side panel compile the same screens from shared/.
+include(":app", ":desktop")

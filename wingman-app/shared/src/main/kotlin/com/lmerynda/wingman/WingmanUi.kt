@@ -1,25 +1,12 @@
 package com.lmerynda.wingman
 
-import android.content.Context
-import android.content.SharedPreferences
-import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import android.graphics.Bitmap
-import android.os.SystemClock
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Place
@@ -33,30 +20,43 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
-class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
-        super.onCreate(savedInstanceState)
-        val prefs = getSharedPreferences("wingman", Context.MODE_PRIVATE)
-        setContent { MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF6FD3A3))) { WingmanApp(prefs) } }
-    }
+/** What differs between the phone and the PC: settings storage, image decoding, hotkeys. */
+interface Platform {
+    /** The PC panel claims the dashboard's F8-F11 presses (/api/dock); the phone has none. */
+    val hotkeys: Boolean
+    fun string(key: String, default: String): String
+    fun putString(key: String, value: String)
+    fun stringSet(key: String, default: Set<String>): Set<String>
+    fun putStringSet(key: String, value: Set<String>)
+    /** A JPEG as an image, scaled down as the screen needs; null when it does not decode. */
+    fun decode(bytes: ByteArray): ImageBitmap?
 }
+
+/** Dark, with one green for what is on: switches, chips, the tab in front and the lit loop step. */
+val WingmanColors = darkColorScheme(
+    primary = Color(0xFF6FD3A3), onPrimary = Color(0xFF00382A),
+    secondaryContainer = Color(0xFF1E4A3B), onSecondaryContainer = Color(0xFFC2F0DA),
+)
+
+private fun monotonicMillis() = System.nanoTime() / 1_000_000
 
 /** The app's screens, one per kind of work (the bottom navigation bar). Settings are a sheet, not a screen. */
 enum class Screen(val route: String, val label: String, val icon: ImageVector) {
@@ -78,20 +78,26 @@ class Controller(
     val toggle: (Toggle, Mode) -> Unit,
 )
 
+/**
+ * The whole app: one screen per kind of work behind a bottom bar, the status and stop buttons on top.
+ * `origin` is the dashboard's address; `onOrigin` saves a new one (the phone's setting) or is null
+ * when the platform gets it from elsewhere (the PC panel is started with it).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WingmanApp(prefs: SharedPreferences) {
-    // The dashboard: its tailnet origin, or an adb-reversed http://127.0.0.1:8765 for local tests.
-    var origin by remember { mutableStateOf(prefs.getString("origin", WingmanClient.DEFAULT_ORIGIN)!!) }
+fun WingmanApp(platform: Platform, initialOrigin: String, screen: Screen, onScreen: (Screen) -> Unit,
+               onOrigin: ((String) -> Unit)?) {
+    var origin by remember { mutableStateOf(initialOrigin) }
     val client = remember(origin) { WingmanClient(origin) }
     var panel by remember { mutableStateOf(Panel.EMPTY) }
     var notice by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
-    var farmTargets by remember { mutableStateOf(prefs.getStringSet("farm", FARM_TARGETS.toSet())!!.toSet()) }
+    var farmTargets by remember { mutableStateOf(platform.stringSet("farm", FARM_TARGETS.toSet())) }
+    var farmKind by remember { mutableStateOf(runCatching { Mode.valueOf(platform.string("farm-kind", "GEMINO")) }.getOrDefault(Mode.GEMINO)) }
+    var dock by remember { mutableStateOf<Dock?>(null) }
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current
-    val nav = rememberNavController()
 
     // One read a second while the app is in front; none in the background.
     LaunchedEffect(client) {
@@ -118,7 +124,7 @@ fun WingmanApp(prefs: SharedPreferences) {
 
     val controller = Controller(
         panel = panel, busy = busy, farmTargets = farmTargets,
-        setFarmTargets = { farmTargets = it; prefs.edit().putStringSet("farm", it).apply() },
+        setFarmTargets = { farmTargets = it; platform.putStringSet("farm", it) },
         notify = { notice = it },
         run = { run(it) },
         toggle = { t, mode ->
@@ -131,21 +137,39 @@ fun WingmanApp(prefs: SharedPreferences) {
         },
     )
 
+    // The effect outlives recompositions: it reads the screen in front now, not the one it started on.
+    val front by rememberUpdatedState(Triple(screen, farmKind, controller))
+    if (platform.hotkeys) LaunchedEffect(client) {
+        // F8 stops everything in the dashboard itself; F9-F11 are requests this panel claims and
+        // acts on with its own start checks (dock.html refresh()). Presses expire after 3 s.
+        var seen: Long? = null
+        while (true) {
+            val d = client.dock()
+            dock = d
+            if (d != null) {
+                val last = seen
+                if (last == null || d.sequence < last) seen = d.sequence // first read or a restarted server: never replay
+                else if (d.sequence > last) {
+                    seen = d.sequence
+                    val (now, kind, c) = front
+                    hotkey(d, now, kind, c) { sequence ->
+                        client.send(Command("/api/dock", JSONObject().put("action", "claim_hotkey").put("sequence", sequence), ""))
+                            ?.optBoolean("accepted") == true
+                    }
+                }
+            }
+            delay(250)
+        }
+    }
+
     Scaffold(
-        topBar = { TopArea(controller, notice) { settingsOpen = true } },
+        topBar = { TopArea(controller, notice, if (platform.hotkeys) hotkeyLine(dock) else null) { settingsOpen = true } },
         bottomBar = {
-            val current = nav.currentBackStackEntryAsState().value?.destination?.route
             NavigationBar {
                 Screen.entries.forEach { s ->
                     NavigationBarItem(
-                        selected = current == s.route,
-                        onClick = {
-                            nav.navigate(s.route) {
-                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        selected = screen == s,
+                        onClick = { onScreen(s) },
                         icon = { Icon(s.icon, contentDescription = s.label) },
                         label = { Text(s.label) },
                         modifier = Modifier.testTag("nav-${s.route}"),
@@ -154,12 +178,14 @@ fun WingmanApp(prefs: SharedPreferences) {
             }
         },
     ) { padding ->
-        NavHost(nav, startDestination = Screen.MINING.route, modifier = Modifier.padding(padding)) {
-            composable(Screen.MINING.route) { MiningScreen(controller) }
-            composable(Screen.FIGHT.route) { FightScreen(controller) }
-            composable(Screen.FARM.route) { FarmScreen(controller, prefs) }
-            composable(Screen.TRAVEL.route) { TravelScreen(controller) }
-            composable(Screen.LIVE.route) { LiveScreen(controller, client) }
+        Box(Modifier.padding(padding)) {
+            when (screen) {
+                Screen.MINING -> MiningScreen(controller)
+                Screen.FIGHT -> FightScreen(controller)
+                Screen.FARM -> FarmScreen(controller, farmKind) { farmKind = it; platform.putString("farm-kind", it.name) }
+                Screen.TRAVEL -> TravelScreen(controller)
+                Screen.LIVE -> LiveScreen(controller, client, platform)
+            }
         }
     }
 
@@ -167,14 +193,14 @@ fun WingmanApp(prefs: SharedPreferences) {
     // behind the gear, swiped away when done.
     if (settingsOpen) {
         ModalBottomSheet(onDismissRequest = { settingsOpen = false }, modifier = Modifier.testTag("settings-sheet")) {
-            SettingsSheet(controller, origin) { origin = it; prefs.edit().putString("origin", it).apply() }
+            SettingsSheet(controller, origin, onOrigin?.let { save -> { it: String -> origin = it; save(it) } })
         }
     }
 }
 
 /** On every screen: connection, what runs, the last notice, Stop everything and Stop movement. */
 @Composable
-private fun TopArea(c: Controller, notice: String, onSettings: () -> Unit) {
+private fun TopArea(c: Controller, notice: String, hotkeys: String?, onSettings: () -> Unit) {
     val panel = c.panel
     val active = panel.active
     val (title, line) = when {
@@ -205,6 +231,10 @@ private fun TopArea(c: Controller, notice: String, onSettings: () -> Unit) {
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7A1E1E), contentColor = Color.White)) { Text("Stop everything") }
                 OutlinedButton(onClick = { c.run(stopMovementCommand()) }, Modifier.weight(1f)) { Text("Stop movement") }
             }
+            panel.connection?.let { step ->
+                FilledTonalButton(onClick = { c.run(step.command()) }, Modifier.fillMaxWidth().testTag("connection_step"), enabled = !c.busy) { Text(step.label) }
+            }
+            if (hotkeys != null) Text(hotkeys, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("hotkeys"))
         }
     }
 }
@@ -231,6 +261,7 @@ private fun MiningScreen(c: Controller) = ScreenColumn {
         }
     }
     ShipCard(c.panel.ship)
+    loopView(c.panel, "auto_mine")?.let { LoopCard(it) }
 }
 
 @Composable
@@ -242,12 +273,11 @@ private fun FightScreen(c: Controller) = ScreenColumn {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FarmScreen(c: Controller, prefs: SharedPreferences) = ScreenColumn {
+private fun FarmScreen(c: Controller, kind: Mode, onKind: (Mode) -> Unit) = ScreenColumn {
     val kinds = listOf(Mode.SPECTRIS, Mode.GEMINO, Mode.BONAMIST)
-    var kind by remember { mutableStateOf(runCatching { Mode.valueOf(prefs.getString("farm-kind", "GEMINO")!!) }.getOrDefault(Mode.GEMINO)) }
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
         kinds.forEachIndexed { i, m ->
-            SegmentedButton(selected = kind == m, onClick = { kind = m; prefs.edit().putString("farm-kind", m.name).apply() },
+            SegmentedButton(selected = kind == m, onClick = { onKind(m) },
                 shape = SegmentedButtonDefaults.itemShape(i, kinds.size)) { Text(m.label) }
         }
     }
@@ -260,6 +290,7 @@ private fun FarmScreen(c: Controller, prefs: SharedPreferences) = ScreenColumn {
         }
     }
     ShipCard(c.panel.ship)
+    loopView(c.panel, "spectris_farm")?.let { LoopCard(it) }
 }
 
 @Composable
@@ -288,16 +319,16 @@ private fun TravelScreen(c: Controller) = ScreenColumn {
  * today's NPC tally. The image is fetched only while this screen is open (about 0.5 MB a second).
  */
 @Composable
-private fun LiveScreen(c: Controller, client: WingmanClient) {
+private fun LiveScreen(c: Controller, client: WingmanClient, platform: Platform) {
     var frame by remember { mutableStateOf<LiveFrame?>(null) }
-    var image by remember { mutableStateOf<Bitmap?>(null) }
+    var image by remember { mutableStateOf<ImageBitmap?>(null) }
     var stats by remember { mutableStateOf<Today?>(null) }
     var zoomed by remember { mutableStateOf(false) }
     // When the shown frame arrived, by this phone's clock, so its age keeps counting if fetching stalls.
     var unanswered by remember { mutableStateOf(false) }
     var receivedAt by remember { mutableStateOf(0L) }
-    var now by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(Unit) { while (true) { now = SystemClock.elapsedRealtime(); delay(500) } }
+    var now by remember { mutableStateOf(monotonicMillis()) }
+    LaunchedEffect(Unit) { while (true) { now = monotonicMillis(); delay(500) } }
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(client) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -306,9 +337,9 @@ private fun LiveScreen(c: Controller, client: WingmanClient) {
                 val got = client.liveFrame()
                 unanswered = got == null
                 got?.let { (f, b) ->
-                    if (f.sequence != frame?.sequence) receivedAt = SystemClock.elapsedRealtime()
+                    if (f.sequence != frame?.sequence) receivedAt = monotonicMillis()
                     frame = f
-                    if (b != null) image = b
+                    if (b != null) platform.decode(b)?.let { image = it }
                 }
                 delay(1000)
             }
@@ -318,7 +349,7 @@ private fun LiveScreen(c: Controller, client: WingmanClient) {
         Card(Modifier.fillMaxWidth().testTag("game-view")) {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black).clickable(enabled = image != null) { zoomed = true },
                 contentAlignment = Alignment.Center) {
-                image?.let { Image(it.asImageBitmap(), "Game view", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                image?.let { Image(it, "Game view", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                     ?: Text("Waiting for the game image.", color = Color.Gray, fontSize = 13.sp)
             }
             val f = frame
@@ -412,29 +443,31 @@ private fun TodayCard(t: Today) {
 
 /** The game view full screen: pinch to zoom, drag to pan, tap to close. */
 @Composable
-private fun ZoomedView(image: Bitmap, onClose: () -> Unit) {
+private fun ZoomedView(image: ImageBitmap, onClose: () -> Unit) {
     var scale by remember { mutableStateOf(1f) }
     var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)
             .pointerInput(Unit) { detectTransformGestures { _, pan, zoom, _ -> scale = (scale * zoom).coerceIn(1f, 6f); offset += pan } }
             .clickable(onClick = onClose).testTag("zoomed"), contentAlignment = Alignment.Center) {
-            Image(image.asImageBitmap(), "Game view", Modifier.fillMaxWidth()
+            Image(image, "Game view", Modifier.fillMaxWidth()
                 .graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y), contentScale = ContentScale.Fit)
         }
     }
 }
 
 @Composable
-private fun SettingsSheet(c: Controller, origin: String, onOrigin: (String) -> Unit) {
+private fun SettingsSheet(c: Controller, origin: String, onOrigin: ((String) -> Unit)?) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Settings", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         SettingRow("Auto-repair", "Every mode clicks the hull repair 1,000 below full (on by default)", c.panel.autoRepair) { c.run(repairCommand(it)) }
         SettingRow("Ammo restock", "Every farm buys 2,000 rockets when fewer than 300 are left", c.panel.ammoRestock) { c.run(restockCommand(it)) }
-        var draft by remember(origin) { mutableStateOf(origin) }
-        OutlinedTextField(value = draft, onValueChange = { draft = it.trim() }, label = { Text("Wingman address") },
-            singleLine = true, modifier = Modifier.fillMaxWidth().testTag("origin"))
-        if (draft != origin) OutlinedButton(onClick = { onOrigin(draft) }, Modifier.fillMaxWidth().testTag("origin-save")) { Text("Use this address") }
+        if (onOrigin != null) {
+            var draft by remember(origin) { mutableStateOf(origin) }
+            OutlinedTextField(value = draft, onValueChange = { draft = it.trim() }, label = { Text("Wingman address") },
+                singleLine = true, modifier = Modifier.fillMaxWidth().testTag("origin"))
+            if (draft != origin) OutlinedButton(onClick = { onOrigin(draft) }, Modifier.fillMaxWidth().testTag("origin-save")) { Text("Use this address") }
+        } else Text("Wingman at $origin", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -483,6 +516,60 @@ private fun Picker(label: String, options: List<Pair<String, String>>, selected:
             label = { Text(label) }, modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth())
         ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { (id, name) -> DropdownMenuItem(text = { Text(name) }, onClick = { onPick(id); open = false }) }
+        }
+    }
+}
+
+/** A dashboard hotkey press, acted on by the screen in front (dock.html refresh()). */
+private suspend fun hotkey(d: Dock, screen: Screen, farmKind: Mode, c: Controller, claim: suspend (Long) -> Boolean) {
+    val sequence = d.lastSequence ?: return
+    val key = d.lastKey ?: "That key"
+    val toggle: Pair<Toggle, Mode>? = when (d.lastAction) {
+        "stop_everything" -> { c.notify("F8: stopping everything."); return }
+        "scan_view" -> when (screen) {
+            Screen.MINING -> Toggle.SCAN_VIEW to Mode.MINING
+            Screen.FIGHT -> Toggle.AUTO_FIGHT to Mode.NPC
+            Screen.FARM -> Toggle.FARM to farmKind
+            else -> null
+        }
+        "auto_scan" -> if (screen == Screen.MINING) Toggle.AUTO_SCAN to Mode.MINING else null
+        "approach" -> { c.notify("$key: Approach target is not in this panel."); return }
+        else -> return
+    }
+    if (toggle == null) { c.notify("$key does nothing on ${screen.label}. Switch to Mining, Fight or Farm."); return }
+    // Only the panel the server hands this press to acts on it: a second open panel must not undo it.
+    if (claim(sequence)) c.toggle(toggle.first, toggle.second)
+}
+
+/** Which hotkeys work, or which another app holds. */
+private fun hotkeyLine(dock: Dock?): String = when {
+    dock == null -> "Hotkeys unavailable"
+    dock.missing.isNotEmpty() -> "${dock.missing.joinToString(", ")} in use by another app"
+    else -> "F8 stop everything · F9 this tab's main switch · F11 auto-scan, in game"
+}
+
+/** The routine's decision loop: its steps with the current one lit, the goal, stats and the latest decisions. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LoopCard(v: LoopView) {
+    Card(Modifier.fillMaxWidth().testTag("loop")) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(v.title, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                v.steps.forEach { step ->
+                    val now = step == v.current && v.running
+                    Surface(shape = RoundedCornerShape(50), color = if (now) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = if (now) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant) {
+                        Text(step, fontSize = 12.sp, fontWeight = if (now) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                    }
+                }
+            }
+            Text(v.goal, fontWeight = FontWeight.SemiBold)
+            if (v.stats.isNotEmpty()) Text(v.stats, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            v.trail.forEach { (at, what) ->
+                Row { Text(at, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(64.dp)); Text(what, fontSize = 13.sp) }
+            }
         }
     }
 }

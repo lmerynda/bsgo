@@ -93,4 +93,20 @@ class PanelTest {
         assertEquals(MiningDay(0, 0, 0, null, emptyList()), t.mining)
         assertEquals(NpcDay(0, 0, 0, 0, null, null), t.npc)
     }
+
+    @Test fun `the connection step finds the window while waiting, offers nothing while connecting and fits an unreadable size`() {
+        fun step(startup: String) = Panel.parse(JSONObject(startup), null, null, null).connection
+        assertEquals(Connection.FIND_WINDOW, step("""{"phase":"blocked","retry_available":true}"""))
+        assertNull(step("""{"phase":"blocked","retry_available":false}"""))
+        assertNull(step("""{"phase":"connecting","retry_available":true}"""))
+        assertNull(step("""{"phase":"connected"}"""))
+        assertEquals(Connection.FIT_WINDOW, step("""{"phase":"connected","game":{"startup_layout":{"control_supported":false}}}"""))
+        assertNull(step("""{"phase":"connected","game":{"startup_layout":{"control_supported":false,
+            "scaled_routines":["auto_mine"],"calibration":{"method":"measured_hud_scale"}}}}"""))
+        assertNull(panel.connection)
+        val retry = Connection.FIND_WINDOW.command()
+        assertEquals("/api/startup", retry.path)
+        assertEquals("retry_connection", retry.body.getString("action"))
+        assertEquals("fit_game_window", Connection.FIT_WINDOW.command().body.getString("action"))
+    }
 }

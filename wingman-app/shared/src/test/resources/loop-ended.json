@@ -1,0 +1,95 @@
+{
+ "step": "ended",
+ "mined": {
+  "Tylium": 7,
+  "Water": 5,
+  "Titanium": 4
+ },
+ "yield": {
+  "Tylium": 32977,
+  "Water": 9809,
+  "Titanium": 41002
+ },
+ "targets": 20,
+ "scans": 51,
+ "moves": 0,
+ "target": null,
+ "decisions": [
+  {
+   "at": 1796434877.7,
+   "kind": "scanned",
+   "found": 0,
+   "far": 0
+  },
+  {
+   "at": 1796434887.1,
+   "kind": "mined",
+   "resource": "Water",
+   "amount": 2786,
+   "slots": [
+    4,
+    5,
+    7
+   ]
+  },
+  {
+   "at": 1796434898.2,
+   "kind": "scanned",
+   "found": 0,
+   "far": 0
+  },
+  {
+   "at": 1796434918.7,
+   "kind": "scanned",
+   "found": 0,
+   "far": 0
+  },
+  {
+   "at": 1796434938.2,
+   "kind": "threat",
+   "reason": "hostile_near: blue enemy at 2868 m"
+  },
+  {
+   "at": 1796434947.9,
+   "kind": "turned_away"
+  },
+  {
+   "at": 1796434956.2,
+   "kind": "retreated",
+   "seconds": 8,
+   "hull": 5005,
+   "travelled_m": 61
+  },
+  {
+   "at": 1796434966.1,
+   "kind": "ended",
+   "reason": "hostile_near: blue enemy at 2868 m"
+  }
+ ],
+ "limits": {
+  "resources": [
+   "Tylium",
+   "Water",
+   "Titanium"
+  ],
+  "fire_on": 717.8,
+  "stop_at": 506.7,
+  "max_target_distance": 2000.0,
+  "roam_distance": 1000.0,
+  "turn_views": 8,
+  "laser_slots": [
+   2,
+   3,
+   4,
+   5,
+   6,
+   7
+  ],
+  "brake_at": 1000.0
+ },
+ "spot": {
+  "turns": 0,
+  "scanned": 2
+ },
+ "reason": "hostile_near: blue enemy at 2868 m"
+}

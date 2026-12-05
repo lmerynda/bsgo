@@ -9,8 +9,8 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /**
- * The dashboard's HTTP API over the tailnet (tailscale serve adds the signed-in user, which the
- * dashboard checks). Its POSTs require a same-origin Origin header, which the PWA's browser sent;
+ * The dashboard's HTTP API: over the tailnet from the phone (tailscale serve adds the signed-in user,
+ * which the dashboard checks), on loopback from the PC. Its POSTs require a same-origin Origin header, which the PWA's browser sent;
  * the app sends the dashboard's own origin. Reads time out at 1.5 s and commands at 4 s, as the PWA.
  */
 class WingmanClient(val origin: String) {
@@ -26,25 +26,22 @@ class WingmanClient(val origin: String) {
         if (startup == null && actions == null) Panel.EMPTY else Panel.parse(startup, actions, game, activity)
     }
 
-    /**
-     * The newest capture's metadata and, when it has one, its JPEG decoded at half size (2560 wide is
-     * more than a phone shows); null when the dashboard did not answer.
-     */
-    suspend fun liveFrame(): Pair<LiveFrame, android.graphics.Bitmap?>? = withContext(Dispatchers.IO) {
+    /** The newest capture's metadata and, when it has one, its JPEG bytes; null when the dashboard did not answer. */
+    suspend fun liveFrame(): Pair<LiveFrame, ByteArray?>? = withContext(Dispatchers.IO) {
         val frame = LiveFrame.parse(get("/api/live-frame") ?: return@withContext null)
         // The image URL names one version; fetched at once it is still served (a later one gets 409).
-        val bitmap = frame.imagePath?.let { path ->
+        val bytes = frame.imagePath?.let { path ->
             runCatching {
                 images.newCall(Request.Builder().url(origin + path).build()).execute().use { r ->
-                    if (!r.isSuccessful) null else r.body?.bytes()?.let { bytes ->
-                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
-                            android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 })
-                    }
+                    if (!r.isSuccessful) null else r.body?.bytes()
                 }
             }.getOrNull()
         }
-        frame to bitmap
+        frame to bytes
     }
+
+    /** The PC panel's hotkey presses (/api/dock); null when the dashboard did not answer. */
+    suspend fun dock(): Dock? = withContext(Dispatchers.IO) { get("/api/dock")?.let { Dock.parse(it) } }
 
     suspend fun today(): Today? = withContext(Dispatchers.IO) { Today.parse(get("/api/today")) }
 
@@ -65,8 +62,4 @@ class WingmanClient(val origin: String) {
         }
     }.getOrNull()
 
-    companion object {
-        /** The dashboard's tailnet origin (logs/mining/dashboard-launcher/tailnet.json). */
-        const val DEFAULT_ORIGIN = "https://lukaszpc.tailf6eaa7.ts.net:8447"
-    }
 }

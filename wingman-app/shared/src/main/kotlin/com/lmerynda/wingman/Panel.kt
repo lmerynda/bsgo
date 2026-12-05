@@ -11,6 +11,7 @@ import org.json.JSONObject
 data class Panel(
     val connected: Boolean,
     val phaseReason: String?,
+    val connection: Connection?,
     val owner: String?,
     val manualMode: Boolean,
     val routines: Map<String, Routine>,
@@ -27,7 +28,7 @@ data class Panel(
     val active: String? get() = owner ?: routines.values.firstOrNull { it.active }?.name
 
     companion object {
-        val EMPTY = Panel(false, "no answer yet", null, false,
+        val EMPTY = Panel(false, "no answer yet", null, null, false,
             emptyMap(), null, null, Ship(null, null, null, null, null), Target.NONE, emptySet(), true, false, Activity.EMPTY)
 
         fun parse(startup: JSONObject?, actions: JSONObject?, game: JSONObject?, activity: JSONObject?): Panel {
@@ -38,6 +39,7 @@ data class Panel(
             return Panel(
                 connected = startup?.optString("phase") == "connected",
                 phaseReason = startup?.strOrNull("reason"),
+                connection = Connection.of(startup),
                 owner = actions?.optJSONObject("ownership")?.strOrNull("owner"),
                 manualMode = actions?.optString("actual_mode") == "manual" && actions.optBoolean("mode_pending") != true,
                 routines = routines,
@@ -65,6 +67,8 @@ data class Panel(
 data class Routine(
     val name: String, val available: Boolean, val ready: Boolean, val active: Boolean, val state: String?,
     val reason: String?, val phase: String?, val processing: String?, val step: String?, val resultReason: String?,
+    /** The running loop's published state (step, limits, decisions), or the finished run's last one. */
+    val loop: JSONObject?, val lastLoop: JSONObject?, val stoppedBy: String?,
 ) {
     companion object {
         fun parse(name: String, o: JSONObject) = Routine(
@@ -78,6 +82,9 @@ data class Routine(
             processing = o.strOrNull("processing"),
             step = o.optJSONObject("loop")?.strOrNull("step"),
             resultReason = o.optJSONObject("result")?.strOrNull("reason"),
+            loop = o.optJSONObject("loop"),
+            lastLoop = o.optJSONObject("result")?.optJSONObject("probe_evidence")?.optJSONObject("loop"),
+            stoppedBy = o.optJSONObject("result")?.optJSONObject("probe_evidence")?.strOrNull("stopped_by"),
         )
     }
 }
@@ -173,3 +180,44 @@ internal fun JSONObject.strOrNull(name: String): String? = if (isNull(name)) nul
 
 internal fun JSONArray?.strings(): List<String> =
     if (this == null) emptyList() else (0 until length()).mapNotNull { optString(it).ifEmpty { null } }
+
+/** The PC panel's global hotkeys (/api/dock): the latest press, and keys another app holds. */
+data class Dock(val sequence: Long, val lastSequence: Long?, val lastKey: String?, val lastAction: String?, val missing: List<String>) {
+    companion object {
+        fun parse(o: JSONObject): Dock? {
+            val hotkeys = o.optJSONObject("hotkeys") ?: return null
+            val last = hotkeys.optJSONObject("last")
+            val registered = hotkeys.optJSONObject("registered")
+            return Dock(
+                sequence = hotkeys.optLong("sequence"),
+                lastSequence = last?.optLong("sequence"),
+                lastKey = last?.strOrNull("key"),
+                lastAction = last?.strOrNull("action"),
+                missing = registered?.keys()?.asSequence()?.filter { registered.opt(it) == false }?.sorted()?.toList() ?: emptyList(),
+            )
+        }
+    }
+}
+
+/**
+ * The one step the dashboard offers on the connection (dock.html's state action): find the game window
+ * again once the game is open, or fit a window whose size the HUD cannot be read at.
+ */
+enum class Connection(val label: String, private val action: String, private val doneText: String) {
+    FIND_WINDOW("Retry connection", "retry_connection", "Looking for the game window…"),
+    FIT_WINDOW("Fit game to 2560 × 1440", "fit_game_window", "Game window resized. Reconnecting…");
+
+    fun command() = Command("/api/startup", JSONObject().put("action", action), doneText)
+
+    companion object {
+        fun of(startup: JSONObject?): Connection? {
+            val phase = startup?.optString("phase")
+            if (phase != "connected") return if (phase != "connecting" && startup?.optBoolean("retry_available") == true) FIND_WINDOW else null
+            val layout = startup.optJSONObject("game")?.optJSONObject("startup_layout") ?: return null
+            if (layout.opt("control_supported") != false) return null
+            val scaled = (layout.optJSONArray("scaled_routines")?.length() ?: 0) > 0
+            val measured = layout.optJSONObject("calibration")?.optString("method") == "measured_hud_scale"
+            return if (!scaled || !measured) FIT_WINDOW else null
+        }
+    }
+}

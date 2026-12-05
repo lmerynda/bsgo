@@ -15,6 +15,10 @@ android {
         versionName = "0.1.0"
     }
     buildFeatures { compose = true }
+    // The screens, client and panel model are shared with the PC side panel (../desktop).
+    sourceSets["main"].java.srcDir("../shared/src/main/kotlin")
+    sourceSets["test"].java.srcDir("../shared/src/test/kotlin")
+    sourceSets["test"].resources.srcDir("../shared/src/test/resources")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -29,7 +33,6 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.activity:activity-compose:1.10.1")
-    implementation("androidx.navigation:navigation-compose:2.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.2")
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
