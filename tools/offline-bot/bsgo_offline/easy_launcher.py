@@ -19,7 +19,7 @@ from .manual_assist_session import (native_binding,run_manual_assist_session,
 from .manual_routines import GuardedManualRoutines
 from .observer_ui import TailnetAccess,UnattachedManualActions,make_server
 from .side_panel import SidePanel
-from .dock_window import DockFollower,open_panel
+from .dock_window import open_panel
 from .startup_layout import CALIBRATED_SIZE,PROFILE,StartupLayout
 from .stats import DB as STATS_DB
 from .game_observation import game_state_view
@@ -620,8 +620,7 @@ def main():
         if args.no_browser:
             return
         # A running instance keeps the panel docked; a repeat launch only reopens it.
-        placement,scale=DockFollower().placement()
-        opened=open_panel(url+"dock",local/"side-panel-profile",placement,scale=scale)
+        opened=open_panel(url.rstrip("/"))
         if args.dashboard or not opened:
             webbrowser.open(url)
 
@@ -648,7 +647,7 @@ def main():
     event_log.emit("launcher","launcher_started",pid=os.getpid(),workspace=str(workspace),
                    runs_root=str(runs_root),no_browser=args.no_browser)
     server=thread=None
-    panel=SidePanel(local/"side-panel-profile")
+    panel=SidePanel()
     try:
         try:
             server=make_server(runs_root,args.port,action_adapter=launcher,startup_adapter=launcher,

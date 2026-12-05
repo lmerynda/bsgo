@@ -22,8 +22,9 @@ if (Test-Path -LiteralPath $listener) {
 
 $launchers = Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
     Where-Object { $_.CommandLine -like '*bsgo_offline.easy_launcher*' }
-$panels = Get-CimInstance Win32_Process -Filter "Name='msedge.exe' or Name='chrome.exe'" |
-    Where-Object { $_.CommandLine -like '*side-panel-profile*' }
+$panelApp = (Resolve-Path (Join-Path $workspacePath 'wingman-app/desktop/build/compose/binaries/main/app/Wingman') -ErrorAction SilentlyContinue).Path
+$panels = Get-CimInstance Win32_Process -Filter "Name='Wingman.exe'" |
+    Where-Object { $panelApp -and $_.ExecutablePath -like "$panelApp*" }
 foreach ($process in @($launchers) + @($panels)) {
     if ($process) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }
 }

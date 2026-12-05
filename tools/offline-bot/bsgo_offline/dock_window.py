@@ -6,7 +6,6 @@ to the game, or keys typed into the game would go to the hidden panel.
 """
 import ctypes
 from ctypes import wintypes
-import os
 from pathlib import Path
 import subprocess
 from threading import Event, Thread
@@ -22,16 +21,13 @@ SWP_NOACTIVATE = 0x0010
 SWP_SHOWWINDOW = 0x0040
 GWL_EXSTYLE = -20
 WS_EX_NOACTIVATE = 0x08000000
-# The panel handles F9-F11 in its page. A minimised or covered browser window
-# throttles page timers to once a second, later once a minute, so a press would
-# expire (3 s) unclaimed; these switches keep the page running behind the game.
-BACKGROUND_SWITCHES = ("--disable-background-timer-throttling", "--disable-renderer-backgrounding",
-                       "--disable-backgrounding-occluded-windows")
 # Window layer per dock mode. Beside the game the panel stays on top and never
 # takes focus. Over a game that fills the screen (one monitor) it sits behind the
 # game, so captures see the game, and Alt+Tab or the taskbar brings it up.
 LAYERS = {"beside_right": "topmost", "over_game": "bottom", "waiting": "normal"}
-BROWSERS = (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe")
+# The native panel (wingman-app/desktop, `gradlew :desktop:createDistributable`): one fixed path per
+# checkout, the same window the phone app shows.
+PANEL_APP = Path(__file__).resolve().parents[3] / "wingman-app/desktop/build/compose/binaries/main/app/Wingman/Wingman.exe"
 
 
 def _overlap(a, b):
@@ -56,14 +52,6 @@ def dock_placement(game, monitors, width=PANEL_WIDTH):
     mode = "waiting" if game is None else "over_game" if game[2] > x and _overlap(
         game, (x, home[1], home[2], home[3])) else "beside_right"
     return x, home[1], width, home[3] - home[1], mode
-
-
-def find_browser(environ=os.environ):
-    for root in (environ.get("ProgramFiles(x86)"), environ.get("ProgramFiles"), environ.get("LOCALAPPDATA")):
-        for relative in BROWSERS:
-            if root and Path(root, relative).is_file():
-                return Path(root, relative)
-    return None
 
 
 class _Win32:
@@ -167,22 +155,14 @@ class _Win32:
         return bool(self.user32.SetForegroundWindow(game))
 
 
-def open_panel(url, profile_directory, placement, *, browser=None, popen=subprocess.Popen, scale=1.):
-    """Launch an app-mode browser window with its own profile; returns the process or None.
+def open_panel(url, *, app=PANEL_APP, popen=subprocess.Popen):
+    """Start the native panel on the dashboard at `url`; returns the process, or None when it is not built.
 
-    `placement` is in physical pixels; the browser's window switches take scaled
-    (DIP) units, so divide by the screen's scale or the window opens too large.
+    The follower places it by its title, so it needs no position of its own.
     """
-    browser = browser or find_browser()
-    if browser is None:
+    if not Path(app).is_file():
         return None
-    x, y, width, height = (round(value / scale) for value in placement[:4])
-    Path(profile_directory).mkdir(parents=True, exist_ok=True)
-    return popen([str(browser), f"--app={url}", f"--user-data-dir={profile_directory}",
-                  f"--window-position={x},{y}", f"--window-size={width},{height}",
-                  *BACKGROUND_SWITCHES, "--no-first-run", "--no-default-browser-check",
-                  "--disable-features=Translate,IntensiveWakeUpThrottling"],
-                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return popen([str(app), url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 class DockFollower:
@@ -237,19 +217,6 @@ class DockFollower:
                      "mode": placement[4] if placement else None,
                      "rect": list(placement[:4]) if placement else None}
         return self.last
-
-    def placement(self):
-        """Physical-pixel placement for a new panel, plus that screen's scale."""
-        win32 = self.win32 or _Win32()
-        previous = win32.per_monitor_dpi()
-        try:
-            game_rect = win32.rect(win32.find(GAME_TITLE))
-            monitors = win32.monitors()
-            home = monitors[0] if game_rect is None else max(monitors, key=lambda a: _overlap(game_rect, a))
-            scale = win32.point_scale(home[0] + 1, home[1] + 1)
-            return dock_placement(game_rect, monitors, round(self.width * scale)), scale
-        finally:
-            win32.restore_dpi(previous)
 
     def start(self):
         if self._thread and self._thread.is_alive():

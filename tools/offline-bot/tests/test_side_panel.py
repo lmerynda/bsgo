@@ -3,7 +3,7 @@ import json
 from urllib.error import HTTPError
 from threading import Thread
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from urllib.request import Request, urlopen
 
 from bsgo_offline.dock_window import DockFollower, PANEL_TITLE, GAME_TITLE, dock_placement, open_panel
@@ -127,34 +127,28 @@ class FollowerTests(unittest.TestCase):
         self.assertFalse(DockFollower(win32=win32).tick()["panel"])
         self.assertEqual(win32.placed, [])
 
-    def test_open_panel_uses_an_isolated_app_window(self):
+    def test_open_panel_starts_the_native_app_on_the_dashboard(self):
         with scratch_directory() as directory:
+            app = directory / "Wingman.exe"
+            app.write_bytes(b"")
             popen = Mock(return_value="process")
-            self.assertEqual(open_panel("http://127.0.0.1:1/dock", directory / "profile",
-                (10, 20, 320, 900, "waiting"), browser="edge.exe", popen=popen), "process")
-            arguments = popen.call_args.args[0]
-            self.assertIn("--app=http://127.0.0.1:1/dock", arguments)
-            self.assertIn(f"--user-data-dir={directory / 'profile'}", arguments)
-            self.assertIn("--window-position=10,20", arguments)
-            # Hotkeys are claimed by the page, so it must keep running behind the game.
-            for switch in ("--disable-background-timer-throttling", "--disable-renderer-backgrounding",
-                           "--disable-backgrounding-occluded-windows",
-                           "--disable-features=Translate,IntensiveWakeUpThrottling"):
-                self.assertIn(switch, arguments)
+            self.assertEqual(open_panel("http://127.0.0.1:1", app=app, popen=popen), "process")
+            self.assertEqual(popen.call_args.args[0], [str(app), "http://127.0.0.1:1"])
 
-    def test_open_panel_converts_physical_placement_to_scaled_browser_units(self):
-        # 150% scaling: the 2088 px tall work area must not open 3132 px tall.
+    def test_closing_ends_the_apps_whole_process_tree(self):
+        process = Mock(pid=4321)
+        process.poll.return_value = None
+        panel = SidePanel(follower=Mock(), opener=Mock(return_value=process))
+        panel.open("http://127.0.0.1:1/")
+        with patch("bsgo_offline.side_panel.subprocess.run") as run:
+            panel.close()
+        self.assertEqual(run.call_args.args[0], ["taskkill", "/T", "/F", "/PID", "4321"])
+
+    def test_an_unbuilt_app_opens_nothing(self):
         with scratch_directory() as directory:
-            popen = Mock(return_value="process")
-            open_panel("http://127.0.0.1:1/dock", directory / "profile", (3360, 0, 480, 2088, "beside_right"),
-                       browser="edge.exe", popen=popen, scale=1.5)
-            arguments = popen.call_args.args[0]
-            self.assertIn("--window-position=2240,0", arguments)
-            self.assertIn("--window-size=320,1392", arguments)
-
-    def test_missing_browser_is_reported(self):
-        from bsgo_offline.dock_window import find_browser
-        self.assertIsNone(find_browser({}))
+            popen = Mock()
+            self.assertIsNone(open_panel("http://127.0.0.1:1", app=directory / "Wingman.exe", popen=popen))
+            popen.assert_not_called()
 
 
 class HotkeyTests(unittest.TestCase):
@@ -191,7 +185,7 @@ class HotkeyTests(unittest.TestCase):
 class RouteTests(unittest.TestCase):
     def test_dock_page_and_state_are_served_and_f8_stops_everything(self):
         with scratch_directory() as directory:
-            panel = SidePanel(directory / "profile", follower=Mock(last={"mode": "beside_right"}))
+            panel = SidePanel(follower=Mock(last={"mode": "beside_right"}))
             launcher = Mock()
             launcher.stop_everything.return_value = {"accepted": True, "reason": "stopping"}
             server = make_server(directory, 0, action_adapter=launcher, startup_adapter=launcher, dock_adapter=panel)
