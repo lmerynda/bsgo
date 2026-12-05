@@ -997,6 +997,27 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             aim(target, entry, reach)
             idle = [slot for slot in idle if slot not in reach]
 
+    def join(idle):
+        """No other rock for the idle lasers after a pass: those that reach a rock already burning
+        join it (selected by its point, no turn). Live 2026-12-04 in Hatir, five lasers sat idle
+        for almost 3 minutes while one laser alone broke a 5400 HP rock."""
+        for rock in sorted(rocks, key=lambda rock: rock["since"]):
+            if not idle or canceled() or not rock.get("point"):
+                return
+            at = click(*rock["point"], "mining_select")
+            target = selected(fresh(at + .3))
+            if target is None or target["identity"] != rock["identity"]:
+                continue
+            time.sleep(.4)  # the slots' stripes follow the new selection
+            reach = reachable(idle)
+            if not reach:
+                continue
+            light(reach, rock)
+            rock["slots"] = rock["slots"] + tuple(reach)
+            decide("lasers_joined", resource=rock["resource"], distance=round(target["distance"]),
+                   slots=list(reach))
+            idle = [slot for slot in idle if slot not in reach]
+
     def volley(first, entry):
         """`first` (selected) gets the lasers that reach it; the idle ones go on further scanned
         rocks in view; a rock counts as mined when its lasers go off by themselves (the game
@@ -1085,6 +1106,9 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                         idle = [slot for slot in laser_slots if slot not in lit and not got[0][slot]["active"]]
                         if idle:
                             fill(idle, got[1])
+                        idle = [slot for slot in idle if slot not in lit]
+                        if idle and rocks and not low:
+                            join(idle)
             publish("mining", lasers=sorted(lit), rocks=len(rocks))
 
     def map_scale(image):

@@ -598,6 +598,7 @@ const DECISION={
   selection_dropped:()=>'The view held still: selection dropped (C) to free the camera',
   retreated:d=>`Retreated ${d.seconds} s${Number.isFinite(d.hull)?` · hull ${fmt(d.hull)}`:''}`,
   lasers_on:d=>`${d.resource} at ${d.distance} m → lasers ${(d.slots||[]).join(', ')} on`,
+  lasers_joined:d=>`No other rock: lasers ${(d.slots||[]).join(", ")} join the ${d.resource} at ${d.distance} m`,
   pitched:d=>`No rocks on this plane → pitched ${d.up?'up':'down'}, looking around again`,
   turn_failed:d=>d.reason==='no_clear_space_to_click'?'No dark space to turn by → move':'The turn did not change the view → move',
   none_after_scan:d=>`Nothing left after ${count(d.turns,'turn')} · ${fmt(d.scanned)} scanned here → move`,
