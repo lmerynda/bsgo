@@ -208,7 +208,7 @@ private fun TopArea(c: Controller, notice: String, hotkeys: String?, onSettings:
         !panel.connected -> "No game" to (words(panel.phaseReason) ?: "Waiting for the game.")
         active != null -> {
             val r = panel.routines[active]
-            "${labelOf(active)} on" to (r?.processing ?: r?.step?.let { words(it) } ?: words(r?.phase) ?: "Running.")
+            labelOf(active) to (r?.doing ?: "Running.")
         }
         else -> "Ready" to "Pick what to do below."
     }
@@ -402,7 +402,7 @@ private fun Doing(panel: Panel) {
             Text("Wingman", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(active?.let { labelOf(it) } ?: "Nothing running", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             r?.phase?.let { Text("Phase: ${words(it)}", fontSize = 13.sp) }
-            r?.processing?.let { Text(it, fontSize = 13.sp) }
+            r?.doing?.let { Text(it, fontSize = 13.sp) }
             r?.step?.let { Text("Step: ${words(it)}", fontSize = 13.sp) }
             // The last finished routine's outcome, when nothing runs now.
             if (active == null) panel.routines.values.firstNotNullOfOrNull { it.resultReason?.let { why -> it.name to why } }?.let { (name, why) ->

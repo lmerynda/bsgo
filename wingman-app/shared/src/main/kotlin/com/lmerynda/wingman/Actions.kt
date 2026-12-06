@@ -90,7 +90,7 @@ fun restockCommand(enabled: Boolean) = Command("/api/ammo-restock", JSONObject()
 
 fun labelOf(routine: String): String = when (routine) {
     "npc_fight" -> "Auto-fight"; "scan_nearby_unscanned" -> "Scanning this view"; "approach_current_target" -> "Approaching target"
-    "auto_scan_selected" -> "Auto-scan"; "scan_selected" -> "Scanning target"; "scan_field" -> "Scan run on"
+    "auto_scan_selected" -> "Auto-scan"; "scan_selected" -> "Scanning target"; "scan_field" -> "Scan run"
     "auto_mine" -> "Mining"; "spectris_farm" -> "Farming"; "ship_change" -> "Changing ship"; "travel" -> "Jumping"
     "gear_change" -> "Changing gear"; "ui_probe" -> "Probing"
     else -> "Another action"

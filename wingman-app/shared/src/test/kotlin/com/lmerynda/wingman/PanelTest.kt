@@ -109,4 +109,16 @@ class PanelTest {
         assertEquals("retry_connection", retry.body.getString("action"))
         assertEquals("fit_game_window", Connection.FIT_WINDOW.command().body.getString("action"))
     }
+
+    @Test fun `a running routine reads as what it does, never as its own name`() {
+        // Live 2026-12-05: a ship change published processing = its name and waited on the game window.
+        val shipChange = Routine.parse("ship_change", JSONObject("""{"active":true,"phase":"waiting_for_clear_game_window",
+            "processing":"ship_change","waiting_for":"waiting_for_clear_game_window","loop":{"step":"waiting_for_clear_game_window"}}"""))
+        assertEquals("Waiting for clear game window.", shipChange.doing)
+        val baseline = Routine.parse("auto_mine", JSONObject("""{"processing":"verifying two fresh stopped images","phase":"baseline"}"""))
+        assertEquals("verifying two fresh stopped images", baseline.doing)
+        assertEquals("Baseline.", Routine.parse("scan_field", JSONObject("""{"phase":"baseline"}""")).doing)
+        assertNull(Routine.parse("scan_field", JSONObject("{}")).doing)
+        assertEquals("Stopping scan run.", stopCommand("scan_field").doneText)
+    }
 }

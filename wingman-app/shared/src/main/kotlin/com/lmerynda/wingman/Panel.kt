@@ -68,8 +68,11 @@ data class Routine(
     val name: String, val available: Boolean, val ready: Boolean, val active: Boolean, val state: String?,
     val reason: String?, val phase: String?, val processing: String?, val step: String?, val resultReason: String?,
     /** The running loop's published state (step, limits, decisions), or the finished run's last one. */
-    val loop: JSONObject?, val lastLoop: JSONObject?, val stoppedBy: String?,
+    val loop: JSONObject?, val lastLoop: JSONObject?, val stoppedBy: String?, val waitingFor: String?,
 ) {
+    /** What the run does now, in words: its own sentence, else what it waits for, its step or its phase. */
+    val doing: String? get() = processing?.takeIf { it != name } ?: words(waitingFor) ?: words(step) ?: words(phase)
+
     companion object {
         fun parse(name: String, o: JSONObject) = Routine(
             name = name,
@@ -85,6 +88,7 @@ data class Routine(
             loop = o.optJSONObject("loop"),
             lastLoop = o.optJSONObject("result")?.optJSONObject("probe_evidence")?.optJSONObject("loop"),
             stoppedBy = o.optJSONObject("result")?.optJSONObject("probe_evidence")?.strOrNull("stopped_by"),
+            waitingFor = o.strOrNull("waiting_for"),
         )
     }
 }
