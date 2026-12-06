@@ -523,7 +523,7 @@ class FreshDashboardTests(unittest.TestCase):
 
         launcher = EasyLauncher(directory, directory / "runs", discover=lambda: [window],
             binding=lambda *args, **kw: (window, Mock(), lambda: Mock(), Mock(), lambda: None, None),
-            session_runner=session, synthetic=True)
+            session_runner=session, synthetic=True, place_window=lambda hwnd: False)
         self.addCleanup(launcher.close)
         server = make_server(directory / "runs", 0, action_adapter=launcher, startup_adapter=launcher)
         Thread(target=server.serve_forever, daemon=True).start()

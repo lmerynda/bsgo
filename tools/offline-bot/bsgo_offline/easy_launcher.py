@@ -61,6 +61,53 @@ def discover_game_windows():
     return candidates
 
 
+def place_game_client(hwnd):
+    """Move a window whose client area runs past its monitor so the client sits at the monitor's
+    top-left, the frame off-screen. Returns whether it moved.
+
+    A 2560x1440 game windowed on a 2560x1440 screen opens with its client at (0,12): every capture
+    then fails "outside the virtual desktop" (live 2026-12-05, a ship change waited on it). A
+    window-manager move only: no resize, focus change or game input.
+    """
+    from ctypes import wintypes
+    from .native_capture import _get_api
+    user32=ctypes.WinDLL("user32",use_last_error=True)
+    handle=ctypes.c_void_p
+    class MONITORINFO(ctypes.Structure):
+        _fields_=[("cbSize",wintypes.DWORD),("rcMonitor",wintypes.RECT),
+                  ("rcWork",wintypes.RECT),("dwFlags",wintypes.DWORD)]
+    for name,result,args in [
+            ("GetWindowRect",wintypes.BOOL,[handle,ctypes.POINTER(wintypes.RECT)]),
+            ("GetClientRect",wintypes.BOOL,[handle,ctypes.POINTER(wintypes.RECT)]),
+            ("ClientToScreen",wintypes.BOOL,[handle,ctypes.POINTER(wintypes.POINT)]),
+            ("IsZoomed",wintypes.BOOL,[handle]),("IsIconic",wintypes.BOOL,[handle]),
+            ("MonitorFromWindow",handle,[handle,wintypes.DWORD]),
+            ("GetMonitorInfoW",wintypes.BOOL,[handle,ctypes.POINTER(MONITORINFO)]),
+            ("SetWindowPos",wintypes.BOOL,[handle,handle,ctypes.c_int,ctypes.c_int,
+                ctypes.c_int,ctypes.c_int,wintypes.UINT])]:
+        function=getattr(user32,name)
+        function.restype,function.argtypes=result,args
+    with _get_api().dpi_context():
+        if user32.IsIconic(hwnd) or user32.IsZoomed(hwnd):
+            return False
+        outer,inner,origin=wintypes.RECT(),wintypes.RECT(),wintypes.POINT(0,0)
+        info=MONITORINFO(cbSize=ctypes.sizeof(MONITORINFO))
+        if not (user32.GetWindowRect(hwnd,ctypes.byref(outer)) and user32.GetClientRect(hwnd,ctypes.byref(inner))
+                and user32.ClientToScreen(hwnd,ctypes.byref(origin))
+                and user32.GetMonitorInfoW(user32.MonitorFromWindow(hwnd,2),ctypes.byref(info))):
+            return False
+        screen=info.rcMonitor
+        width,height=inner.right,inner.bottom
+        if (screen.left<=origin.x and screen.top<=origin.y and origin.x+width<=screen.right
+                and origin.y+height<=screen.bottom):
+            return False
+        if width>screen.right-screen.left or height>screen.bottom-screen.top:
+            return False
+        # SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER
+        return bool(user32.SetWindowPos(hwnd,None,screen.left-(origin.x-outer.left),screen.top-(origin.y-outer.top),
+                                        0,0,0x0001|0x0004|0x0010|0x0200))
+
+
 def fit_game_client(hwnd,client_size):
     """Resize the window so its physical client area is client_size.
 
@@ -138,11 +185,11 @@ class EasyLauncher:
     """Persistent UI supervisor with at most one drained, pinned game session."""
     def __init__(self,workspace,runs_root,*,discover=discover_game_windows,
                  binding=native_binding,session_runner=run_manual_assist_session,synthetic=False,
-                 fit_window=fit_game_client):
+                 fit_window=fit_game_client,place_window=place_game_client):
         self.workspace,self.runs_root=Path(workspace).resolve(),Path(runs_root).resolve()
         self.runs_root.mkdir(parents=True,exist_ok=True)
         self.discover,self.binding,self.session_runner=discover,binding,session_runner
-        self.fit_window=fit_window
+        self.fit_window,self.place_window=fit_window,place_window
         self.synthetic=synthetic
         self.instance_id=uuid4().hex
         self._lock=Lock()
@@ -423,6 +470,11 @@ class EasyLauncher:
         session_entered=False
         try:
             candidates=list(self.discover())
+            # A client area off the screen cannot be captured: move it on and look again.
+            if len(candidates)==1 and not isinstance(candidates[0],dict) and self.place_window(candidates[0].hwnd):
+                event_log.emit("launcher","game_window_placed",hwnd=candidates[0].hwnd,
+                               screen_origin=list(candidates[0].screen_origin))
+                candidates=list(self.discover())
             with self._lock:
                 self._candidates=[plain(candidate) for candidate in candidates]
                 self._tried_windows=_windows(candidates)

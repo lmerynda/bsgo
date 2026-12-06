@@ -31,6 +31,8 @@ def wait_done(launcher):
 
 class EasyLauncherTests(unittest.TestCase):
     def create(self,directory,**options):
+        # Never the real window move: the fake handles could name a real window.
+        options.setdefault("place_window",lambda hwnd:False)
         return EasyLauncher(directory,directory/"runs",**options)
 
     def test_missing_ambiguous_and_unsupported_game_are_visible_retryable_without_binding(self):
@@ -240,6 +242,33 @@ class EasyLauncherTests(unittest.TestCase):
             Path(state["game"]["cancel_file"]).write_text("done",encoding="utf-8")
             wait_done(launcher)
             self.assertTrue(launcher.close())
+
+    def test_a_client_area_off_the_screen_is_moved_on_before_connecting(self):
+        # Live 2026-12-05: the game windowed at 2560x1440 opened with its client at (0,12).
+        with scratch_directory() as directory:
+            off=replace(GAME,screen_origin=(0,12))
+            placed=replace(GAME,screen_origin=(0,0))
+            windows=[[off],[placed]]
+            moved,bound=[],[]
+            def binding(hwnd,*args,**kw):
+                bound.append(hwnd)
+                raise ValueError("binding refused in test")
+            launcher=self.create(directory,discover=lambda:windows.pop(0),binding=binding,
+                place_window=lambda hwnd:moved.append(hwnd) or True)
+            launcher.retry_connection()
+            state=wait_done(launcher)
+            self.assertEqual(moved,[17])
+            self.assertEqual(bound,[17])
+            self.assertEqual(state["candidates"][0]["screen_origin"],[0,0])
+
+    def test_a_game_window_already_on_the_screen_is_never_moved(self):
+        with scratch_directory() as directory:
+            looked=[]
+            launcher=self.create(directory,discover=lambda:looked.append(1) or [GAME],
+                binding=Mock(side_effect=ValueError("binding refused in test")),place_window=lambda hwnd:False)
+            launcher.retry_connection()
+            wait_done(launcher)
+            self.assertEqual(looked,[1])
 
     def test_fit_game_window_refusals_keep_session_and_never_resize(self):
         with scratch_directory() as directory:
