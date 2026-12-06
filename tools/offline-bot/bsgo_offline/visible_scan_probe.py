@@ -98,7 +98,7 @@ class VisibleSceneRecognizer:
             with Image.open(sample.path) as opened:
                 image = opened.convert('RGB')
         if self.on_image is not None:
-            self.on_image(image)
+            self.on_image(image, sample.acquired_at)
         hud = self.pool.submit(self.recognizer, sample)
         guess = self.scale
         early = (self.pool.submit(read_selected_marker, image, selected_asteroid_verified=True, hud_scale=guess)
@@ -165,7 +165,7 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
     nothing_selectable). Live 2026-12-04 in Hatir, a view full of tiny far rocks took 32 clicks
     and 72 s and selected none; over 472 passes no rock was found after more than 8 misses in a row.
 
-    `on_image(image)`: handed every frame the pass reads (Auto-mine: the combat log's reward lines;
+    `on_image(image, acquired_at)`: handed every frame the pass reads (Auto-mine: the combat log's reward lines;
     live 2026-12-05 a pass scanned rock after rock, each printing two quest lines, and pushed the
     Tylium and Titanium rewards out of the log unseen).
 

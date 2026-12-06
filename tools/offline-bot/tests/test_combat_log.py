@@ -137,6 +137,17 @@ class RewardLogTests(unittest.TestCase):
             log.see(frame("line-water-2834.png", top=1600))
             self.assertEqual(log.totals, {"Water": 2 * 2834})
 
+    def test_a_frame_taken_before_the_newest_one_read_counts_nothing(self):
+        # Live 2026-12-05: a scan pass's frames and the run's own reached the log out of order; the
+        # older frame showed the line lower down, and 7711 and 8445 counted twice each.
+        with scratch_directory() as directory:
+            log = RewardLog(directory)
+            log.see(Image.new("RGB", (3840, 2160)), 1.)
+            log.see(frame("line-water-2834.png", top=1564), 3.)
+            log.see(frame("line-water-2834.png", top=1600), 2.)
+            log.see(frame("line-water-2834.png", top=1528), 4.)
+            self.assertEqual(log.totals, {"Water": 2834})
+
     def test_a_line_whose_name_does_not_read_on_one_frame_is_not_a_new_rock(self):
         # Live at 2560: "+ 7721 X Water" read once as an unknown item, then as Water again, and was
         # counted three times, so the next rock took an old line's amount.
@@ -211,6 +222,24 @@ class RewardLogTests(unittest.TestCase):
             chat.tab = "combat-log"
             log.see(chat.frame())
             self.assertEqual(log.lines, 0, "the line shown again when the tab came back is an old one")
+
+    def test_a_rock_whose_colour_misread_takes_the_line_it_paid(self):
+        # Live 2026-12-05: Water rocks read as Tylium found no Tylium line, and a later rock took theirs.
+        with scratch_directory() as directory:
+            log = RewardLog(directory)
+            log.see(Image.new("RGB", (3840, 2160)))
+            log.see(frame("line-water-2834.png"))
+            self.assertEqual(log.claim("Tylium")["item"], "Water")
+            self.assertIsNone(log.claim("Tylium"))
+
+    def test_a_line_no_rock_took_within_its_time_is_not_taken(self):
+        with scratch_directory() as directory:
+            log = RewardLog(directory)
+            log.see(Image.new("RGB", (3840, 2160)))
+            with unittest.mock.patch("bsgo_offline.combat_log.time.monotonic", return_value=1000.):
+                log.see(frame("line-water-2834.png"))
+            with unittest.mock.patch("bsgo_offline.combat_log.time.monotonic", return_value=1121.):
+                self.assertIsNone(log.claim("Water"))
 
     def test_a_name_not_known_yet_still_counts_and_its_picture_is_kept(self):
         with scratch_directory() as directory, unittest.mock.patch("bsgo_offline.combat_log._known_words", return_value={}):

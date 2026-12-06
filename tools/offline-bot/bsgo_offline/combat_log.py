@@ -293,6 +293,7 @@ class RewardLog:
     def __init__(self, directory, every=.5):
         self.directory, self.every = Path(directory), every
         self.previous, self.looked = None, 0.
+        self.newest = None  # when the newest frame read was taken (time.monotonic)
         self.totals, self.unclaimed = Counter(), []
         self.lines = 0
         self.status = {"tab_at_start": None, "switched": False, "tab_left": 0, "hud_scale": None}
@@ -321,18 +322,28 @@ class RewardLog:
         if frame is None:
             return None
         def tap():
+            taken = time.monotonic()
             image = frame()
-            self.offer(image)
+            self.offer(image, taken)
             return image
         return tap
 
-    def offer(self, image):
-        """Reads `image` unless one was read within `every` s (a scan pass hands it each frame)."""
+    def offer(self, image, taken):
+        """Reads `image`, taken at `taken` (time.monotonic), unless one was read within `every` s.
+        A scan pass hands it each of its frames too."""
         if image is not None and time.monotonic() - self.looked >= self.every:
-            self.see(image)
+            self.see(image, taken)
 
-    def see(self, image):
-        """Reads `image`; the new lines. Never raises: a reading must not end a run."""
+    def see(self, image, taken=None):
+        """Reads `image`; the new lines. Never raises: a reading must not end a run.
+
+        A frame taken before the newest one read is passed over: its lines sit lower, as new ones
+        would. Live 2026-12-05, with a scan pass's frames read beside the run's own, an older frame
+        came after a newer one and two Tylium lines (7711, 8445) counted twice each."""
+        if taken is not None:
+            if self.newest is not None and taken < self.newest:
+                return []
+            self.newest = taken
         self.looked = time.monotonic()
         try:
             scale = self._scale(image)
@@ -398,6 +409,7 @@ class RewardLog:
         return best[1]
 
     def _record(self, line, image, scale):
+        line["seen"] = time.monotonic()
         self.totals[line["item"]] += line["amount"]
         self.lines += 1
         self.unclaimed.append(line)
@@ -414,13 +426,18 @@ class RewardLog:
             except OSError:
                 pass
 
-    def claim(self, item):
-        """The oldest line of `item` (or of an unknown item) no rock has taken yet, or None."""
+    def claim(self, item, within=120.):
+        """The oldest line of `item` (or of an unknown item) no rock has taken yet, else the oldest
+        line of any item, or None. A rock's scan colour can misread: live 2026-12-05 Water and
+        Titanium rocks read as Tylium, found no Tylium line, and a later Titanium rock took the
+        stale line instead of its own. A line seen more than `within` s ago no rock takes."""
+        now = time.monotonic()
+        self.unclaimed = [line for line in self.unclaimed if now - line["seen"] <= within]
         for line in self.unclaimed:
             if line["item"] in (item, None):
                 self.unclaimed.remove(line)
                 return line
-        return None
+        return self.unclaimed.pop(0) if self.unclaimed else None
 
     def switch(self, capture, click, settle=.5):
         """At a run's start: the Combat Log tab, clicked only on a tab row that reads. Nothing here

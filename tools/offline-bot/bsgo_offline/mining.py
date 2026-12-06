@@ -1047,9 +1047,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         def collect(image, taken):
             for due, rock in [row for row in broken if row[0] <= taken]:
                 broken.remove((due, rock))
-                rock["entry"]["yield"] = read_yield(rock["resource"], image)
-                decide("mined", resource=rock["resource"], amount=rock["entry"]["yield"],
-                       slots=list(rock["slots"]))
+                rock["entry"]["yield"], paid = read_yield(rock["resource"], image)
+                decide("mined", resource=paid, amount=rock["entry"]["yield"], slots=list(rock["slots"]))
         while (rocks or broken) and not canceled():
             check_threats()
             snapshot = latest()
@@ -1443,9 +1442,16 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             rewards.see(image)
         line = rewards.claim(resource)
         if line is None:
-            return None
-        yields[resource] += line["amount"]
-        return line["amount"]
+            return None, resource
+        # The log names what the rock paid; its scan colour can misread (live: Water as Tylium).
+        paid = line["item"] or resource
+        yields[paid] += line["amount"]
+        if paid != resource:
+            mined[resource] -= 1
+            mined[paid] += 1
+            if not mined[resource]:
+                del mined[resource]
+        return line["amount"], paid
 
     try:
         diagnostic.attach(worker=None, store=None, coordinator=None, backend=backend)
@@ -1616,8 +1622,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     entry["mined_at"] = round(time.time(), 1)
                     mined[target["resource"]] += 1
                     last_rock[0] = time.monotonic()
-                    entry["yield"] = read_yield(target["resource"])
-                    decide("mined", resource=target["resource"], amount=entry["yield"])
+                    entry["yield"], paid = read_yield(target["resource"])
+                    decide("mined", resource=paid, amount=entry["yield"])
                 else:
                     tried.append(target["identity"])
                     skipped[entry["outcome"]] += 1
