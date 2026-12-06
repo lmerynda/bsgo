@@ -1047,8 +1047,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         def collect(image, taken):
             for due, rock in [row for row in broken if row[0] <= taken]:
                 broken.remove((due, rock))
-                rock["entry"]["yield"], paid = read_yield(rock["resource"], image)
-                decide("mined", resource=paid, amount=rock["entry"]["yield"], slots=list(rock["slots"]))
+                read_yield(rock["resource"], rock["entry"], image, slots=list(rock["slots"]))
         while (rocks or broken) and not canceled():
             check_threats()
             snapshot = latest()
@@ -1431,8 +1430,11 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         decide("roamed", heading=heading["kind"], travelled_m=round(travelled))
         return True
 
-    def read_yield(resource, image=None):
-        """This rock's line off the combat log ("+ 7873 X Tylium"). `image`: a capture taken
+    def read_yield(resource, entry, image=None, **details):
+        """Credits this rock with its line off the combat log ("+ 7873 X Tylium"), or takes it off
+        the mined count when there is none: its lasers went off but it paid nothing (live
+        2026-12-06 in Hatir: the ship turned onto a second rock, the first left the laser's reach,
+        and the game's counters rose by the second rock's line alone). `image`: a capture taken
         `yield_delay` or more after the kill (the volley's own), else one is waited for."""
         if image is None:
             publish("collecting", resource=resource)
@@ -1442,7 +1444,13 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             rewards.see(image)
         line = rewards.claim(resource)
         if line is None:
-            return None, resource
+            mined[resource] -= 1
+            if not mined[resource]:
+                del mined[resource]
+            skipped["no_reward"] += 1
+            entry["outcome"] = "no_reward"
+            decide("skipped", step="mining", outcome="no_reward", resource=resource, **details)
+            return
         # The log names what the rock paid; its scan colour can misread (live: Water as Tylium).
         paid = line["item"] or resource
         yields[paid] += line["amount"]
@@ -1451,7 +1459,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             mined[paid] += 1
             if not mined[resource]:
                 del mined[resource]
-        return line["amount"], paid
+        entry.update(resource=paid, scanned_as=resource, **{"yield": line["amount"]})
+        decide("mined", resource=paid, amount=line["amount"], **details)
 
     try:
         diagnostic.attach(worker=None, store=None, coordinator=None, backend=backend)
@@ -1622,8 +1631,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                     entry["mined_at"] = round(time.time(), 1)
                     mined[target["resource"]] += 1
                     last_rock[0] = time.monotonic()
-                    entry["yield"], paid = read_yield(target["resource"])
-                    decide("mined", resource=paid, amount=entry["yield"])
+                    read_yield(target["resource"], entry)
                 else:
                     tried.append(target["identity"])
                     skipped[entry["outcome"]] += 1
