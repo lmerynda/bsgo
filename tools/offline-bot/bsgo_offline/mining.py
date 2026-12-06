@@ -1288,7 +1288,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         dialog_wait()
         outcome = pass_runner(output / f"scan-{result['scans'] + 1:03d}", colour_within=fire_from,
                               skip=list(spot["skip"]) + list(skip), scan_within=scan_reach,
-                              stop_when=stop_when)
+                              stop_when=stop_when, on_image=rewards.offer)
         result["scans"] += 1
         return outcome
 

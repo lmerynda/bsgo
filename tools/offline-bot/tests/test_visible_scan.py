@@ -55,7 +55,7 @@ def recognize(sample):
 
 
 class SceneReader:
-    def __init__(self, recognizer):
+    def __init__(self, recognizer, on_image=None):
         self.recognizer=recognizer
         self.scenes={}
 

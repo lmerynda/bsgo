@@ -322,10 +322,14 @@ class RewardLog:
             return None
         def tap():
             image = frame()
-            if image is not None and time.monotonic() - self.looked >= self.every:
-                self.see(image)
+            self.offer(image)
             return image
         return tap
+
+    def offer(self, image):
+        """Reads `image` unless one was read within `every` s (a scan pass hands it each frame)."""
+        if image is not None and time.monotonic() - self.looked >= self.every:
+            self.see(image)
 
     def see(self, image):
         """Reads `image`; the new lines. Never raises: a reading must not end a run."""

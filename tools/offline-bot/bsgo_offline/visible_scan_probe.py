@@ -77,8 +77,8 @@ class VisibleSceneRecognizer:
     when the view has moved past them does the frame wait for proposals of its own
     view. They are not reused longer: within one view the selecting clicks turn
     the ship slowly, and live a frame's proposals stopped matching within 20 frames."""
-    def __init__(self, recognizer):
-        self.recognizer = recognizer
+    def __init__(self, recognizer, on_image=None):
+        self.recognizer, self.on_image = recognizer, on_image
         self.lock = Lock()
         self.scenes = deque(maxlen=8)
         self.pool = ThreadPoolExecutor(2, thread_name_prefix='scene')
@@ -97,6 +97,8 @@ class VisibleSceneRecognizer:
         else:
             with Image.open(sample.path) as opened:
                 image = opened.convert('RGB')
+        if self.on_image is not None:
+            self.on_image(image)
         hud = self.pool.submit(self.recognizer, sample)
         guess = self.scale
         early = (self.pool.submit(read_selected_marker, image, selected_asteroid_verified=True, hud_scale=guess)
@@ -141,7 +143,7 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
                           configuration=None, scope='native', safe_scene_assessed=False,
                           cancel_file=None, scene_recognizer_factory=VisibleSceneRecognizer, stop_when=None,
                           unchanged_after=1.2, confirm=False, colour_within=None, z_again=2.5, z_presses=3,
-                          skip=(), scan_within=None, give_up_after=10):
+                          skip=(), scan_within=None, give_up_after=10, on_image=None):
     """`confirm`: wait for two matching readings before Z and for the scan colour after it.
     Off (the default) one reading of a newly selected asteroid is enough and the pass moves
     on right after Z; the colours are read off the rocks later (Auto-mine picks by colour).
@@ -162,6 +164,10 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
     `give_up_after`: this many clicks in a row that select nothing end the pass (reason
     nothing_selectable). Live 2026-12-04 in Hatir, a view full of tiny far rocks took 32 clicks
     and 72 s and selected none; over 472 passes no rock was found after more than 8 misses in a row.
+
+    `on_image(image)`: handed every frame the pass reads (Auto-mine: the combat log's reward lines;
+    live 2026-12-05 a pass scanned rock after rock, each printing two quest lines, and pushed the
+    Tylium and Titanium rewards out of the log unseen).
 
     `stop_when(row)`: end the pass at the first scanned row it accepts (Auto-mine: a wanted
     rock in firing range is mined at once; live, a Water rock scanned at 600 m waited while the
@@ -307,7 +313,7 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
 
     try:
         source = source_factory()
-        recognizer = scene_recognizer_factory(recognizer_factory())
+        recognizer = scene_recognizer_factory(recognizer_factory(), on_image=on_image)
         backend = RecordingInputBackend(session_id='visible-'+diagnostic.journal.run_id,
             layout_id=profile, width=frame_size[0], height=frame_size[1], journal=diagnostic.journal)
         backend.set_delivery_contract(guard)
