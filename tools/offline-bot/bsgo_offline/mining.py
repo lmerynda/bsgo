@@ -1089,7 +1089,11 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             if idle and not low and time.monotonic() >= next_fill:
                 fill(idle, image)
                 next_fill = time.monotonic() + 3
+                # A rock whose lasers read off once is read again first: live 2026-12-05 the game
+                # put a broken rock's lasers out at once, but a pass between the two readings left
+                # them on the dead rock 40-110 s (six rocks in two runs).
                 if rocks and scan_while_mining and time.monotonic() >= next_scan[0] \
+                        and not any(rock["off"] for rock in rocks) \
                         and [slot for slot in laser_slots if slot not in lit] and not canceled():
                     # Nothing scanned for the idle lasers: scan while the others burn (a laser keeps
                     # firing at its rock whatever is selected). Live in Hatir, passes between rocks
