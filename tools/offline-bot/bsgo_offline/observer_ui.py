@@ -369,31 +369,49 @@ class ObserverIndex:
 
 
 class MiningSelection:
-    """The resources Auto-mine takes: one state for the panel, the CLI and a start request
-    without resources, kept in `path` (JSON) across restarts. The user: "both control
-    surfaces should control a state that is then displayed for CLI and frontend"."""
+    """The resources Auto-mine takes: one state for the panel, the CLI, a start request without
+    resources and the run itself. The user: "both control surfaces should control a state that is
+    then displayed for CLI and frontend". It lives in memory, one per file (`at`); the file only
+    keeps it across restarts. The user, 2026-12-08: "settings are for persistence, but we should
+    have a working memory" - a run follows a toggle at once, with no restart."""
     RESOURCES = ("Tylium", "Water", "Titanium")
+    _shared, _shared_lock = {}, Lock()
+
+    @classmethod
+    def at(cls, path):
+        """The one selection kept in `path`."""
+        key = str(Path(path).resolve())
+        with cls._shared_lock:
+            if key not in cls._shared:
+                cls._shared[key] = cls(path)
+            return cls._shared[key]
 
     def __init__(self, path):
         self.path, self.lock = Path(path), Lock()
-
-    def get(self):
         try:
             saved = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return list(self.RESOURCES)
+            saved = None
         chosen = [name for name in self.RESOURCES if isinstance(saved, list) and name in saved]
-        return chosen or list(self.RESOURCES)
+        self.chosen = chosen or list(self.RESOURCES)
+
+    def get(self):
+        with self.lock:
+            return list(self.chosen)
 
     def set(self, resources):
-        """Store `resources` (a non-empty list of resource names); False when invalid."""
+        """Take `resources` (a non-empty list of resource names) and store it; False when invalid."""
         if (not isinstance(resources, list) or not resources
                 or any(name not in self.RESOURCES for name in resources)):
             return False
         chosen = [name for name in self.RESOURCES if name in resources]
         with self.lock:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps(chosen), encoding="utf-8")
+            self.chosen = chosen
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                self.path.write_text(json.dumps(chosen), encoding="utf-8")
+            except OSError:
+                pass  # kept in memory; the file is only for the next start
         return True
 
 
@@ -409,7 +427,7 @@ def make_server(runs_root: Path, port: int = 8765, mode_controller=None,
                AttachedSessionStartup(actions) if hasattr(actions, "stop_everything") else
                UnattachedStartup())
     actions_lock = Lock()
-    mining = MiningSelection(Path(runs_root) / "mining-resources.json")
+    mining = MiningSelection.at(Path(runs_root) / "mining-resources.json")
     from .auto_repair import SETTING_FILE, RepairSetting
     repair = RepairSetting(Path(runs_root) / SETTING_FILE)
     # On at every app start, whatever an earlier session left (the user: "let it always be on

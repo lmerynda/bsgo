@@ -71,6 +71,23 @@ class MiningSelectionTests(unittest.TestCase):
             finally:
                 again.close()
 
+    def test_a_running_mine_sees_a_toggle_at_once_and_the_file_keeps_it(self):
+        # The user: "settings are for persistence, but we should have a working memory".
+        from bsgo_offline.observer_ui import MiningSelection
+        with scratch_directory() as root:
+            served = Served(root)
+            try:
+                run = MiningSelection.at(root / "manual-assist-1" / ".." / "mining-resources.json")
+                served.post("/api/mining-resources", {"resources": ["Tylium", "Water"]})
+                self.assertEqual(run.get(), ["Tylium", "Water"], "the run's view is the panel's state")
+                (root / "mining-resources.json").write_text('["Titanium"]', encoding="utf-8")
+                self.assertEqual(run.get(), ["Tylium", "Water"], "read from memory, not the file")
+                served.post("/api/mining-resources", {"resources": ["Water"]})
+                self.assertEqual(MiningSelection(root / "mining-resources.json").get(), ["Water"],
+                                 "a fresh start loads what was last chosen")
+            finally:
+                served.close()
+
     def test_auto_repair_is_switched_on_at_every_start(self):
         # The user: "let it always be on when we start the app".
         with scratch_directory() as root:
