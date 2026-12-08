@@ -656,14 +656,27 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
             return
         at = press("PageDown")
         deadline, zero = time.monotonic() + stop_timeout, 0
+        held = None  # (distance, since): live 2026-12-08 in Hatir the speed sat over a bright
+        # planetoid and did not read for a minute after braking; the run ended stop_not_observed.
+        # With the speed unread, a distance to the selected rock that holds for 3 s is a stop.
         while time.monotonic() < deadline:
             snapshot = fresh(at)
             if snapshot is not None:
                 at = snapshot.acquired_at
-                zero = zero + 1 if field(snapshot, "speed") == 0 else 0
+                speed, distance = field(snapshot, "speed"), field(snapshot, "distance")
+                zero = zero + 1 if speed == 0 else 0
                 if zero >= 2:
                     moving_state["on"] = False
                     result["final_stop_observed"] = True
+                    return
+                if speed is not None or distance is None:
+                    held = None
+                elif held is None or abs(distance - held[0]) > 2:
+                    held = (distance, at)
+                elif at - held[1] >= 3:
+                    moving_state["on"] = False
+                    result["final_stop_observed"] = "distance_held"
+                    decide("stopped_by_distance", distance=distance)
                     return
         if lost():
             # Live 2026-12-03 in Hatir: a Revenant destroyed the ship mid-retreat; docked, there is
