@@ -113,7 +113,8 @@ def fit_game_client(hwnd,client_size):
 
     A window-manager resize only: no focus change, activation or game input.
     The window moves to its monitor's top-left work corner, leaving the right
-    edge free for the Wingman panel.
+    edge free for the Wingman panel; when the framed window is larger than the
+    work area, the client fills the monitor from its top-left, the frame off-screen.
     """
     from ctypes import wintypes
     from .native_capture import _get_api
@@ -125,6 +126,7 @@ def fit_game_client(hwnd,client_size):
     for name,result,args in [
             ("GetWindowRect",wintypes.BOOL,[handle,ctypes.POINTER(wintypes.RECT)]),
             ("GetClientRect",wintypes.BOOL,[handle,ctypes.POINTER(wintypes.RECT)]),
+            ("ClientToScreen",wintypes.BOOL,[handle,ctypes.POINTER(wintypes.POINT)]),
             ("IsZoomed",wintypes.BOOL,[handle]),("IsIconic",wintypes.BOOL,[handle]),
             ("MonitorFromWindow",handle,[handle,wintypes.DWORD]),
             ("GetMonitorInfoW",wintypes.BOOL,[handle,ctypes.POINTER(MONITORINFO)]),
@@ -147,10 +149,19 @@ def fit_game_client(hwnd,client_size):
         info=MONITORINFO(cbSize=ctypes.sizeof(MONITORINFO))
         if not user32.GetMonitorInfoW(user32.MonitorFromWindow(hwnd,2),ctypes.byref(info)):
             raise ValueError("game_monitor_unreadable")
-        work=info.rcWork
-        if total_w>work.right-work.left or total_h>work.bottom-work.top:
+        work,screen=info.rcWork,info.rcMonitor
+        if total_w<=work.right-work.left and total_h<=work.bottom-work.top:
+            left,top=work.left,work.top
+        elif width<=screen.right-screen.left and height<=screen.bottom-screen.top:
+            # A 2560x1440 client on a 2560x1440 monitor (live 2026-12-08, the game windowed at
+            # 2329x1231 and Auto-mine unavailable): the client fills the monitor, the frame off-screen,
+            # as place_game_client puts it.
+            origin=wintypes.POINT(0,0)
+            if not user32.ClientToScreen(hwnd,ctypes.byref(origin)):
+                raise ValueError("game_window_geometry_unreadable")
+            left,top=screen.left-(origin.x-outer.left),screen.top-(origin.y-outer.top)
+        else:
             raise ValueError("game_monitor_too_small_for_validated_size")
-        left,top=work.left,work.top
         # SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER
         if not user32.SetWindowPos(hwnd,None,left,top,total_w,total_h,0x0004|0x0010|0x0200):
             raise ValueError("game_window_resize_refused")
