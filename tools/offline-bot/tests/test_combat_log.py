@@ -27,6 +27,18 @@ class CombatLogTests(unittest.TestCase):
             lines = read_rewards(frame(sample))
             self.assertEqual([(line["item"], line["amount"]) for line in lines], [(item, amount)], sample)
 
+    def test_a_water_line_reads_as_water_wherever_it_sits_in_the_2560_log(self):
+        # Live 2026-12-06 at 2560 x 1440 (HUD 1.0): Water lines read with no name at some heights,
+        # the resampled word just past the match. Water-2560.png is cut from the 2075 line; 1599 is held out.
+        for sample, amount in (("line-water-2075-2560.png", 2075), ("line-water-1599-2560.png", 1599)):
+            with Image.open(DATA / sample) as opened:
+                line = opened.convert("RGB")
+            for height in range(40):
+                canvas = Image.new("RGB", (2560, 1440))
+                canvas.paste(line, (81, 976 + height))  # 60 px into the log box (81, 916) at HUD 1.0
+                got = [(read["item"], read["amount"]) for read in read_rewards(canvas, 1.)]
+                self.assertEqual(got, [("Water", amount)], f"{sample} at {height}")
+
     def test_damage_lines_and_an_empty_log_are_no_reward(self):
         self.assertEqual(read_rewards(frame("damage-digits.png")), [])
         self.assertEqual(read_rewards(Image.new("RGB", (3840, 2160))), [])

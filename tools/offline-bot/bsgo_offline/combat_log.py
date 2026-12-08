@@ -145,7 +145,9 @@ def _plus(shape):
 @lru_cache(maxsize=1)
 def _known_words():
     """item name -> its word shapes. "Titanium-hud101.png" is Titanium as a HUD of 1.01 draws it:
-    there the T's thin bar is too faint to count as ink."""
+    there the T's thin bar is too faint to count as ink. "Water-2560.png" is Water at 2560 x 1440
+    (HUD 1.0), averaged over every height in the log: live 2026-12-06 Water lines at some heights
+    resampled just past the match and counted with no name."""
     words = {}
     for path in sorted((Path(__file__).parent / "data" / "combat-log" / "reward-words").glob("*.png")):
         with Image.open(path) as image:
