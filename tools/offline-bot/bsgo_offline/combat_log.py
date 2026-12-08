@@ -297,6 +297,7 @@ class RewardLog:
         self.totals, self.unclaimed = Counter(), []
         self.lines = 0
         self.status = {"tab_at_start": None, "switched": False, "tab_left": 0, "hud_scale": None}
+        self.click = None  # switch()'s click, kept while the tab has not read yet (ensure())
         self.kept = 0
         self.mismatches = 0
         self.measured = 0.
@@ -448,6 +449,7 @@ class RewardLog:
             scale = self._scale(image) if image is not None else None
             tab = active_tab(image, scale) if image is not None else None
             self.status["tab_at_start"] = tab
+            self.click = click if tab is None else None
             if tab not in (None, "combat_log"):
                 click(*combat_log_tab_point(image, scale))
                 self.status["switched"] = True
@@ -461,6 +463,27 @@ class RewardLog:
         self.previous = None
         if image is not None:
             self.see(image)
+
+    def ensure(self, capture):
+        """At a run's safe step: the Combat Log tab, when the tab did not read at the start. Live
+        2026-12-08, right after the game window was fitted, the start frame read no tab, the run
+        never switched, and the Squadron tab hid every reward line: each rock was skipped as
+        no_reward. Once the tab reads (Combat Log, or another one clicked away) this does nothing."""
+        if self.click is None:
+            return
+        try:
+            image = capture()
+            tab = active_tab(image, self._scale(image)) if image is not None else None
+            if tab is None:
+                return
+            click, self.click = self.click, None
+            if tab != "combat_log":
+                click(*combat_log_tab_point(image, self.status["hud_scale"]))
+                self.status["switched"] = True
+            self._write({"at": round(time.time(), 1), "note": "late_switch", "tab": tab})
+            self.previous = None
+        except Exception as exc:
+            self.status["switch_failed"] = f"{type(exc).__name__}: {exc}"[:80]
 
     def summary(self, frame=None):
         """The run's rewards, after a last look: a kill just before the stop has its line by now."""

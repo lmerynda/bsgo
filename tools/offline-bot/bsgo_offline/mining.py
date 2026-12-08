@@ -1503,6 +1503,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 if not hull_ok_now(latest()) and not mend():
                     break
                 publish("choosing")
+                rewards.ensure(capture)
                 target = pick_target()
                 if target is None:
                     now = time.monotonic()

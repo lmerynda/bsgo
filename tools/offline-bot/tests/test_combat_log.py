@@ -42,6 +42,20 @@ class CombatLogTests(unittest.TestCase):
         self.assertEqual(active_tab(ChatScreen("combat-log").frame()), "combat_log")
         self.assertIsNone(active_tab(Image.new("RGB", (3840, 2160))), "no chat: nothing to click")
 
+    def test_a_tab_unread_at_the_start_is_switched_once_it_reads(self):
+        frames = [Image.new("RGB", (3840, 2160)), ChatScreen("wing").frame(), ChatScreen("wing").frame()]
+        clicks = []
+        with scratch_directory() as folder:
+            log = RewardLog(folder)
+            log.switch(lambda: frames[0], lambda x, y: clicks.append((x, y)))
+            self.assertEqual(clicks, [], "no tab read: nothing to click yet")
+            log.ensure(lambda: frames[0])
+            self.assertEqual(clicks, [], "still unread")
+            log.ensure(lambda: frames[1])
+            self.assertEqual(clicks, [combat_log_tab_point(frames[1], log.status["hud_scale"])])
+            log.ensure(lambda: frames[2])
+            self.assertEqual(len(clicks), 1, "switched once: a tab the player picks later stays")
+
 
 def ram_frame():
     """The live 2560 x 1440 log (HUD factor 0.866) ending "Asteroid deals 2462 damage to you"."""
