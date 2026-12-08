@@ -317,7 +317,10 @@ class GuardedManualRoutines:
                 # Stop/pause still let G off and the PageDown that ends an approach through.
                 return self.dispatcher_factory(DeliveryGatedBackend(backend,
                     lambda: may_deliver() or guns["on"] or moving["on"], on_delivery), journal)
-            return run_mining(output, resources=assessment.get("resources") or (), dispatcher_factory=mining_dispatcher,
+            from .observer_ui import MiningSelection
+            selection = MiningSelection(Path(output).parent / "mining-resources.json")  # the panel's toggles
+            return run_mining(output, resources=assessment.get("resources") or (), resources_now=selection.get,
+                dispatcher_factory=mining_dispatcher,
                 observe=self.snapshot_provider, frame=frame, pass_runner=scan_view,
                 configuration=self.configuration, profile=self.profile, frame_size=self.frame_size,
                 cancel_file=cancel_file, scope=self.scope, weapons_state=guns, moving_state=moving,

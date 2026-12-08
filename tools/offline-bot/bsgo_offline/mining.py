@@ -87,7 +87,7 @@ def gap(size, point, distance, marker, view_degrees=60.):
     return math.sqrt(max(0., distance * distance + far * far - 2 * distance * far * math.cos(angle)))
 
 
-def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_runner, configuration,
+def run_mining(output, *, resources, dispatcher_factory, resources_now=None, observe, frame, pass_runner, configuration,
                profile, frame_size, cancel_file, scope="native", targets=None, fire_from=1200.,
                fire_on=1000., stop_at=700., max_target_distance=2000., stall_seconds=12.,
                approach_seconds=120., stop_timeout=30.,
@@ -998,8 +998,23 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         got = slot_view()
         return [slot for slot in idle if got and got[0][slot]["reach"]]
 
+    def refresh_resources():
+        """The player's resource toggles as they are now (`resources_now`): live 2026-12-08 Titanium
+        was unticked mid-run and the run went on firing on Titanium rocks until restarted."""
+        nonlocal resources
+        try:
+            now = tuple(name for name in RESOURCES if name in (resources_now() or ())) if resources_now else ()
+        except Exception:
+            now = ()
+        if now and now != resources:
+            decide("resources_changed", resources=list(now), before=list(resources))
+            resources = now
+            limits["resources"] = list(now)
+            result["resources_enabled"] = list(now)
+
     def fill(idle, image):
         """The idle lasers on further scanned rocks in view, each rock taking those that reach it."""
+        refresh_resources()
         unit = image.width / 2560
         taken = [rock["point"] for rock in rocks if rock.get("point")]
         rows = [row for row in scanned_rocks(image, resources)
@@ -1536,6 +1551,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 if not hull_ok_now(latest()) and not mend():
                     break
                 publish("choosing")
+                refresh_resources()
                 rewards.ensure(capture)
                 target = pick_target()
                 if target is None:
