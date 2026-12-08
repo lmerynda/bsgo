@@ -55,6 +55,8 @@ from .visible_scan_vision import (card_brightness, darkest_turn_point, dense_hea
                                   too_bright, turn_point, view_brightness, view_fingerprint)
 
 RESOURCES = ("Tylium", "Water", "Titanium")
+# Steps after which the ship or camera has moved: a remembered on-screen point no longer holds.
+VIEW_MOVES = ("turning", "approaching", "roaming", "retreating", "jumping", "dialog_open")
 
 
 class Threat(RuntimeError):
@@ -181,6 +183,10 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
     # This spot: views turned to, scanned rocks seen, the first view (a full circle brings it back).
     # skip: points the passes from here learnt to leave (nothing there, not wanted, out of reach, empty).
     spot = {"turns": 0, "scanned": 0, "first": None, "turning": True, "dark_turns": 0, "pitches": 0, "skip": []}
+    # Scanned rocks this view showed past the pick range ({"point", "distance"}), not clicked again
+    # while the view holds: live 2026-12-04 to 12-08 each choosing clicked the same far rocks once
+    # more (214 too_far clicks in a day, a choice 12-14 s against 1-5 s in November).
+    far_seen = []
     # The panel's decision graph: the rock being worked on and the latest choices, newest last.
     decisions, current, shown = deque(maxlen=12), [None], [None]
     laser_slots = tuple(laser_slots or ())
@@ -514,6 +520,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         event_log.emit("auto_mine", "decision", decision=kind, **detail)
 
     def publish(step, **extra):
+        if step in VIEW_MOVES:
+            far_seen.clear()
         if step != shown[0]:
             event_log.emit("auto_mine", "state", state=step, previous=shown[0], **extra)
             shown[0] = step
@@ -625,6 +633,8 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         if not galaxy["open"]:
             dialog_wait()
         clicks.append({"at": round(time.time(), 1), "reason": reason, "button": button, "x": x, "y": y})
+        if button != "left":
+            far_seen.clear()  # a right click steers: the view moves
         def send():
             wait_focus()
             record = backend.click_mouse(x, y, button=button, reason=reason)
@@ -726,7 +736,10 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
         # One in firing range is taken at once; a farther one only once no other in view is nearer
         # (fewer and shorter flights: live in Hatir, flights 1.7-2 km long rammed rocks on the way).
         nearest = None
-        spot["far_wanted"] = []  # this view's wanted rocks past the pick range, for transit
+        spot["far_wanted"] = [far for far in far_seen if far["distance"] <= transit_range]  # this view's wanted rocks past the pick range, for transit
+        unit = image.width / 2560 if image is not None else 1.
+        rows = [row for row in rows if not any((row["x"] - x) ** 2 + (row["y"] - y) ** 2 < (60 * unit) ** 2
+                                               for x, y in (far["point"] for far in far_seen))]
         for row in rows[:8]:
             if canceled():
                 return None
@@ -742,6 +755,7 @@ def run_mining(output, *, resources, dispatcher_factory, observe, frame, pass_ru
                 continue
             if target["distance"] > max_target_distance:
                 skipped["too_far"] += 1
+                far_seen.append({"point": [row["x"], row["y"]], "distance": target["distance"]})
                 if target["distance"] <= transit_range:
                     spot["far_wanted"].append({"point": [row["x"], row["y"]], "distance": target["distance"]})
                 continue
