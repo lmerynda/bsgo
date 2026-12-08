@@ -314,6 +314,7 @@ const WORDS={
   current_image_unavailable:'No game image yet.',image_stale:'Game image is old.',
   cancel_requested:'Stopped.',view_changed_restart_scan:'The view moved; scan again.',
   fresh_stopped_scene_with_half_hull_required:'Needs a still view and at least half the hull.',
+  game_window_must_be_2560x1440:'Needs the game at 2560 × 1440: tap Fit game to 2560 × 1440.',
   stop_movement_sent:'Page Down sent. Check ship speed.',
   stopping_navigation:'Stopping navigation and braking.',
   stop_movement_input_busy:'Stop the current routine to free input, then tap Stop movement.',
@@ -743,6 +744,10 @@ function render(){
     tone='warn'; mark='…'; title='Calibrating HUD';
     const size=startup?.game?.client_size;
     line=`Measuring the HUD scale at ${size?size.join(' × '):'this size'}. Keep your ship card (top left) visible.`;
+    act={kind:'fit',text:'Fit game to 2560 × 1440'};
+  } else if((s=>s&&(s[0]<2560||s[0]*9!==s[1]*16))(layout?.client_size)){
+    tone='warn'; mark='i'; title='Mining needs 2560 × 1440';
+    line=`The game window is ${layout.client_size.join(' × ')}. Fight and Farm work; scans and Auto-mine need 2560 × 1440.`;
     act={kind:'fit',text:'Fit game to 2560 × 1440'};
   } else if(startup?.features?.mining?.enabled===false){ tone='warn'; mark='i'; title='Mining is off'; line='Turn mining on in the full dashboard.'; }
   else if(mode==='npc' && active==='npc_fight'){

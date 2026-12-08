@@ -104,6 +104,7 @@ private val WORDS = mapOf(
     "fresh_healthy_image_not_available" to "Waiting for a fresh game image.", "selected_target_card_unverified" to "No asteroid selected.",
     "cancel_requested" to "Stopped.", "fresh_stopped_scene_with_half_hull_required" to "Needs a still view and at least half the hull.",
     "already_active" to "Already running.", "waiting_for_game_focus" to "Click into the game window to let it start.",
+    "game_window_must_be_2560x1440" to "Needs the game at 2560 × 1440: tap Fit game to 2560 × 1440.",
 )
 
 /** A server reason in words the player can act on (dock.html human()). */

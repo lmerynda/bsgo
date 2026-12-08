@@ -47,6 +47,15 @@ def hull_ok(current, maximum):
 TOKENLESS = ("npc_fight", "spectris_farm", "ship_change", "travel", "auto_mine", "ui_probe", "gear_change")
 # Routines armed by a still-scene token rather than a selected target.
 VISIBLE_SCANS = ("scan_nearby_unscanned", "scan_field")
+
+
+def unsupported(runner, name):
+    """Why the runner cannot run `name`. Scans and Auto-mine read the HUD only at 2560 x 1440 or a larger
+    16:9 client (live 2026-12-08 the game windowed at 2329x1231 showed only "Auto mine not available",
+    with nothing saying the window size was the cause or that Fit game window cures it)."""
+    if runner is not None and name in VISIBLE_SCANS + ("auto_mine",):
+        return "game_window_must_be_2560x1440"
+    return "nearby_target_discovery_not_available" if name in VISIBLE_SCANS else name + "_not_available"
 # Repeatable loops that may start again after a Windows interruption (a half-done gear change,
 # ship change or jump may not: it restarts from a state it did not expect).
 RESUMABLE = ("auto_mine", "npc_fight", "spectris_farm")
@@ -344,7 +353,7 @@ class ManualAssistController:
                 blocked = blocked or "selected_scan_toggle_stopping"
             if name in TOKENLESS:
                 blocked = blocked or (None if getattr(self.runner, "supports_" + name, False)
-                                      else name + "_not_available")
+                                      else unsupported(self.runner, name))
                 waiting = None
                 active = owner == name
             elif name in VISIBLE_SCANS:
@@ -353,7 +362,7 @@ class ManualAssistController:
                     scene = scan_scene_reading(self.snapshot_provider(), self.clock(), allow_selected=True)
                 except Exception:
                     scene = None
-                blocked = blocked or (None if capable else "nearby_target_discovery_not_available")
+                blocked = blocked or (None if capable else unsupported(self.runner, name))
                 blocked = blocked or (None if scene and visible_token else "fresh_stopped_scene_required")
                 waiting = None
                 active = owner == name
@@ -485,7 +494,7 @@ class ManualAssistController:
             if name == "scan_selected" and reading and reading["distance"] > 4000:
                 rejection = rejection or "selected_target_outside_scanner_range"
         else:
-            rejection = rejection or "nearby_target_discovery_not_available"
+            rejection = rejection or unsupported(self.runner, name)
         if rejection:
             event_log.emit("controller", "start_refused", routine=name, reason=rejection)
             return {"accepted": False, "reason": rejection, "state": self.actions_snapshot()}
@@ -593,7 +602,7 @@ class ManualAssistController:
             if self._closed:
                 rejection = rejection or "controller_closed"
             if self.runner is None or not getattr(self.runner, "supports_" + name, False):
-                rejection = rejection or name + "_not_available"
+                rejection = rejection or unsupported(self.runner, name)
             if self._job is not None or self._toggle.enabled or self._toggle_thread and self._toggle_thread.is_alive():
                 rejection = rejection or "input_owner_conflict"
             if rejection is None:

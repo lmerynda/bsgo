@@ -103,6 +103,14 @@ class PanelTest {
         assertEquals(Connection.FIT_WINDOW, step("""{"phase":"connected","game":{"startup_layout":{"control_supported":false}}}"""))
         assertNull(step("""{"phase":"connected","game":{"startup_layout":{"control_supported":false,
             "scaled_routines":["auto_mine"],"calibration":{"method":"measured_hud_scale"}}}}"""))
+        // Scans and Auto-mine need a 16:9 client of 2560 or wider: offer the fit at any other size.
+        assertEquals(Connection.FIT_WINDOW, step("""{"phase":"connected","game":{"startup_layout":{"control_supported":false,
+            "client_size":[2329,1231],"scaled_routines":["auto_mine"],"calibration":{"method":"measured_hud_scale"}}}}"""))
+        assertEquals(Connection.FIT_WINDOW, step("""{"phase":"connected","game":{"startup_layout":{"client_size":[1920,1080]}}}"""))
+        assertNull(step("""{"phase":"connected","game":{"startup_layout":{"control_supported":true,"client_size":[2560,1440]}}}"""))
+        assertNull(step("""{"phase":"connected","game":{"startup_layout":{"control_supported":false,"client_size":[3840,2160],
+            "scaled_routines":["auto_mine"],"calibration":{"method":"measured_hud_scale"}}}}"""))
+        assertEquals("Needs the game at 2560 × 1440: tap Fit game to 2560 × 1440.", words("game_window_must_be_2560x1440"))
         assertNull(panel.connection)
         val retry = Connection.FIND_WINDOW.command()
         assertEquals("/api/startup", retry.path)

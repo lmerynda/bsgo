@@ -218,6 +218,12 @@ enum class Connection(val label: String, private val action: String, private val
             val phase = startup?.optString("phase")
             if (phase != "connected") return if (phase != "connecting" && startup?.optBoolean("retry_available") == true) FIND_WINDOW else null
             val layout = startup.optJSONObject("game")?.optJSONObject("startup_layout") ?: return null
+            // Scans and Auto-mine read only a 16:9 client of 2560 or wider (manual_routines.supports_visible_scan).
+            val size = layout.optJSONArray("client_size")
+            if (size != null && size.length() == 2) {
+                val (w, h) = size.optInt(0) to size.optInt(1)
+                if (w < 2560 || w * 9 != h * 16) return FIT_WINDOW
+            }
             if (layout.opt("control_supported") != false) return null
             val scaled = (layout.optJSONArray("scaled_routines")?.length() ?: 0) > 0
             val measured = layout.optJSONObject("calibration")?.optString("method") == "measured_hud_scale"
