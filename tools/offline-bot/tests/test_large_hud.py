@@ -453,6 +453,17 @@ class LargeHudTests(unittest.TestCase):
             ImageDraw.Draw(im).rectangle((1406,1063,1408,1064),fill='white')
             self.assertFalse(HudRecognizer(PROFILE)(native(im)).fields['speed'].valid)
 
+    def test_speed_a_pixel_up_and_left_still_reads(self):
+        # Live 2026-12-08, after the game window was resized from 2329x1231 to 2560x1440, the game
+        # drew "0.0" a pixel left of and above the calibrated box and no speed read.
+        data = json.loads((ROOT/'largehud-calibration.json').read_text())
+        for dx, dy in ((-1, -1), (-1, 0), (0, -1), (1, 1)):
+            im = fixture_image()
+            ImageDraw.Draw(im).rectangle(tuple(data['speed_box']), fill='black')
+            with Image.open(FIXTURES/'speed-0p0.png') as crop:
+                im.paste(crop, (data['speed_box'][0]+dx, data['speed_box'][1]+dy))
+            self.assertEqual(HudRecognizer(PROFILE)(native(im)).fields['speed'].value, 0., (dx, dy))
+
     def test_speed_text_position_is_anchored(self):
         data = json.loads((ROOT/'largehud-calibration.json').read_text())
         im = fixture_image()

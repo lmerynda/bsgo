@@ -260,11 +260,27 @@ class LargeHudReader:
             return None, 'current_hp_exceeds_maximum', confidence
         return value, None, confidence
 
-    def speed(self, image, *, minimum_brightness=160, raster_error=.02, one_variants=(), digit_variants=()):
+    def speed(self, image, **options):
+        # Live 2026-12-08 the game, resized in a window from 2329x1231 to 2560x1440, drew its
+        # speed a pixel left of and above the calibrated box ("0.0" from column 1, row 3): every
+        # reading was clipped_or_shifted_speed and a run ended on stop_not_observed. The box moved
+        # a pixel either way is read too; every other check stays.
+        left, top, right, bottom = self.data['speed_text_box']
+        first = None
+        for dx, dy in ((0, 0), (-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)):
+            read = self._speed_in(image, (left+dx, top+dy, right+dx, bottom+dy), **options)
+            if read[1] is None:
+                return read
+            first = first or read
+            if read[1] not in ('clipped_or_shifted_speed', 'speed_not_anchored'):
+                return read
+        return first
+
+    def _speed_in(self, image, box, *, minimum_brightness=160, raster_error=.02, one_variants=(), digit_variants=()):
         # The wider archival crop includes scenery before the fixed HUD text.
         # Read the measured text region with a two-pixel left margin; stars in
         # unused padding must not be mistaken for partial HUD digits.
-        a = mask(image, self.data['speed_text_box'], minimum_brightness)
+        a = mask(image, box, minimum_brightness)
         # A native star may also land wholly within the two-pixel margin.
         # Clear only separate components ending before the fixed font origin.
         # A glyph reaching into that margin spans farther right and retains
