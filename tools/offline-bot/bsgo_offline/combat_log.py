@@ -369,7 +369,7 @@ class RewardLog:
             # Live in Hatir, the galaxy map of a beacon jump hid it, and every line in view when
             # it came back counted again (one 2742 three times).
             return []
-        start = self._overlap(self.previous, lines)
+        start, seen_to = self._overlap(self.previous, lines)
         if start == 0 and len(self.previous) > 1 and len(lines) > 1 and self.mismatches < KEEP_LINES:
             # Nothing in view lines up with the frame before: all of it counts. Kept to check.
             # One line before and after is the usual case while mining: a rock's damage lines
@@ -384,15 +384,19 @@ class RewardLog:
             except OSError:
                 pass
         new = lines[start:]
-        self.previous = lines
+        # The newest lines before, not read on this frame and nothing after them: kept, so they do
+        # not count again once they read.
+        self.previous = lines + self.previous[seen_to:] if start and not new else lines
         for line in new:
             self._record(line, image, scale)
         return new
 
     @staticmethod
     def _overlap(before, now):
-        """Where the new lines start in `now`: after the longest run of `before`'s last lines
-        found in it, each scrolled up or still. Lines above that run do not matter: live in
+        """Where the new lines start in `now`, and where the run they follow ends in `before`: after
+        the longest run of `before`'s lines found in it, each scrolled up or still. Its newest lines
+        need not be in it: live 2026-12-10 the newest line did not read on one frame, and both
+        lines counted again when it did. Lines above that run do not matter: live in
         Hatir, a top line that read differently on one frame made every line under it count
         again (one 3311 six times). An item name that did not read on one of the two frames
         matches any: live at 2560, one "Water" read as unknown for a frame and counted twice.
@@ -403,13 +407,14 @@ class RewardLog:
             slack = (old["bottom"] - old["top"]) / 2
             return (old["amount"] == line["amount"] and line["top"] <= old["top"] + slack
                     and (old["item"] == line["item"] or None in (old["item"], line["item"])))
-        best = (0, 0)  # (lines matched, where the new ones start)
+        best = (0, 0, len(before))  # (lines matched, where the new ones start, where they end in before)
         for end in range(len(now), 0, -1):
-            for count in range(min(len(before), end), best[0], -1):
-                if all(same(old, line) for old, line in zip(before[-count:], now[end - count:end])):
-                    best = (count, end)
-                    break
-        return best[1]
+            for upto in range(len(before), 0, -1):
+                for count in range(min(upto, end), best[0], -1):
+                    if all(same(old, line) for old, line in zip(before[upto - count:upto], now[end - count:end])):
+                        best = (count, end, upto)
+                        break
+        return best[1], best[2]
 
     def _record(self, line, image, scale):
         line["seen"] = time.monotonic()

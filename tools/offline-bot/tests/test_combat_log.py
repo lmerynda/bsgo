@@ -217,6 +217,24 @@ class RewardLogTests(unittest.TestCase):
             self.assertEqual(log_.totals, {"Cubits": 118, "Titanium": 8826, "Water": 2 * 2834},
                              "the second 2834, under the first, is a new rock")
 
+    def test_a_newest_line_missing_from_one_frame_is_not_a_new_rock_when_it_reads_again(self):
+        # Live 2026-12-10: "+ 7958 X Tylium" over "+ 7607 X Tylium"; a frame where the lower line did
+        # not read made both count again, twice in one run.
+        def log(names, top=1528):
+            canvas = Image.new("RGB", (3840, 2160))
+            for index, name in enumerate(names):
+                with Image.open(DATA / name) as line:
+                    canvas.paste(line.convert("RGB"), (105, top + 36 * index))
+            return canvas
+        with scratch_directory() as directory:
+            log_ = RewardLog(directory)
+            log_.see(Image.new("RGB", (3840, 2160)))
+            log_.see(log(["line-titanium-8826.png", "line-water-2834.png"]))
+            log_.see(log(["line-titanium-8826.png"]))
+            log_.see(log(["line-titanium-8826.png", "line-water-2834.png"]))
+            log_.see(log(["line-titanium-8826.png", "line-water-2834.png", "line-cubits-118.png"], top=1492))
+            self.assertEqual(log_.totals, {"Titanium": 8826, "Water": 2834, "Cubits": 118})
+
     def test_a_line_read_at_a_slightly_different_hud_factor_is_not_a_new_rock(self):
         # Live in Hatir: the factor is measured again every minute; a slightly larger one put the
         # same "+ 1526 X Water" a pixel lower, and it counted six times.
