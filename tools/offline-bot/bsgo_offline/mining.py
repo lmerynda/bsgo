@@ -178,7 +178,7 @@ def run_mining(output, *, resources, dispatcher_factory, resources_now=None, obs
     guard = {"on": True, "hull": deque(), "drain": deque(), "looked": 0., "enemies": []}  # the threat watch (watch()); off for cleanup
     # For the threat record: the latest clicks and speed readings. Live in Hatir, hits of 2600-2900
     # came while scanning or choosing, the ship read as stopped: drifting from a click, or a turn?
-    clicks, speeds, kept = deque(maxlen=4), deque(maxlen=6), {}
+    clicks, speeds, kept, docked_looked = deque(maxlen=4), deque(maxlen=6), {}, [0.]
     prefer = [None]  # the nearest wanted rock the last scan pass found: its row (point, resource, distance)
     # This spot: views turned to, scanned rocks seen, the first view (a full circle brings it back).
     # skip: points the passes from here learnt to leave (nothing there, not wanted, out of reach, empty).
@@ -363,6 +363,8 @@ def run_mining(output, *, resources, dispatcher_factory, resources_now=None, obs
             press("C")
         clicks, out = 0, None
         while clicks < turn_clicks and (out is None or clicks < 2 * out) and not canceled():
+            if docked_now():
+                return
             image = capture()
             if image is None:
                 break
@@ -394,6 +396,8 @@ def run_mining(output, *, resources, dispatcher_factory, resources_now=None, obs
         retreating["on"] = True
         try:
             turn_away(marker)
+            if result["reason"] == "destroyed":
+                return
             need = platform_range + 500 - marker["distance"] if marker and marker["colour"] == "yellow" else 0
             moving_state["on"] = True
             result["final_stop_observed"] = False
@@ -401,6 +405,8 @@ def run_mining(output, *, resources, dispatcher_factory, resources_now=None, obs
             started = calm = time.monotonic()
             hull, looked, travelled, speed = None, 0., 0., 0.
             while time.monotonic() - started < retreat_seconds and not canceled():
+                if docked_now():
+                    break
                 snapshot = fresh(last)
                 if snapshot is not None:
                     reading = field(snapshot, "speed")
@@ -703,6 +709,17 @@ def run_mining(output, *, resources, dispatcher_factory, resources_now=None, obs
         decide("stop_unseen", speeds=list(speeds))
         keep_frame("stop-unseen")
         raise RuntimeError("stop_not_observed")
+
+    def docked_now():
+        """No hull to read and the hangar in view: destroyed. Checked at most every 2 s. Live
+        2026-12-10 a Revenant destroyed the ship as a retreat began, and the run clicked ten turns
+        and 'retreated' two minutes in the outpost's hangar."""
+        if result["reason"] == "destroyed":
+            return True
+        if field(latest(), "hull_current") is not None or time.monotonic() - docked_looked[0] < 2:
+            return False
+        docked_looked[0] = time.monotonic()
+        return lost()
 
     def lost():
         """The ship shows docked at the outpost where it should be flying: it was destroyed."""
