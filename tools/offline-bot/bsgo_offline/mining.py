@@ -178,7 +178,7 @@ def run_mining(output, *, resources, dispatcher_factory, resources_now=None, obs
     guard = {"on": True, "hull": deque(), "drain": deque(), "looked": 0., "enemies": []}  # the threat watch (watch()); off for cleanup
     # For the threat record: the latest clicks and speed readings. Live in Hatir, hits of 2600-2900
     # came while scanning or choosing, the ship read as stopped: drifting from a click, or a turn?
-    clicks, speeds = deque(maxlen=4), deque(maxlen=6)
+    clicks, speeds, kept = deque(maxlen=4), deque(maxlen=6), {}
     prefer = [None]  # the nearest wanted rock the last scan pass found: its row (point, resource, distance)
     # This spot: views turned to, scanned rocks seen, the first view (a full circle brings it back).
     # skip: points the passes from here learnt to leave (nothing there, not wanted, out of reach, empty).
@@ -267,7 +267,8 @@ def run_mining(output, *, resources, dispatcher_factory, resources_now=None, obs
                 if ram_seen(snapshot):
                     # A collision: the flight stops (approach, roam) and mining goes on. Live, the
                     # retreat from a ram flew on at full throttle through the field.
-                    decide("rammed", hull=hull, lost=max(h for _, h in guard["hull"]) - hull)
+                    decide("rammed", hull=hull, lost=max(h for _, h in guard["hull"]) - hull, speeds=list(speeds))
+                    keep_frame("ram")
                     guard["hull"].clear()
                     guard["drain"].clear()
                     bumped["on"] = True
@@ -425,6 +426,16 @@ def run_mining(output, *, resources, dispatcher_factory, resources_now=None, obs
             decide("retreated", seconds=round(time.monotonic() - started), hull=hull, travelled_m=round(travelled))
         finally:
             retreating["on"] = False
+
+    def keep_frame(name):
+        """A numbered image beside the run's report at a ram or an unseen stop. Live 2026-12-10 a
+        ram mid-transit was followed by 30 s without a stop and a second, fatal hit, and nothing
+        showed what the ship did in between."""
+        try:
+            kept[name] = kept.get(name, 0) + 1
+            capture().save(diagnostic.directory / f"{name}-{kept[name]:02d}.png")
+        except Exception:
+            pass  # evidence only
 
     def keep_threat_frame(image, markers):
         """The one image a threat stop was judged on, with the labels found, beside the run's
@@ -654,16 +665,23 @@ def run_mining(output, *, resources, dispatcher_factory, resources_now=None, obs
     def stop_ship():
         if not moving_state["on"]:
             return
-        at = press("PageDown")
+        at = pressed = press("PageDown")
         deadline, zero = time.monotonic() + stop_timeout, 0
         held = None  # (distance, since): live 2026-12-08 in Hatir the speed sat over a bright
         # planetoid and did not read for a minute after braking; the run ended stop_not_observed.
         # With the speed unread, a distance to the selected rock that holds for 3 s is a stop.
         while time.monotonic() < deadline:
             snapshot = fresh(at)
+            if time.monotonic() - pressed >= 4:
+                # PageDown again while no stop shows (nothing when the throttle is already at idle):
+                # live 2026-12-10 one PageDown after a ram showed no stop for 30 s, and the ship hit
+                # a second rock.
+                pressed = press("PageDown")
             if snapshot is not None:
                 at = snapshot.acquired_at
                 speed, distance = field(snapshot, "speed"), field(snapshot, "distance")
+                if type(speed) in (int, float) and (not speeds or speeds[-1]["speed"] != speed):
+                    speeds.append({"at": round(time.time(), 1), "speed": speed})
                 zero = zero + 1 if speed == 0 else 0
                 if zero >= 2:
                     moving_state["on"] = False
@@ -682,6 +700,8 @@ def run_mining(output, *, resources, dispatcher_factory, resources_now=None, obs
             # Live 2026-12-03 in Hatir: a Revenant destroyed the ship mid-retreat; docked, there is
             # no speed to read and the run ended navigation_stop_not_observed.
             return
+        decide("stop_unseen", speeds=list(speeds))
+        keep_frame("stop-unseen")
         raise RuntimeError("stop_not_observed")
 
     def lost():
