@@ -741,6 +741,22 @@ def run_mining(output, *, resources, dispatcher_factory, resources_now=None, obs
                 "scan_state": field(snapshot, "selected_marker_scan_state"),
                 "track": field(snapshot, "selection_track_id")}
 
+    def marker_read(target, after, wait=1.5):
+        """`target` with its marker's resource when the marker reads within `wait` s. The marker
+        flickers: live 2026-12-10 a rock's read alternated between "empty" and nothing about once a
+        second, a pick on a blank read took its colour for Tylium, and the run flew 500 m to an
+        empty rock."""
+        until = time.monotonic() + wait
+        while target["resource"] is None and time.monotonic() < until and not canceled():
+            snapshot = fresh(after, timeout=.5)
+            if snapshot is None:
+                continue
+            after = snapshot.acquired_at
+            now = selected(snapshot)
+            if now is not None and now["identity"] == target["identity"] and now["resource"] is not None:
+                return {**target, "resource": now["resource"], "scan_state": now["scan_state"]}
+        return target
+
     def capture():
         """A fresh image, tried again every 0.5 s for `clear_wait` s when it fails: focus may have
         left, or another window covers part of the game (live: RustDesk's window over the corner
@@ -802,6 +818,7 @@ def run_mining(output, *, resources, dispatcher_factory, resources_now=None, obs
             if target is None or target["identity"] in tried:
                 passed.append({"point": [row["x"], row["y"]]})
                 continue
+            target = marker_read(target, snapshot.acquired_at)
             # A readable marker colour must agree; an unreadable one keeps the clicked colour.
             if target["resource"] is not None and target["resource"] not in resources:
                 tried.append(target["identity"])
@@ -1066,10 +1083,14 @@ def run_mining(output, *, resources, dispatcher_factory, resources_now=None, obs
             if not idle or canceled():
                 return
             at = click(row["x"], row["y"], "mining_select")
-            target = selected(fresh(at + .3))
+            snapshot = fresh(at + .3)
+            target = selected(snapshot)
             if (target is None or target["identity"] in tried or target["distance"] > fire_from
-                    or any(rock["identity"] == target["identity"] for rock in rocks)
-                    or target["resource"] is not None and target["resource"] not in resources):
+                    or any(rock["identity"] == target["identity"] for rock in rocks)):
+                continue
+            target = marker_read(target, snapshot.acquired_at)
+            if target["resource"] is not None and target["resource"] not in resources:
+                tried.append(target["identity"])
                 continue
             time.sleep(.4)  # the slots' stripes follow the new selection
             reach = reachable(idle)
