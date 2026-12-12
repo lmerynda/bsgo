@@ -22,7 +22,10 @@ val MINE_RESOURCES = listOf("Tylium", "Water", "Titanium")
 val FARM_TARGETS = listOf("Platforms", "Drones")
 
 /** A tap, as one POST: path and body. */
-data class Command(val path: String, val body: JSONObject, val doneText: String)
+data class Command(val path: String, val body: JSONObject, val doneText: String) {
+    /** A stop (a routine's, Stop everything, Stop movement): sent at once, never queued behind another command. */
+    val isStop: Boolean get() = body.optString("action") in setOf("stop", "stop_everything", "stop_movement")
+}
 
 /** Why a toggle can't start now, or null when it can (dock.html readiness()). */
 data class Readiness(val ok: Boolean, val why: String? = null, val running: Boolean = false)

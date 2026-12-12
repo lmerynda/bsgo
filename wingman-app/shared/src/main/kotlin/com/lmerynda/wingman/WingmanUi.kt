@@ -90,8 +90,6 @@ fun WingmanApp(platform: Platform, initialOrigin: String, screen: Screen, onScre
     var origin by remember { mutableStateOf(initialOrigin) }
     val client = remember(origin) { WingmanClient(origin) }
     var panel by remember { mutableStateOf(Panel.EMPTY) }
-    var notice by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
     var farmTargets by remember { mutableStateOf(platform.stringSet("farm", FARM_TARGETS.toSet())) }
     var farmKind by remember { mutableStateOf(runCatching { Mode.valueOf(platform.string("farm-kind", "GEMINO")) }.getOrDefault(Mode.GEMINO)) }
@@ -106,33 +104,20 @@ fun WingmanApp(platform: Platform, initialOrigin: String, screen: Screen, onScre
         }
     }
 
-    fun run(command: Command, then: (suspend () -> Unit)? = null) {
-        if (busy) return
-        busy = true
-        scope.launch {
-            val reply = client.send(command)
-            notice = when {
-                reply == null -> "No answer from Wingman. Tap Stop everything if anything may be moving."
-                reply.optBoolean("accepted", true) && !reply.has("error") -> command.doneText
-                else -> words(reply.optString("reason").ifEmpty { reply.optString("error") }) ?: "Refused."
-            }
-            if (reply?.optBoolean("accepted", true) == true) then?.invoke()
-            panel = client.panel()
-            busy = false
-        }
-    }
+    // Stops bypass the one-command-at-a-time gate (Sender): a Stop tap mid-command is never dropped.
+    val sender = remember(client) { Sender(scope, client::send) { panel = client.panel() } }
 
     val controller = Controller(
-        panel = panel, busy = busy, farmTargets = farmTargets,
+        panel = panel, busy = sender.busy, farmTargets = farmTargets,
         setFarmTargets = { farmTargets = it; platform.putStringSet("farm", it) },
-        notify = { notice = it },
-        run = { run(it) },
+        notify = { sender.notice = it },
+        run = sender::run,
         toggle = { t, mode ->
             val ready = readiness(panel, t, mode, farmTargets)
             when {
-                ready.running -> run(stopCommand(t.routine))
-                !ready.ok -> notice = ready.why ?: ""
-                else -> startCommand(panel, t, mode, farmTargets)?.let { run(it) } ?: run { notice = "Waiting for a still view. Stop the ship." }
+                ready.running -> sender.run(stopCommand(t.routine))
+                !ready.ok -> sender.notice = ready.why ?: ""
+                else -> startCommand(panel, t, mode, farmTargets)?.let { sender.run(it) } ?: run { sender.notice = "Waiting for a still view. Stop the ship." }
             }
         },
     )
@@ -163,7 +148,7 @@ fun WingmanApp(platform: Platform, initialOrigin: String, screen: Screen, onScre
     }
 
     Scaffold(
-        topBar = { TopArea(controller, notice, if (platform.hotkeys) hotkeyLine(dock) else null) { settingsOpen = true } },
+        topBar = { TopArea(controller, sender.notice,if (platform.hotkeys) hotkeyLine(dock) else null) { settingsOpen = true } },
         bottomBar = {
             NavigationBar {
                 Screen.entries.forEach { s ->
@@ -226,10 +211,11 @@ private fun TopArea(c: Controller, notice: String, hotkeys: String?, onSettings:
             // Always two lines tall, empty or not: a notice appearing must never move a button under a
             // finger (live 2026-11-29 a tap meant for Ammo restock landed on Auto-repair as it shifted).
             Text(notice, color = Color(0xFFE8D27A), fontSize = 13.sp, minLines = 2, maxLines = 2, modifier = Modifier.testTag("notice"))
+            // Never disabled: a stop goes out even while another command waits for its answer (Sender).
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { c.run(stopEverythingCommand()) }, Modifier.weight(1f).testTag("stop_everything"),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7A1E1E), contentColor = Color.White)) { Text("Stop everything") }
-                OutlinedButton(onClick = { c.run(stopMovementCommand()) }, Modifier.weight(1f)) { Text("Stop movement") }
+                OutlinedButton(onClick = { c.run(stopMovementCommand()) }, Modifier.weight(1f).testTag("stop_movement")) { Text("Stop movement") }
             }
             panel.connection?.let { step ->
                 FilledTonalButton(onClick = { c.run(step.command()) }, Modifier.fillMaxWidth().testTag("connection_step"), enabled = !c.busy) { Text(step.label) }

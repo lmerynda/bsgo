@@ -8,7 +8,8 @@ One Kotlin + Compose app in two shells, both speaking the dashboard's own HTTP A
   argument, and its dock follower keeps the window titled "BSGO Wingman" on the right edge beside the
   game. It replaced the Edge window that showed `dock.html`; that page still serves the browser.
 - `shared/`: everything else, compiled into both: the screens (`WingmanUi.kt`), the panel model
-  parsed at the boundary (`Panel.kt`), the commands (`Actions.kt`), the client (`WingmanClient.kt`)
+  parsed at the boundary (`Panel.kt`), the commands (`Actions.kt`), the sender (`Sender.kt`: one command
+  at a time, but a stop goes out at once, even mid-command), the client (`WingmanClient.kt`)
   and the decision-loop card (`Loop.kt`, dock.html's loop graphs in words). The shells only supply a
   `Platform`: settings storage, image decoding, and whether the dashboard's F8-F11 hotkeys are
   claimed (the PC panel does, as dock.html did; the phone has none).
