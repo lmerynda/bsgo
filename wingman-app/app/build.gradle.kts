@@ -38,5 +38,5 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2")
     // android.jar's org.json is a stub on the JVM; unit tests need the real one.
-    testImplementation("org.json:json:20240303")
+    testImplementation("org.json:json:20260814")
 }
