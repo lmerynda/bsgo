@@ -17,11 +17,11 @@ dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation("org.jetbrains.compose.material:material-icons-core:1.7.3")
-    implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.1")
     implementation("org.json:json:20260814")
-    implementation("net.java.dev.jna:jna-platform:5.17.0")
+    implementation("net.java.dev.jna:jna-platform:5.19.1")
     testImplementation("junit:junit:4.13.2")
 }
 
