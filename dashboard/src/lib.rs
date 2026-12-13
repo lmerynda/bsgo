@@ -22,6 +22,8 @@ pub mod hud_calibration;
 pub mod game_state;
 pub mod dialogs;
 pub mod squad_targets;
+pub mod recognition;
+pub mod mining_recognition;
 pub mod state;
 
 pub mod difflib;
