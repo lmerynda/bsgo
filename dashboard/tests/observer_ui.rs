@@ -1127,7 +1127,9 @@ struct CockpitRunner {
 impl Runner for CockpitRunner {
     fn run(&self, name: &str, args: RunArgs) -> Result<Value, Exception> {
         self.calls.lock().unwrap().push(name.into());
-        (args.on_delivery)(None, "injected");
+        let backend = bsgo::input::RecordingInputBackend::new(bsgo::input::BackendOptions::default()).unwrap();
+        let (down, _) = backend.press_key("Z", &bsgo::input::Context::default()).unwrap();
+        (args.on_delivery)(&down, "injected");
         self.entered.set();
         self.release.wait(Some(3.0));
         Ok(json!({"state": "blocked", "reason": "fixture_finished", "final_stop_observed": true,
