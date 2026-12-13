@@ -3,3 +3,7 @@ when	what	why	evidence	result
 2026-12-12	Reimplement Pillow resample/filters exactly	glyph scores compare to fixed thresholds	tests/pil_cv_parity.rs vs Pillow 13.0 / cv2 5.1 / numpy 2.5 on seeded inputs	all 7 parity tests equal (NEAREST needed Pillow accumulating step)
 2026-12-12	Rust fixtures::ensure writes the same .restored stamp as restore.py	one restore shared by both suites during the port	digest fc12067b equal from both	ok
 2026-12-12	cargo target outside the worktree during development (CARGO_TARGET_DIR on F:)	C: at 87%; launcher build goes to dashboard/target	df	ok
+2026-12-13	Merged wave 1 infra (21 modules)	parity tests per module	83 delegate tests; full suite green on merge a51bb55 (re-run by main)	merged
+2026-12-13	diagnostics.source_manifest hashes dashboard/src/*.rs instead of Python modules	Python sources are deleted at the end; calibration/data files keep their keys	infra report	accepted; test_large_hud port must expect the new keys
+2026-12-13	Fixed flaky Python test_ammo_restock (26% random failure)	defect found on the way	commit 002c9ec	fixed
+2026-12-13	Data files read at runtime (ammo-plate-digits.json etc.) must move with the Python deletion	include_str/paths point into bsgo_offline/	infra report	open: move to dashboard/assets in the removal commit
