@@ -1,0 +1,255 @@
+//! test_activities.py: the activity switcher's chain: stop what runs, change ship, then start or
+//! hand over to the user.
+
+use bsgo::activities::{ActivitySwitch, Client, switch};
+use bsgo::exception::Exception;
+use serde_json::{Map, Value, json};
+use std::sync::{Arc, Mutex};
+
+/// The dashboard's API as the switch drives it: what runs, starts, stops and their results.
+struct Dashboard {
+    owner: Mutex<Option<String>>,
+    sector: &'static str,
+    ship_change: &'static str,
+    travel: &'static str,
+    gear: &'static str,
+    calls: Mutex<Vec<(String, String, Value)>>,
+    last: Mutex<Map<String, Value>>,
+    gate: Option<Arc<(Mutex<bool>, std::sync::Condvar)>>,
+}
+
+impl Dashboard {
+    fn new() -> Dashboard {
+        Dashboard { owner: Mutex::new(None), sector: "51 BONAMIST", ship_change: "ship_changed", travel: "arrived",
+                    gear: "gear_changed", calls: Mutex::default(), last: Mutex::default(), gate: None }
+    }
+
+    fn in_sector(sector: &'static str) -> Dashboard {
+        Dashboard { sector, ..Dashboard::new() }
+    }
+
+    fn calls(&self) -> Vec<(String, String, Value)> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn routines(&self) -> Vec<String> {
+        self.calls().into_iter().map(|c| c.1).collect()
+    }
+}
+
+fn call(kind: &str, routine: &str, request: Value) -> (String, String, Value) {
+    (kind.into(), routine.into(), request)
+}
+
+impl Client for Dashboard {
+    fn running(&self) -> Result<Option<String>, Exception> {
+        Ok(self.owner.lock().unwrap().clone())
+    }
+
+    fn stop(&self, routine: &str) -> Result<Value, Exception> {
+        self.calls.lock().unwrap().push(call("stop", routine, Value::Null));
+        *self.owner.lock().unwrap() = None;
+        Ok(json!({"accepted": true, "reason": "stopping"}))
+    }
+
+    fn wait(&self, routine: &str, _seconds: f64) -> Result<Option<Value>, Exception> {
+        if let Some(gate) = &self.gate {
+            let (open, wake) = &**gate;
+            let guard = open.lock().unwrap();
+            let _ = wake.wait_timeout_while(guard, std::time::Duration::from_secs(5), |open| !*open).unwrap();
+        }
+        Ok(Some(match routine {
+            "travel" => {
+                let hops = if self.travel == "arrived" { json!([{"to": "MUNINN"}, {"to": "HATIR"}]) } else { json!([]) };
+                json!({"result": {"reason": null, "probe_evidence": {"reason": self.travel, "hops": hops}}})
+            }
+            "ship_change" => {
+                // As the panel reports it: the routine's own fields under probe_evidence.
+                let reason = if self.ship_change != "ship_changed" {
+                    self.ship_change // a failure stays a failure
+                } else if self.last.lock().unwrap().get("stay").is_some_and(|v| v == &json!(true)) {
+                    "ship_changed_docked"
+                } else {
+                    "ship_changed"
+                };
+                json!({"result": {"reason": reason, "sector": null, "probe_evidence": {"reason": reason, "sector": self.sector}}})
+            }
+            "gear_change" => json!({"result": {"reason": self.gear, "probe_evidence": {"reason": self.gear, "done": ["fill-W1"]}}}),
+            _ => json!({"state": "recorded"}),
+        }))
+    }
+
+    fn start(&self, routine: &str, request: Map<String, Value>) -> Result<Value, Exception> {
+        self.calls.lock().unwrap().push(call("start", routine, Value::Object(request.clone())));
+        *self.last.lock().unwrap() = request;
+        Ok(json!({"accepted": true, "reason": "arming"}))
+    }
+
+    fn jump(&self, sector: &str) -> Result<Value, Exception> {
+        self.calls.lock().unwrap().push(call("jump", sector, Value::Null));
+        Ok(json!({"accepted": true, "reason": "arrived", "sector": sector, "hops": [{"to": "MUNINN"}, {"to": sector}]}))
+    }
+}
+
+fn run(dashboard: &Dashboard, activity: &str) -> Map<String, Value> {
+    switch(dashboard, activity, None, 420.0, 900.0).unwrap()
+}
+
+fn outcome(out: &Map<String, Value>) -> (Value, Value) {
+    (out["accepted"].clone(), out["reason"].clone())
+}
+
+const W: [&str; 8] = ["W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8"];
+
+#[test]
+fn a_farm_moves_its_weapons_from_the_other_farm_ship_before_its_own_change() {
+    let dashboard = Dashboard::in_sector("227 GEMINO");
+    let out = run(&dashboard, "gemino_farm");
+    let calls = dashboard.calls();
+    let starts: Vec<(String, Value)> = calls.iter().map(|c| (c.1.clone(), c.2.get("ship").cloned().unwrap_or(Value::Null))).collect();
+    assert_eq!(starts, [("ship_change".into(), json!("Nidhogg")), ("gear_change".into(), json!("Nidhogg")),
+                        ("ship_change".into(), json!("Jormung")), ("gear_change".into(), json!("Jormung")),
+                        ("ship_change".into(), Value::Null)]);
+    assert_eq!(calls[4].2, json!({"ship": null, "undock": true}), "only undocks the commanded ship");
+    assert_eq!(calls[0].2["stay"], json!(true), "commanded and kept docked");
+    assert_eq!(calls[1].2["ops"], json!([{"clear": {"slots": W, "carry": "add"}}]));
+    let ops = calls[3].2["ops"].as_array().unwrap();
+    assert!(ops[1..ops.len() - 1].iter().all(|op| op["fill"]["carried"] == json!(true)), "only what the clear took out");
+    assert_eq!(ops[0], json!({"clear": {"slots": W}}), "its own weapons to the hold first, not carried");
+    let types: Vec<&Value> = ops[1..ops.len() - 1].iter().map(|op| &op["fill"]["type"]).collect();
+    assert_eq!(types, [&json!("Missile launchers"), &json!("Cannons")]);
+    assert_eq!(ops[ops.len() - 1], json!({"forget": {}}), "the carried set is forgotten only once filled");
+    assert_eq!(outcome(&out), (json!(true), json!("fly_to_the_spot")));
+}
+
+#[test]
+fn a_failed_command_starts_no_gear_step() {
+    let dashboard = Dashboard { ship_change: "ship_not_in_hangar", ..Dashboard::in_sector("227 GEMINO") };
+    let out = run(&dashboard, "gemino_farm");
+    assert_eq!(outcome(&out), (json!(false), json!("ship_not_in_hangar")));
+    assert_eq!(dashboard.routines(), ["ship_change"]);
+}
+
+#[test]
+fn a_gear_step_that_fails_ends_the_switch_before_undocking() {
+    let dashboard = Dashboard { gear: "install_dialog_not_shown", ..Dashboard::in_sector("227 GEMINO") };
+    let out = run(&dashboard, "gemino_farm");
+    assert_eq!(outcome(&out), (json!(false), json!("install_dialog_not_shown")));
+    assert_eq!(dashboard.routines(), ["ship_change", "gear_change"]);
+}
+
+#[test]
+fn mining_moves_no_gear() {
+    let dashboard = Dashboard::in_sector("HATIR");
+    run(&dashboard, "hatir_mining");
+    assert!(!dashboard.routines().contains(&"gear_change".to_string()));
+}
+
+#[test]
+fn a_platform_farm_stops_the_running_routine_changes_ship_and_asks_for_the_spot() {
+    let dashboard = Dashboard { owner: Mutex::new(Some("auto_mine".into())), ..Dashboard::new() };
+    let out = run(&dashboard, "bonamist_farm");
+    assert_eq!(dashboard.calls(), [call("stop", "auto_mine", Value::Null), call("start", "ship_change", json!({"ship": "Jormung"}))]);
+    assert_eq!(outcome(&out), (json!(true), json!("fly_to_the_spot")));
+    assert!(out["next"].as_str().unwrap().contains("F9"));
+}
+
+#[test]
+fn hatir_mining_in_hatir_starts_auto_mine_after_the_hel() {
+    let dashboard = Dashboard::in_sector("HATIR");
+    let out = run(&dashboard, "hatir_mining");
+    assert_eq!(dashboard.calls(), [call("start", "ship_change", json!({"ship": "Hel"})), call("start", "auto_mine", json!({}))]);
+    assert_eq!(out["accepted"], json!(true));
+}
+
+#[test]
+fn another_sector_changes_ship_here_first_then_jumps_there_and_starts() {
+    // The user: where there is an outpost, change ship first; then the jumps.
+    let dashboard = Dashboard::in_sector("51 BONAMIST");
+    let out = run(&dashboard, "hatir_mining");
+    assert_eq!(dashboard.calls(), [call("start", "ship_change", json!({"ship": "Hel"})),
+                                   call("start", "travel", json!({"sector": "HATIR"})), call("start", "auto_mine", json!({}))]);
+    assert_eq!(out["accepted"], json!(true));
+    assert!(out["steps"].as_array().unwrap().contains(&json!({"travelled": "arrived", "hops": ["MUNINN", "HATIR"]})));
+}
+
+#[test]
+fn exrun_mining_jumps_there_in_the_hel_and_mines() {
+    let dashboard = Dashboard::in_sector("HATIR");
+    let out = run(&dashboard, "exrun_mining");
+    assert_eq!(dashboard.calls(), [call("start", "ship_change", json!({"ship": "Hel"})),
+                                   call("start", "travel", json!({"sector": "276 EXRUN"})), call("start", "auto_mine", json!({}))]);
+    assert_eq!(out["accepted"], json!(true));
+}
+
+#[test]
+fn a_failed_jump_ends_the_switch_before_any_routine_starts() {
+    let dashboard = Dashboard { travel: "no_route", ..Dashboard::in_sector("51 BONAMIST") };
+    let out = run(&dashboard, "hatir_mining");
+    assert_eq!(outcome(&out), (json!(false), json!("no_route")));
+    assert!(!dashboard.calls().contains(&call("start", "auto_mine", json!({}))));
+}
+
+#[test]
+fn a_failed_ship_change_ends_the_switch_with_its_cause() {
+    let dashboard = Dashboard { ship_change: "dock_not_offered", ..Dashboard::new() };
+    let out = run(&dashboard, "bonamist_farm");
+    assert_eq!(outcome(&out), (json!(false), json!("dock_not_offered")));
+}
+
+fn settled(switcher: &ActivitySwitch) -> Map<String, Value> {
+    for _ in 0..100 {
+        if switcher.snapshot()["running"] != json!(true) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    switcher.snapshot()
+}
+
+#[test]
+fn the_dashboard_runs_one_switch_at_a_time_and_refuses_unknown_activities() {
+    let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+    let held = gate.clone();
+    let switcher = ActivitySwitch::new(Arc::new(move || Arc::new(Dashboard { gate: Some(held.clone()), ..Dashboard::new() }) as Arc<dyn Client>));
+    assert_eq!(switcher.begin(Some("nowhere"), None)["reason"], json!("unknown_activity"));
+    assert_eq!(switcher.begin(Some("bonamist_farm"), None)["accepted"], json!(true));
+    assert_eq!(switcher.begin(Some("hatir_mining"), None)["reason"], json!("switch_in_progress"));
+    *gate.0.lock().unwrap() = true;
+    gate.1.notify_all();
+    let state = settled(&switcher);
+    assert_eq!(state["outcome"]["reason"], json!("fly_to_the_spot"));
+    assert_eq!(state["activities"]["hatir_mining"], json!("Hatir asteroid farm"));
+    assert!(state["sectors"].as_array().unwrap().contains(&json!("51 BONAMIST")));
+}
+
+#[test]
+fn the_panels_jump_runs_the_hops_alone() {
+    let dashboard = Arc::new(Dashboard::new());
+    let shared = dashboard.clone();
+    let switcher = ActivitySwitch::new(Arc::new(move || shared.clone() as Arc<dyn Client>));
+    assert_eq!(switcher.begin(None, Some("NOWHERE"))["reason"], json!("unknown_sector"));
+    assert_eq!(switcher.begin(None, Some("HATIR"))["reason"], json!("jumping"));
+    let state = settled(&switcher);
+    assert_eq!(dashboard.calls(), [call("jump", "HATIR", Value::Null)], "no ship change, no routine");
+    assert_eq!(state["outcome"]["steps"], json!([{"travelled": "arrived", "hops": ["MUNINN", "HATIR"]}]));
+}
+
+#[test]
+fn a_client_error_ends_the_switch_with_its_kind_and_message() {
+    struct Down;
+    impl Client for Down {
+        fn running(&self) -> Result<Option<String>, Exception> {
+            Err(Exception::new("URLError", "<urlopen error [WinError 10061] refused>"))
+        }
+        fn stop(&self, _: &str) -> Result<Value, Exception> { unreachable!() }
+        fn wait(&self, _: &str, _: f64) -> Result<Option<Value>, Exception> { unreachable!() }
+        fn start(&self, _: &str, _: Map<String, Value>) -> Result<Value, Exception> { unreachable!() }
+        fn jump(&self, _: &str) -> Result<Value, Exception> { unreachable!() }
+    }
+    let switcher = ActivitySwitch::new(Arc::new(|| Arc::new(Down) as Arc<dyn Client>));
+    assert_eq!(switcher.begin(Some("hatir_mining"), None)["accepted"], json!(true));
+    let state = settled(&switcher);
+    assert_eq!(state["outcome"], json!({"accepted": false, "reason": "URLError: <urlopen error [WinError 10061] refused>"}));
+    assert_eq!(state["steps"], json!([]), "no steps were taken");
+}

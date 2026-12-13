@@ -85,4 +85,5 @@ pub mod program;
 pub mod ship;
 pub mod npc_fight;
 pub mod mining;
+pub mod activities;
 pub mod station;
