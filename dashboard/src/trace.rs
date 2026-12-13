@@ -479,7 +479,7 @@ mod tests {
         assert!(!journal.submit(&json!([1])), "not a dictionary");
         assert!(!journal.submit(&json!({"blob": "x".repeat(300)})), "over the event limit");
         assert!(journal.submit(&json!({"event": "last"})));
-        assert_eq!(journal.close(5.0), Ok(true));
+        assert_eq!(journal.close(60.0), Ok(true), "writer finishes 13 events; 60 s because a loaded machine once took over 5 s");
         let stats = journal.stats();
         assert_eq!((stats["submitted"].clone(), stats["accepted"].clone(), stats["written"].clone(), stats["dropped"].clone()),
                    (json!(15), json!(13), json!(13), json!(2)));
