@@ -1,0 +1,2904 @@
+{
+ "cases": [
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov13-ammo-1552-firing.png",
+   "scale": 0.8482,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov13-ammo-1552-firing.png",
+   "scale": 0.8655,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": true,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": true,
+     "in_arc": false,
+     "reach": true
+    },
+    "4": {
+     "active": true,
+     "in_arc": true,
+     "reach": true
+    },
+    "5": {
+     "active": true,
+     "in_arc": true,
+     "reach": true
+    },
+    "6": {
+     "active": true,
+     "in_arc": true,
+     "reach": true
+    },
+    "7": {
+     "active": true,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    7689,
+    1552,
+    1552,
+    1552,
+    1552,
+    1552,
+    1552,
+    7689
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov13-ammo-1552-firing.png",
+   "scale": 0.8828,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "7": {
+     "active": true,
+     "in_arc": true,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    768,
+    155,
+    null,
+    null,
+    null,
+    null,
+    1552,
+    7689
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov13-ammo-1552-firing.png",
+   "scale": 0.5,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov13-ammo-1552-firing.png",
+   "scale": 1.3,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov13-ammo-3026-idle.png",
+   "scale": 0.8482,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov13-ammo-3026-idle.png",
+   "scale": 0.8655,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    7691,
+    3026,
+    3026,
+    3026,
+    3026,
+    3026,
+    3026,
+    7691
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov13-ammo-3026-idle.png",
+   "scale": 0.8828,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    7691,
+    302,
+    null,
+    null,
+    null,
+    null,
+    3026,
+    7691
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov13-ammo-3026-idle.png",
+   "scale": 0.5,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov13-ammo-3026-idle.png",
+   "scale": 1.3,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-751-no-panel.png",
+   "scale": 0.8482,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-751-no-panel.png",
+   "scale": 0.8655,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": true,
+     "in_arc": true,
+     "reach": true
+    },
+    "3": {
+     "active": true,
+     "in_arc": true,
+     "reach": true
+    },
+    "4": {
+     "active": true,
+     "in_arc": true,
+     "reach": true
+    },
+    "5": {
+     "active": true,
+     "in_arc": true,
+     "reach": true
+    },
+    "6": {
+     "active": true,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": true,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    7683,
+    751,
+    751,
+    751,
+    751,
+    751,
+    751,
+    7683
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-751-no-panel.png",
+   "scale": 0.8828,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": true,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    768,
+    751,
+    null,
+    null,
+    null,
+    null,
+    751,
+    7683
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-751-no-panel.png",
+   "scale": 0.5,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": true,
+     "reach": false
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-751-no-panel.png",
+   "scale": 1.3,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-panel-bought-666.png",
+   "scale": 0.8482,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "4": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-panel-bought-666.png",
+   "scale": 0.8655,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    7683,
+    666,
+    666,
+    null,
+    null,
+    666,
+    666,
+    7683
+   ],
+   "panel_open": true,
+   "buy_ready": true
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-panel-bought-666.png",
+   "scale": 0.8828,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    768,
+    66,
+    null,
+    null,
+    null,
+    null,
+    666,
+    7683
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-panel-bought-666.png",
+   "scale": 0.5,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-panel-bought-666.png",
+   "scale": 1.3,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-panel-open.png",
+   "scale": 0.8482,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "4": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-panel-open.png",
+   "scale": 0.8655,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    7683,
+    646,
+    646,
+    null,
+    null,
+    646,
+    646,
+    7683
+   ],
+   "panel_open": true,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-panel-open.png",
+   "scale": 0.8828,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    768,
+    64,
+    null,
+    null,
+    null,
+    null,
+    646,
+    7683
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-panel-open.png",
+   "scale": 0.5,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-panel-open.png",
+   "scale": 1.3,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-panel-standard-646.png",
+   "scale": 0.8482,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "4": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-panel-standard-646.png",
+   "scale": 0.8655,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    7683,
+    646,
+    646,
+    null,
+    null,
+    646,
+    646,
+    7683
+   ],
+   "panel_open": true,
+   "buy_ready": true
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-panel-standard-646.png",
+   "scale": 0.8828,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    768,
+    64,
+    null,
+    null,
+    null,
+    null,
+    646,
+    7683
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-panel-standard-646.png",
+   "scale": 0.5,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/ammo/nov14-ammo-panel-standard-646.png",
+   "scale": 1.3,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-drone-markers.png",
+   "scale": 1.113,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-drone-markers.png",
+   "scale": 1.1357,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-drone-markers.png",
+   "scale": 1.1584,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-drone-markers.png",
+   "scale": 0.5,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-drone-markers.png",
+   "scale": 1.3,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-no-target.png",
+   "scale": 1.113,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-no-target.png",
+   "scale": 1.1357,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-no-target.png",
+   "scale": 1.1584,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-no-target.png",
+   "scale": 0.5,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "5": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-no-target.png",
+   "scale": 1.3,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-platform-selected.png",
+   "scale": 1.113,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "6": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-platform-selected.png",
+   "scale": 1.1357,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "6": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-platform-selected.png",
+   "scale": 1.1584,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-platform-selected.png",
+   "scale": 0.5,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "5": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-platform-selected.png",
+   "scale": 1.3,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-platform-slot6-on.png",
+   "scale": 1.113,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "6": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-platform-slot6-on.png",
+   "scale": 1.1357,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "6": {
+     "active": true,
+     "in_arc": true,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-platform-slot6-on.png",
+   "scale": 1.1584,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "3": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "5": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "6": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-platform-slot6-on.png",
+   "scale": 0.5,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": false,
+     "reach": false
+    },
+    "5": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  },
+  {
+   "frame": "tools/offline-bot/tests/fixtures/hud_scale/oct29-windowed-platform-slot6-on.png",
+   "scale": 1.3,
+   "slots": {
+    "1": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "2": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "3": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "4": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "5": {
+     "active": false,
+     "in_arc": true,
+     "reach": true
+    },
+    "6": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "7": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    },
+    "8": {
+     "active": false,
+     "in_arc": false,
+     "reach": true
+    }
+   },
+   "ammo": [
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   "panel_open": false,
+   "buy_ready": false
+  }
+ ]
+}

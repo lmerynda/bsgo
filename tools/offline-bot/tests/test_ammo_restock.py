@@ -128,7 +128,7 @@ class RestockTests(unittest.TestCase):
     def test_buy_clicks_come_six_or_seven_a_second_and_never_twice_alike(self):
         game = GamePanel(ammo=250)
         _, _, gaps = self.restock(game)
-        clicks = [g for g in gaps if g < .25]  # the gaps after buy clicks (settles and reads are longer)
+        clicks = [g for g in gaps if g not in (.8, .25)]  # the gaps after buy clicks: not the settles or the reads
         self.assertEqual(len(clicks), 100)
         self.assertTrue(1 / 7.5 < sum(clicks) / len(clicks) < 1 / 5.5, sum(clicks) / len(clicks))
         self.assertGreater(len(set(clicks)), 90)

@@ -1,0 +1,230 @@
+{
+ "run_id": "ffd4f3a9740f4adda4d2e5717dc4ff60",
+ "events": [
+  {
+   "journal_sequence": 1,
+   "recorded_at": 650856.703,
+   "payload": {
+    "event": "tick",
+    "index": 0,
+    "name": "Ärger ok",
+    "at": 0.0
+   }
+  },
+  {
+   "journal_sequence": 2,
+   "recorded_at": 650856.703,
+   "payload": {
+    "event": "tick",
+    "index": 1,
+    "name": "Ärger ok",
+    "at": 0.25
+   }
+  },
+  {
+   "journal_sequence": 3,
+   "recorded_at": 650856.703,
+   "payload": {
+    "event": "tick",
+    "index": 2,
+    "name": "Ärger ok",
+    "at": 0.5
+   }
+  },
+  {
+   "journal_sequence": 4,
+   "recorded_at": 650856.703,
+   "payload": {
+    "event": "tick",
+    "index": 3,
+    "name": "Ärger ok",
+    "at": 0.75
+   }
+  },
+  {
+   "journal_sequence": 5,
+   "recorded_at": 650856.703,
+   "payload": {
+    "event": "tick",
+    "index": 4,
+    "name": "Ärger ok",
+    "at": 1.0
+   }
+  },
+  {
+   "journal_sequence": 6,
+   "recorded_at": 650856.703,
+   "payload": {
+    "event": "tick",
+    "index": 5,
+    "name": "Ärger ok",
+    "at": 1.25
+   }
+  },
+  {
+   "journal_sequence": 7,
+   "recorded_at": 650856.703,
+   "payload": {
+    "event": "tick",
+    "index": 6,
+    "name": "Ärger ok",
+    "at": 1.5
+   }
+  },
+  {
+   "journal_sequence": 8,
+   "recorded_at": 650856.703,
+   "payload": {
+    "event": "tick",
+    "index": 7,
+    "name": "Ärger ok",
+    "at": 1.75
+   }
+  },
+  {
+   "journal_sequence": 9,
+   "recorded_at": 650856.703,
+   "payload": {
+    "event": "tick",
+    "index": 8,
+    "name": "Ärger ok",
+    "at": 2.0
+   }
+  },
+  {
+   "journal_sequence": 10,
+   "recorded_at": 650856.703,
+   "payload": {
+    "event": "tick",
+    "index": 9,
+    "name": "Ärger ok",
+    "at": 2.25
+   }
+  },
+  {
+   "journal_sequence": 11,
+   "recorded_at": 650856.703,
+   "payload": {
+    "event": "tick",
+    "index": 10,
+    "name": "Ärger ok",
+    "at": 2.5
+   }
+  },
+  {
+   "journal_sequence": 12,
+   "recorded_at": 650856.703,
+   "payload": {
+    "event": "tick",
+    "index": 11,
+    "name": "Ärger ok",
+    "at": 2.75
+   }
+  },
+  {
+   "journal_sequence": 15,
+   "recorded_at": 650856.703,
+   "payload": {
+    "event": "last",
+    "nested": {
+     "list": [
+      1,
+      2.5,
+      null,
+      true
+     ]
+    }
+   }
+  }
+ ],
+ "manifests": {
+  "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-package-000001.zip": {
+   "format_version": 1,
+   "run_id": "ffd4f3a9740f4adda4d2e5717dc4ff60",
+   "package_index": 1,
+   "event_count": 5,
+   "first_journal_sequence": 1,
+   "last_journal_sequence": 5,
+   "segments": [
+    {
+     "name": "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000001.jsonl",
+     "bytes": 227
+    },
+    {
+     "name": "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000002.jsonl",
+     "bytes": 227
+    },
+    {
+     "name": "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000003.jsonl",
+     "bytes": 113
+    }
+   ]
+  },
+  "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-package-000002.zip": {
+   "format_version": 1,
+   "run_id": "ffd4f3a9740f4adda4d2e5717dc4ff60",
+   "package_index": 2,
+   "event_count": 5,
+   "first_journal_sequence": 6,
+   "last_journal_sequence": 10,
+   "segments": [
+    {
+     "name": "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000004.jsonl",
+     "bytes": 227
+    },
+    {
+     "name": "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000005.jsonl",
+     "bytes": 227
+    },
+    {
+     "name": "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000006.jsonl",
+     "bytes": 115
+    }
+   ]
+  }
+ },
+ "files": [
+  "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000007.jsonl",
+  "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000008.jsonl",
+  "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-package-000001.zip",
+  "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-package-000002.zip",
+  "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-summary.json"
+ ],
+ "stats": {
+  "run_id": "ffd4f3a9740f4adda4d2e5717dc4ff60",
+  "submitted": 15,
+  "accepted": 13,
+  "written": 13,
+  "dropped": 2,
+  "unwritten": 0,
+  "pending": 0,
+  "queue_capacity": 64000,
+  "max_file_bytes": 300,
+  "closed": true,
+  "write_complete": false,
+  "error": null,
+  "segments": [
+   "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000001.jsonl",
+   "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000002.jsonl",
+   "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000003.jsonl",
+   "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000004.jsonl",
+   "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000005.jsonl",
+   "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000006.jsonl",
+   "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000007.jsonl",
+   "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000008.jsonl"
+  ],
+  "segments_scope": "recent_segment_names",
+  "segment_count": 8,
+  "first_segment": "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000001.jsonl",
+  "last_segment": "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000008.jsonl",
+  "package_capacity": 5,
+  "active_package_events": 3,
+  "archive_count": 2,
+  "archived_events": 10,
+  "archives": [
+   "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-package-000001.zip",
+   "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-package-000002.zip"
+  ],
+  "archives_scope": "recent_archive_names"
+ }
+}

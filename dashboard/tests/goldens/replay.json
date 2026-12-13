@@ -1,0 +1,347 @@
+{
+ "manifest": {
+  "version": 1,
+  "rows": [
+   {
+    "id": "run-b-00",
+    "kind": "real_capture",
+    "source_run": "run-b",
+    "source": "shot-10.png",
+    "file": "frames/run-b/shot-10.png",
+    "expected": {}
+   },
+   {
+    "id": "run-b-01",
+    "kind": "real_capture",
+    "source_run": "run-b",
+    "source": "shot-9.png",
+    "file": "frames/run-b/shot-9.png",
+    "expected": {
+     "speed": 3
+    }
+   },
+   {
+    "id": "run-b-02",
+    "kind": "real_capture",
+    "source_run": "run-b",
+    "source": "shot-009b.png",
+    "file": "frames/run-b/shot-009b.png",
+    "expected": {}
+   },
+   {
+    "id": "run-b-03",
+    "kind": "real_capture",
+    "source_run": "run-b",
+    "source": "Shot-1.png",
+    "file": "frames/run-b/Shot-1.png",
+    "expected": {
+     "speed": 3
+    }
+   },
+   {
+    "id": "run-a-00",
+    "kind": "real_capture",
+    "source_run": "run-a",
+    "source": "frame-2x10.png",
+    "file": "frames/run-a/frame-2x10.png",
+    "expected": {}
+   },
+   {
+    "id": "run-a-01",
+    "kind": "real_capture",
+    "source_run": "run-a",
+    "source": "frame-2x9.png",
+    "file": "frames/run-a/frame-2x9.png",
+    "expected": {
+     "speed": 3
+    }
+   },
+   {
+    "id": "run-a-02",
+    "kind": "real_capture",
+    "source_run": "run-a",
+    "source": "frame-.png",
+    "file": "frames/run-a/frame-.png",
+    "expected": {}
+   },
+   {
+    "id": "run-a-03",
+    "kind": "real_capture",
+    "source_run": "run-a",
+    "source": "frame-09.png",
+    "file": "frames/run-a/frame-09.png",
+    "expected": {
+     "speed": 3
+    }
+   },
+   {
+    "id": "run-c-00",
+    "kind": "real_capture",
+    "source_run": "run-c",
+    "source": "only.png",
+    "file": "frames/run-c/only.png",
+    "expected": {}
+   },
+   {
+    "id": "synthetic-1",
+    "kind": "synthetic",
+    "source_run": "run-a",
+    "source": "x.png",
+    "file": "x.png"
+   },
+   {
+    "id": "run-d-00",
+    "kind": "real_capture",
+    "source_run": "run-d",
+    "source": "escape.png",
+    "file": "../outside.png",
+    "expected": null
+   },
+   {
+    "id": "run-a-dup",
+    "kind": "real_capture",
+    "source_run": "run-a",
+    "source": "frame-9.png",
+    "file": "frames/./run-a/sub/../frame-9.png",
+    "expected": 0
+   }
+  ]
+ },
+ "cases": [
+  {
+   "source_run": null,
+   "limit": null,
+   "labeled_only": false,
+   "samples": [
+    {
+     "file": "frames/run-a/frame-2x9.png",
+     "acquisition_sequence": 1,
+     "session_epoch": 4,
+     "layout": "original",
+     "acquired_at": 101.0,
+     "source_id": "frame-2x9.png",
+     "window_id": "saved:replay"
+    },
+    {
+     "file": "frames/run-a/frame-2x10.png",
+     "acquisition_sequence": 2,
+     "session_epoch": 4,
+     "layout": "original",
+     "acquired_at": 103.0,
+     "source_id": "frame-2x10.png",
+     "window_id": "saved:replay"
+    },
+    {
+     "file": "frames/run-a/frame-09.png",
+     "acquisition_sequence": 3,
+     "session_epoch": 4,
+     "layout": "original",
+     "acquired_at": 105.0,
+     "source_id": "frame-09.png",
+     "window_id": "saved:replay"
+    },
+    {
+     "file": "frames/run-a/frame-9.png",
+     "acquisition_sequence": 4,
+     "session_epoch": 4,
+     "layout": "original",
+     "acquired_at": 107.0,
+     "source_id": "frame-9.png",
+     "window_id": "saved:replay"
+    },
+    {
+     "file": "frames/run-a/frame-.png",
+     "acquisition_sequence": 5,
+     "session_epoch": 4,
+     "layout": "original",
+     "acquired_at": 109.0,
+     "source_id": "frame-.png",
+     "window_id": "saved:replay"
+    },
+    {
+     "file": "frames/run-b/Shot-1.png",
+     "acquisition_sequence": 6,
+     "session_epoch": 5,
+     "layout": "original",
+     "acquired_at": 111.0,
+     "source_id": "Shot-1.png",
+     "window_id": "saved:replay"
+    },
+    {
+     "file": "frames/run-b/shot-9.png",
+     "acquisition_sequence": 7,
+     "session_epoch": 5,
+     "layout": "original",
+     "acquired_at": 113.0,
+     "source_id": "shot-9.png",
+     "window_id": "saved:replay"
+    },
+    {
+     "file": "frames/run-b/shot-009b.png",
+     "acquisition_sequence": 8,
+     "session_epoch": 5,
+     "layout": "original",
+     "acquired_at": 115.0,
+     "source_id": "shot-009b.png",
+     "window_id": "saved:replay"
+    },
+    {
+     "file": "frames/run-b/shot-10.png",
+     "acquisition_sequence": 9,
+     "session_epoch": 5,
+     "layout": "original",
+     "acquired_at": 117.0,
+     "source_id": "shot-10.png",
+     "window_id": "saved:replay"
+    },
+    {
+     "file": "frames/run-c/only.png",
+     "acquisition_sequence": 10,
+     "session_epoch": 6,
+     "layout": "original",
+     "acquired_at": 119.0,
+     "source_id": "only.png",
+     "window_id": "saved:replay"
+    },
+    {
+     "error": "Replay frame path escapes frozen corpus"
+    }
+   ]
+  },
+  {
+   "source_run": "run-a",
+   "limit": null,
+   "labeled_only": false,
+   "samples": [
+    {
+     "file": "frames/run-a/frame-2x9.png",
+     "acquisition_sequence": 1,
+     "session_epoch": 4,
+     "layout": "original",
+     "acquired_at": 101.0,
+     "source_id": "frame-2x9.png",
+     "window_id": "saved:replay"
+    },
+    {
+     "file": "frames/run-a/frame-2x10.png",
+     "acquisition_sequence": 2,
+     "session_epoch": 4,
+     "layout": "original",
+     "acquired_at": 103.0,
+     "source_id": "frame-2x10.png",
+     "window_id": "saved:replay"
+    },
+    {
+     "file": "frames/run-a/frame-09.png",
+     "acquisition_sequence": 3,
+     "session_epoch": 4,
+     "layout": "original",
+     "acquired_at": 105.0,
+     "source_id": "frame-09.png",
+     "window_id": "saved:replay"
+    },
+    {
+     "file": "frames/run-a/frame-9.png",
+     "acquisition_sequence": 4,
+     "session_epoch": 4,
+     "layout": "original",
+     "acquired_at": 107.0,
+     "source_id": "frame-9.png",
+     "window_id": "saved:replay"
+    },
+    {
+     "file": "frames/run-a/frame-.png",
+     "acquisition_sequence": 5,
+     "session_epoch": 4,
+     "layout": "original",
+     "acquired_at": 109.0,
+     "source_id": "frame-.png",
+     "window_id": "saved:replay"
+    }
+   ]
+  },
+  {
+   "source_run": null,
+   "limit": 3,
+   "labeled_only": false,
+   "samples": [
+    {
+     "file": "frames/run-a/frame-2x9.png",
+     "acquisition_sequence": 1,
+     "session_epoch": 4,
+     "layout": "original",
+     "acquired_at": 101.0,
+     "source_id": "frame-2x9.png",
+     "window_id": "saved:replay"
+    },
+    {
+     "file": "frames/run-a/frame-2x10.png",
+     "acquisition_sequence": 2,
+     "session_epoch": 4,
+     "layout": "original",
+     "acquired_at": 103.0,
+     "source_id": "frame-2x10.png",
+     "window_id": "saved:replay"
+    },
+    {
+     "file": "frames/run-a/frame-09.png",
+     "acquisition_sequence": 3,
+     "session_epoch": 4,
+     "layout": "original",
+     "acquired_at": 105.0,
+     "source_id": "frame-09.png",
+     "window_id": "saved:replay"
+    }
+   ]
+  },
+  {
+   "source_run": null,
+   "limit": null,
+   "labeled_only": true,
+   "samples": [
+    {
+     "file": "frames/run-a/frame-2x9.png",
+     "acquisition_sequence": 1,
+     "session_epoch": 4,
+     "layout": "original",
+     "acquired_at": 101.0,
+     "source_id": "frame-2x9.png",
+     "window_id": "saved:replay"
+    },
+    {
+     "file": "frames/run-a/frame-09.png",
+     "acquisition_sequence": 2,
+     "session_epoch": 4,
+     "layout": "original",
+     "acquired_at": 103.0,
+     "source_id": "frame-09.png",
+     "window_id": "saved:replay"
+    },
+    {
+     "file": "frames/run-b/Shot-1.png",
+     "acquisition_sequence": 3,
+     "session_epoch": 5,
+     "layout": "original",
+     "acquired_at": 105.0,
+     "source_id": "Shot-1.png",
+     "window_id": "saved:replay"
+    },
+    {
+     "file": "frames/run-b/shot-9.png",
+     "acquisition_sequence": 4,
+     "session_epoch": 5,
+     "layout": "original",
+     "acquired_at": 107.0,
+     "source_id": "shot-9.png",
+     "window_id": "saved:replay"
+    }
+   ]
+  },
+  {
+   "source_run": "missing",
+   "limit": null,
+   "labeled_only": false,
+   "error": "No replay frames for source run 'missing'"
+  }
+ ]
+}

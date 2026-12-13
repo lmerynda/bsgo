@@ -1,0 +1,1658 @@
+{
+ "steps": [
+  {
+   "step": "approach",
+   "at": 10.25,
+   "status": {
+    "action_id": "1:approach",
+    "state": "requested",
+    "at": 10.25,
+    "reason": "recorded_request",
+    "request_sequences": [
+     1,
+     2
+    ]
+   }
+  },
+  {
+   "step": "approach down",
+   "at": 10.25,
+   "allowed": true,
+   "sequence": 1,
+   "kind": "key_down",
+   "key": "PageUp",
+   "outcome": "injected"
+  },
+  {
+   "step": "approach up",
+   "at": 10.5,
+   "allowed": true,
+   "sequence": 2,
+   "kind": "key_up",
+   "key": "PageUp",
+   "outcome": "received"
+  },
+  {
+   "step": "approach down again",
+   "at": 10.5,
+   "allowed": false,
+   "sequence": 1,
+   "kind": "key_down",
+   "key": "PageUp",
+   "outcome": null
+  },
+  {
+   "step": "approach repeated",
+   "at": 10.5,
+   "status": {
+    "action_id": "1:approach",
+    "state": "dispatched",
+    "at": 10.25,
+    "reason": "injected",
+    "request_sequences": [
+     1,
+     2
+    ]
+   }
+  },
+  {
+   "step": "approach collision",
+   "at": 10.5,
+   "status": {
+    "action_id": "1:approach",
+    "state": "rejected",
+    "at": 10.5,
+    "reason": "action_id_collision",
+    "request_sequences": []
+   }
+  },
+  {
+   "step": "bad prefix",
+   "at": 10.5,
+   "status": {
+    "action_id": "2:idle",
+    "state": "rejected",
+    "at": 10.5,
+    "reason": "action_generation_prefix",
+    "request_sequences": []
+   }
+  },
+  {
+   "step": "too far",
+   "at": 10.5,
+   "status": {
+    "action_id": "1:far",
+    "state": "rejected",
+    "at": 10.5,
+    "reason": "approach_start_distance_changed",
+    "request_sequences": []
+   }
+  },
+  {
+   "step": "expired",
+   "at": 10.5,
+   "status": {
+    "action_id": "1:old",
+    "state": "expired",
+    "at": 10.5,
+    "reason": "action_expired",
+    "request_sequences": []
+   }
+  },
+  {
+   "step": "permission",
+   "at": 10.5,
+   "status": {
+    "action_id": "1:denied",
+    "state": "rejected",
+    "at": 10.5,
+    "reason": "idle_throttle",
+    "request_sequences": []
+   }
+  },
+  {
+   "step": "scan on track",
+   "at": 10.5,
+   "status": {
+    "action_id": "1:scan",
+    "state": "requested",
+    "at": 10.5,
+    "reason": "recorded_request",
+    "request_sequences": [
+     3,
+     4
+    ]
+   }
+  },
+  {
+   "step": "scan down after selection changed",
+   "at": 10.75,
+   "allowed": false,
+   "sequence": 3,
+   "kind": "key_down",
+   "key": "S",
+   "outcome": null
+  },
+  {
+   "step": "wrong track",
+   "at": 10.75,
+   "status": {
+    "action_id": "1:scan2",
+    "state": "rejected",
+    "at": 10.75,
+    "reason": "selection_dependency_changed",
+    "request_sequences": []
+   }
+  },
+  {
+   "step": "mining while moving",
+   "at": 11.0,
+   "status": {
+    "action_id": "1:mine-moving",
+    "state": "rejected",
+    "at": 11.0,
+    "reason": "mining_requires_stop",
+    "request_sequences": []
+   }
+  },
+  {
+   "step": "scan while moving",
+   "at": 11.0,
+   "status": {
+    "action_id": "1:scan-moving",
+    "state": "rejected",
+    "at": 11.0,
+    "reason": "scan_requires_stop",
+    "request_sequences": []
+   }
+  },
+  {
+   "step": "throttle while moving",
+   "at": 11.0,
+   "status": {
+    "action_id": "1:go-moving",
+    "state": "rejected",
+    "at": 11.0,
+    "reason": "approach_requires_stop",
+    "request_sequences": []
+   }
+  },
+  {
+   "step": "ownership lost",
+   "at": 11.25,
+   "status": {
+    "action_id": "1:owned",
+    "state": "rejected",
+    "at": 11.25,
+    "reason": "ownership_lost",
+    "request_sequences": []
+   }
+  },
+  {
+   "step": "legacy without owned",
+   "at": 11.5,
+   "status": {
+    "action_id": "1:legacy",
+    "state": "requested",
+    "at": 11.5,
+    "reason": "recorded_request",
+    "request_sequences": [
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "step": "synthetic key on a real window",
+   "at": 11.5,
+   "status": {
+    "action_id": "1:scan-real",
+    "state": "rejected",
+    "at": 11.5,
+    "reason": "synthetic_binding_on_other_surface",
+    "request_sequences": []
+   }
+  },
+  {
+   "step": "missing binding",
+   "at": 11.5,
+   "status": {
+    "action_id": "1:none",
+    "state": "rejected",
+    "at": 11.5,
+    "reason": "missing_binding",
+    "request_sequences": []
+   }
+  },
+  {
+   "step": "mine",
+   "at": 11.75,
+   "status": {
+    "action_id": "1:mine",
+    "state": "requested",
+    "at": 11.75,
+    "reason": "recorded_request",
+    "request_sequences": [
+     7
+    ]
+   }
+  },
+  {
+   "step": "idle",
+   "at": 11.75,
+   "status": {
+    "action_id": "1:idle",
+    "state": "requested",
+    "at": 11.75,
+    "reason": "recorded_request",
+    "request_sequences": [
+     8,
+     9
+    ]
+   }
+  },
+  {
+   "step": "idle down dropped",
+   "at": 11.75,
+   "allowed": true,
+   "sequence": 8,
+   "kind": "key_down",
+   "key": "PageDown",
+   "outcome": "dropped"
+  },
+  {
+   "step": "cancel",
+   "at": 12.0,
+   "statuses": [
+    {
+     "action_id": "1:approach",
+     "state": "dispatched",
+     "at": 10.25,
+     "reason": "injected",
+     "request_sequences": [
+      1,
+      2
+     ]
+    },
+    {
+     "action_id": "1:far",
+     "state": "rejected",
+     "at": 10.5,
+     "reason": "approach_start_distance_changed",
+     "request_sequences": []
+    },
+    {
+     "action_id": "1:old",
+     "state": "expired",
+     "at": 10.5,
+     "reason": "action_expired",
+     "request_sequences": []
+    },
+    {
+     "action_id": "1:denied",
+     "state": "rejected",
+     "at": 10.5,
+     "reason": "idle_throttle",
+     "request_sequences": []
+    },
+    {
+     "action_id": "1:scan",
+     "state": "rejected",
+     "at": 10.75,
+     "reason": "selection_dependency_changed",
+     "request_sequences": [
+      3,
+      4
+     ]
+    },
+    {
+     "action_id": "1:scan2",
+     "state": "rejected",
+     "at": 10.75,
+     "reason": "selection_dependency_changed",
+     "request_sequences": []
+    },
+    {
+     "action_id": "1:mine-moving",
+     "state": "rejected",
+     "at": 11.0,
+     "reason": "mining_requires_stop",
+     "request_sequences": []
+    },
+    {
+     "action_id": "1:scan-moving",
+     "state": "rejected",
+     "at": 11.0,
+     "reason": "scan_requires_stop",
+     "request_sequences": []
+    },
+    {
+     "action_id": "1:go-moving",
+     "state": "rejected",
+     "at": 11.0,
+     "reason": "approach_requires_stop",
+     "request_sequences": []
+    },
+    {
+     "action_id": "1:owned",
+     "state": "rejected",
+     "at": 11.25,
+     "reason": "ownership_lost",
+     "request_sequences": []
+    },
+    {
+     "action_id": "1:legacy",
+     "state": "cancelled",
+     "at": 12.0,
+     "reason": "operator",
+     "request_sequences": [
+      5,
+      6
+     ]
+    },
+    {
+     "action_id": "1:scan-real",
+     "state": "rejected",
+     "at": 11.5,
+     "reason": "synthetic_binding_on_other_surface",
+     "request_sequences": []
+    },
+    {
+     "action_id": "1:none",
+     "state": "rejected",
+     "at": 11.5,
+     "reason": "missing_binding",
+     "request_sequences": []
+    },
+    {
+     "action_id": "1:mine",
+     "state": "cancelled",
+     "at": 12.0,
+     "reason": "operator",
+     "request_sequences": [
+      7
+     ]
+    },
+    {
+     "action_id": "1:idle",
+     "state": "rejected",
+     "at": 11.75,
+     "reason": "dropped",
+     "request_sequences": [
+      8,
+      9
+     ]
+    }
+   ]
+  },
+  {
+   "step": "after cancel",
+   "at": 12.0,
+   "status": {
+    "action_id": "1:late",
+    "state": "cancelled",
+    "at": 12.0,
+    "reason": "execution_generation_changed",
+    "request_sequences": []
+   }
+  },
+  {
+   "step": "new generation",
+   "error": "backend_still_cancelled"
+  }
+ ],
+ "history": [
+  {
+   "kind": "intent",
+   "at": 10.25,
+   "intent": {
+    "action_id": "1:approach",
+    "generation": 1,
+    "context": {
+     "session_epoch": 1,
+     "layout": "original",
+     "frame_size": [
+      2560,
+      1440
+     ],
+     "window_id": "synthetic:1",
+     "ownership_generation": 0
+    },
+    "track_id": null,
+    "operation": "maximum_throttle",
+    "created_at": 10.25,
+    "expires_at": 15.25,
+    "event_cursor": 0,
+    "parameters": {
+     "minimum_distance": 1200
+    }
+   },
+   "observation_sequence": 1,
+   "acquisition_sequence": 1,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "status",
+   "at": 10.25,
+   "status": {
+    "action_id": "1:approach",
+    "state": "requested",
+    "at": 10.25,
+    "reason": "recorded_request",
+    "request_sequences": [
+     1,
+     2
+    ]
+   },
+   "observation_sequence": 1,
+   "acquisition_sequence": 1,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "delivery",
+   "at": 10.25,
+   "action_id": "1:approach",
+   "request_sequence": 1,
+   "input_kind": "key_down",
+   "outcome": "injected",
+   "observation_sequence": 1,
+   "acquisition_sequence": 1,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "status",
+   "at": 10.25,
+   "status": {
+    "action_id": "1:approach",
+    "state": "dispatched",
+    "at": 10.25,
+    "reason": "injected",
+    "request_sequences": [
+     1,
+     2
+    ]
+   },
+   "observation_sequence": 1,
+   "acquisition_sequence": 1,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "delivery",
+   "at": 10.5,
+   "action_id": "1:approach",
+   "request_sequence": 2,
+   "input_kind": "key_up",
+   "outcome": "received",
+   "observation_sequence": 1,
+   "acquisition_sequence": 1,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "submission_rejected",
+   "at": 10.5,
+   "intent": {
+    "action_id": "1:approach",
+    "generation": 1,
+    "context": {
+     "session_epoch": 1,
+     "layout": "original",
+     "frame_size": [
+      2560,
+      1440
+     ],
+     "window_id": "synthetic:1",
+     "ownership_generation": 0
+    },
+    "track_id": null,
+    "operation": "idle_throttle",
+    "created_at": 10.5,
+    "expires_at": 15.5,
+    "event_cursor": 0,
+    "parameters": {}
+   },
+   "status": {
+    "action_id": "1:approach",
+    "state": "rejected",
+    "at": 10.5,
+    "reason": "action_id_collision",
+    "request_sequences": []
+   },
+   "observation_sequence": 1,
+   "acquisition_sequence": 1,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "submission_rejected",
+   "at": 10.5,
+   "intent": {
+    "action_id": "2:idle",
+    "generation": 1,
+    "context": {
+     "session_epoch": 1,
+     "layout": "original",
+     "frame_size": [
+      2560,
+      1440
+     ],
+     "window_id": "synthetic:1",
+     "ownership_generation": 0
+    },
+    "track_id": null,
+    "operation": "idle_throttle",
+    "created_at": 10.5,
+    "expires_at": 15.5,
+    "event_cursor": 0,
+    "parameters": {}
+   },
+   "status": {
+    "action_id": "2:idle",
+    "state": "rejected",
+    "at": 10.5,
+    "reason": "action_generation_prefix",
+    "request_sequences": []
+   },
+   "observation_sequence": 1,
+   "acquisition_sequence": 1,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "intent",
+   "at": 10.5,
+   "intent": {
+    "action_id": "1:far",
+    "generation": 1,
+    "context": {
+     "session_epoch": 1,
+     "layout": "original",
+     "frame_size": [
+      2560,
+      1440
+     ],
+     "window_id": "synthetic:1",
+     "ownership_generation": 0
+    },
+    "track_id": null,
+    "operation": "maximum_throttle",
+    "created_at": 10.5,
+    "expires_at": 15.5,
+    "event_cursor": 0,
+    "parameters": {
+     "minimum_distance": 2000
+    }
+   },
+   "observation_sequence": 1,
+   "acquisition_sequence": 1,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "status",
+   "at": 10.5,
+   "status": {
+    "action_id": "1:far",
+    "state": "rejected",
+    "at": 10.5,
+    "reason": "approach_start_distance_changed",
+    "request_sequences": []
+   },
+   "observation_sequence": 1,
+   "acquisition_sequence": 1,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "intent",
+   "at": 10.5,
+   "intent": {
+    "action_id": "1:old",
+    "generation": 1,
+    "context": {
+     "session_epoch": 1,
+     "layout": "original",
+     "frame_size": [
+      2560,
+      1440
+     ],
+     "window_id": "synthetic:1",
+     "ownership_generation": 0
+    },
+    "track_id": null,
+    "operation": "idle_throttle",
+    "created_at": 1.0,
+    "expires_at": 2.0,
+    "event_cursor": 0,
+    "parameters": {}
+   },
+   "observation_sequence": 1,
+   "acquisition_sequence": 1,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "status",
+   "at": 10.5,
+   "status": {
+    "action_id": "1:old",
+    "state": "expired",
+    "at": 10.5,
+    "reason": "action_expired",
+    "request_sequences": []
+   },
+   "observation_sequence": 1,
+   "acquisition_sequence": 1,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "intent",
+   "at": 10.5,
+   "intent": {
+    "action_id": "1:denied",
+    "generation": 1,
+    "context": {
+     "session_epoch": 1,
+     "layout": "original",
+     "frame_size": [
+      2560,
+      1440
+     ],
+     "window_id": "synthetic:1",
+     "ownership_generation": 0
+    },
+    "track_id": null,
+    "operation": "idle_throttle",
+    "created_at": 10.5,
+    "expires_at": 15.5,
+    "event_cursor": 0,
+    "parameters": {}
+   },
+   "observation_sequence": 1,
+   "acquisition_sequence": 1,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "status",
+   "at": 10.5,
+   "status": {
+    "action_id": "1:denied",
+    "state": "rejected",
+    "at": 10.5,
+    "reason": "idle_throttle",
+    "request_sequences": []
+   },
+   "observation_sequence": 1,
+   "acquisition_sequence": 1,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "intent",
+   "at": 10.5,
+   "intent": {
+    "action_id": "1:scan",
+    "generation": 1,
+    "context": {
+     "session_epoch": 1,
+     "layout": "original",
+     "frame_size": [
+      2560,
+      1440
+     ],
+     "window_id": "synthetic:1",
+     "ownership_generation": 0
+    },
+    "track_id": 1,
+    "operation": "scan",
+    "created_at": 10.5,
+    "expires_at": 15.5,
+    "event_cursor": 0,
+    "parameters": {}
+   },
+   "observation_sequence": 1,
+   "acquisition_sequence": 1,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "status",
+   "at": 10.5,
+   "status": {
+    "action_id": "1:scan",
+    "state": "requested",
+    "at": 10.5,
+    "reason": "recorded_request",
+    "request_sequences": [
+     3,
+     4
+    ]
+   },
+   "observation_sequence": 1,
+   "acquisition_sequence": 1,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "status",
+   "at": 10.75,
+   "status": {
+    "action_id": "1:scan",
+    "state": "rejected",
+    "at": 10.75,
+    "reason": "selection_dependency_changed",
+    "request_sequences": [
+     3,
+     4
+    ]
+   },
+   "observation_sequence": 2,
+   "acquisition_sequence": 2,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "intent",
+   "at": 10.75,
+   "intent": {
+    "action_id": "1:scan2",
+    "generation": 1,
+    "context": {
+     "session_epoch": 1,
+     "layout": "original",
+     "frame_size": [
+      2560,
+      1440
+     ],
+     "window_id": "synthetic:1",
+     "ownership_generation": 0
+    },
+    "track_id": 6,
+    "operation": "scan",
+    "created_at": 10.75,
+    "expires_at": 15.75,
+    "event_cursor": 0,
+    "parameters": {}
+   },
+   "observation_sequence": 2,
+   "acquisition_sequence": 2,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "status",
+   "at": 10.75,
+   "status": {
+    "action_id": "1:scan2",
+    "state": "rejected",
+    "at": 10.75,
+    "reason": "selection_dependency_changed",
+    "request_sequences": []
+   },
+   "observation_sequence": 2,
+   "acquisition_sequence": 2,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "intent",
+   "at": 11.0,
+   "intent": {
+    "action_id": "1:mine-moving",
+    "generation": 1,
+    "context": {
+     "session_epoch": 1,
+     "layout": "original",
+     "frame_size": [
+      2560,
+      1440
+     ],
+     "window_id": "synthetic:1",
+     "ownership_generation": 0
+    },
+    "track_id": null,
+    "operation": "start_mining",
+    "created_at": 11.0,
+    "expires_at": 16.0,
+    "event_cursor": 0,
+    "parameters": {}
+   },
+   "observation_sequence": 3,
+   "acquisition_sequence": 3,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "status",
+   "at": 11.0,
+   "status": {
+    "action_id": "1:mine-moving",
+    "state": "rejected",
+    "at": 11.0,
+    "reason": "mining_requires_stop",
+    "request_sequences": []
+   },
+   "observation_sequence": 3,
+   "acquisition_sequence": 3,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "intent",
+   "at": 11.0,
+   "intent": {
+    "action_id": "1:scan-moving",
+    "generation": 1,
+    "context": {
+     "session_epoch": 1,
+     "layout": "original",
+     "frame_size": [
+      2560,
+      1440
+     ],
+     "window_id": "synthetic:1",
+     "ownership_generation": 0
+    },
+    "track_id": null,
+    "operation": "scan",
+    "created_at": 11.0,
+    "expires_at": 16.0,
+    "event_cursor": 0,
+    "parameters": {}
+   },
+   "observation_sequence": 3,
+   "acquisition_sequence": 3,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "status",
+   "at": 11.0,
+   "status": {
+    "action_id": "1:scan-moving",
+    "state": "rejected",
+    "at": 11.0,
+    "reason": "scan_requires_stop",
+    "request_sequences": []
+   },
+   "observation_sequence": 3,
+   "acquisition_sequence": 3,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "intent",
+   "at": 11.0,
+   "intent": {
+    "action_id": "1:go-moving",
+    "generation": 1,
+    "context": {
+     "session_epoch": 1,
+     "layout": "original",
+     "frame_size": [
+      2560,
+      1440
+     ],
+     "window_id": "synthetic:1",
+     "ownership_generation": 0
+    },
+    "track_id": null,
+    "operation": "maximum_throttle",
+    "created_at": 11.0,
+    "expires_at": 16.0,
+    "event_cursor": 0,
+    "parameters": {}
+   },
+   "observation_sequence": 3,
+   "acquisition_sequence": 3,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "status",
+   "at": 11.0,
+   "status": {
+    "action_id": "1:go-moving",
+    "state": "rejected",
+    "at": 11.0,
+    "reason": "approach_requires_stop",
+    "request_sequences": []
+   },
+   "observation_sequence": 3,
+   "acquisition_sequence": 3,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "intent",
+   "at": 11.25,
+   "intent": {
+    "action_id": "1:owned",
+    "generation": 1,
+    "context": {
+     "session_epoch": 1,
+     "layout": "original",
+     "frame_size": [
+      2560,
+      1440
+     ],
+     "window_id": "synthetic:1",
+     "ownership_generation": 0
+    },
+    "track_id": null,
+    "operation": "idle_throttle",
+    "created_at": 11.25,
+    "expires_at": 16.25,
+    "event_cursor": 0,
+    "parameters": {}
+   },
+   "observation_sequence": 4,
+   "acquisition_sequence": 4,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "status",
+   "at": 11.25,
+   "status": {
+    "action_id": "1:owned",
+    "state": "rejected",
+    "at": 11.25,
+    "reason": "ownership_lost",
+    "request_sequences": []
+   },
+   "observation_sequence": 4,
+   "acquisition_sequence": 4,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "intent",
+   "at": 11.5,
+   "intent": {
+    "action_id": "1:legacy",
+    "generation": 1,
+    "context": {
+     "session_epoch": 1,
+     "layout": "original",
+     "frame_size": [
+      2560,
+      1440
+     ],
+     "window_id": "hwnd:9",
+     "ownership_generation": 0
+    },
+    "track_id": null,
+    "operation": "idle_throttle",
+    "created_at": 11.5,
+    "expires_at": 16.5,
+    "event_cursor": 0,
+    "parameters": {}
+   },
+   "observation_sequence": 5,
+   "acquisition_sequence": 5,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "hwnd:9",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "status",
+   "at": 11.5,
+   "status": {
+    "action_id": "1:legacy",
+    "state": "requested",
+    "at": 11.5,
+    "reason": "recorded_request",
+    "request_sequences": [
+     5,
+     6
+    ]
+   },
+   "observation_sequence": 5,
+   "acquisition_sequence": 5,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "hwnd:9",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "intent",
+   "at": 11.5,
+   "intent": {
+    "action_id": "1:scan-real",
+    "generation": 1,
+    "context": {
+     "session_epoch": 1,
+     "layout": "original",
+     "frame_size": [
+      2560,
+      1440
+     ],
+     "window_id": "hwnd:9",
+     "ownership_generation": 0
+    },
+    "track_id": null,
+    "operation": "scan",
+    "created_at": 11.5,
+    "expires_at": 16.5,
+    "event_cursor": 0,
+    "parameters": {}
+   },
+   "observation_sequence": 5,
+   "acquisition_sequence": 5,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "hwnd:9",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "status",
+   "at": 11.5,
+   "status": {
+    "action_id": "1:scan-real",
+    "state": "rejected",
+    "at": 11.5,
+    "reason": "synthetic_binding_on_other_surface",
+    "request_sequences": []
+   },
+   "observation_sequence": 5,
+   "acquisition_sequence": 5,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "hwnd:9",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "intent",
+   "at": 11.5,
+   "intent": {
+    "action_id": "1:none",
+    "generation": 1,
+    "context": {
+     "session_epoch": 1,
+     "layout": "original",
+     "frame_size": [
+      2560,
+      1440
+     ],
+     "window_id": "hwnd:9",
+     "ownership_generation": 0
+    },
+    "track_id": null,
+    "operation": "fire",
+    "created_at": 11.5,
+    "expires_at": 16.5,
+    "event_cursor": 0,
+    "parameters": {}
+   },
+   "observation_sequence": 5,
+   "acquisition_sequence": 5,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "hwnd:9",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "status",
+   "at": 11.5,
+   "status": {
+    "action_id": "1:none",
+    "state": "rejected",
+    "at": 11.5,
+    "reason": "missing_binding",
+    "request_sequences": []
+   },
+   "observation_sequence": 5,
+   "acquisition_sequence": 5,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "hwnd:9",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "intent",
+   "at": 11.75,
+   "intent": {
+    "action_id": "1:mine",
+    "generation": 1,
+    "context": {
+     "session_epoch": 1,
+     "layout": "original",
+     "frame_size": [
+      2560,
+      1440
+     ],
+     "window_id": "synthetic:1",
+     "ownership_generation": 0
+    },
+    "track_id": null,
+    "operation": "start_mining",
+    "created_at": 11.75,
+    "expires_at": 16.75,
+    "event_cursor": 0,
+    "parameters": {}
+   },
+   "observation_sequence": 6,
+   "acquisition_sequence": 6,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "status",
+   "at": 11.75,
+   "status": {
+    "action_id": "1:mine",
+    "state": "requested",
+    "at": 11.75,
+    "reason": "recorded_request",
+    "request_sequences": [
+     7
+    ]
+   },
+   "observation_sequence": 6,
+   "acquisition_sequence": 6,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "intent",
+   "at": 11.75,
+   "intent": {
+    "action_id": "1:idle",
+    "generation": 1,
+    "context": {
+     "session_epoch": 1,
+     "layout": "original",
+     "frame_size": [
+      2560,
+      1440
+     ],
+     "window_id": "synthetic:1",
+     "ownership_generation": 0
+    },
+    "track_id": null,
+    "operation": "idle_throttle",
+    "created_at": 11.75,
+    "expires_at": 16.75,
+    "event_cursor": 0,
+    "parameters": {}
+   },
+   "observation_sequence": 6,
+   "acquisition_sequence": 6,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "status",
+   "at": 11.75,
+   "status": {
+    "action_id": "1:idle",
+    "state": "requested",
+    "at": 11.75,
+    "reason": "recorded_request",
+    "request_sequences": [
+     8,
+     9
+    ]
+   },
+   "observation_sequence": 6,
+   "acquisition_sequence": 6,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "delivery",
+   "at": 11.75,
+   "action_id": "1:idle",
+   "request_sequence": 8,
+   "input_kind": "key_down",
+   "outcome": "dropped",
+   "observation_sequence": 6,
+   "acquisition_sequence": 6,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "status",
+   "at": 11.75,
+   "status": {
+    "action_id": "1:idle",
+    "state": "rejected",
+    "at": 11.75,
+    "reason": "dropped",
+    "request_sequences": [
+     8,
+     9
+    ]
+   },
+   "observation_sequence": 6,
+   "acquisition_sequence": 6,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "status",
+   "at": 12.0,
+   "status": {
+    "action_id": "1:legacy",
+    "state": "cancelled",
+    "at": 12.0,
+    "reason": "operator",
+    "request_sequences": [
+     5,
+     6
+    ]
+   },
+   "observation_sequence": 6,
+   "acquisition_sequence": 6,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "status",
+   "at": 12.0,
+   "status": {
+    "action_id": "1:mine",
+    "state": "cancelled",
+    "at": 12.0,
+    "reason": "operator",
+    "request_sequences": [
+     7
+    ]
+   },
+   "observation_sequence": 6,
+   "acquisition_sequence": 6,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "intent",
+   "at": 12.0,
+   "intent": {
+    "action_id": "1:late",
+    "generation": 1,
+    "context": {
+     "session_epoch": 1,
+     "layout": "original",
+     "frame_size": [
+      2560,
+      1440
+     ],
+     "window_id": "synthetic:1",
+     "ownership_generation": 0
+    },
+    "track_id": null,
+    "operation": "idle_throttle",
+    "created_at": 12.0,
+    "expires_at": 17.0,
+    "event_cursor": 0,
+    "parameters": {}
+   },
+   "observation_sequence": 6,
+   "acquisition_sequence": 6,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  },
+  {
+   "kind": "status",
+   "at": 12.0,
+   "status": {
+    "action_id": "1:late",
+    "state": "cancelled",
+    "at": 12.0,
+    "reason": "execution_generation_changed",
+    "request_sequences": []
+   },
+   "observation_sequence": 6,
+   "acquisition_sequence": 6,
+   "context": {
+    "session_epoch": 1,
+    "layout": "original",
+    "frame_size": [
+     2560,
+     1440
+    ],
+    "window_id": "synthetic:1",
+    "ownership_generation": 0
+   }
+  }
+ ],
+ "telemetry": {
+  "history_total": 42,
+  "history_retained": 42,
+  "history_evicted": 0,
+  "journal_dropped": 0
+ },
+ "mine": {
+  "action_id": "1:mine",
+  "state": "requested",
+  "at": 11.75,
+  "reason": "recorded_request",
+  "request_sequences": [
+   7
+  ]
+ }
+}

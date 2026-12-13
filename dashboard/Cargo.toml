@@ -19,6 +19,8 @@ indexmap = "2"
 image = { version = "0.25", default-features = false, features = ["png"] }
 sha2 = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
