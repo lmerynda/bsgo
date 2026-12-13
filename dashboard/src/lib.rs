@@ -89,3 +89,4 @@ pub mod approach_probe;
 pub mod visible_scan_probe;
 pub mod field_scan;
 pub mod flying_scan;
+pub mod manual_routines;
