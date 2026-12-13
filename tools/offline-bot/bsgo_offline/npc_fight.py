@@ -400,6 +400,8 @@ def run_npc_fight(output, *, dispatcher_factory, configuration, profile, frame_s
         while not canceled():
             publish("select")
             snapshot = fresh(max(last_input[0], time.monotonic() - 1.))
+            if snapshot == "stopped":
+                break
             lost = hud.check(snapshot if snapshot is not None else observe(), frame)
             if lost:
                 # The game is gone (disconnected, or no HUD for a minute): an auto stop with its cause.

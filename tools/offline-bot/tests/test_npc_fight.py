@@ -316,6 +316,17 @@ class NpcFightTests(unittest.TestCase):
         self.assertIn("game_window_not_in_front", result["reason"])
         self.assertEqual(keys, [])
 
+    def test_a_stop_while_waiting_for_a_fresh_image_ends_the_run_as_stopped(self):
+        with scratch_directory() as directory:
+            stop = directory / "stop.request"
+            def observe():
+                stop.write_text("done", encoding="utf-8")
+                return None
+            result = run_npc_fight(directory / "run", dispatcher_factory=lambda backend, journal: KeyDispatcher(backend),
+                configuration={}, profile="p", frame_size=(2560, 1440), cancel_file=stop, observe=observe,
+                scope="synthetic")
+        self.assertEqual((result["state"], result["reason"]), ("recorded", "stopped"))
+
     def test_refused_key_ends_the_loop_with_its_cause(self):
         scene = SquadScene({2: npc(2000)})
         with scratch_directory() as directory:
