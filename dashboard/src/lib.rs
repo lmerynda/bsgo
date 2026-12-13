@@ -17,5 +17,8 @@ pub mod sync;
 pub mod input;
 pub mod native_input;
 pub mod native_capture;
+pub mod live_frame;
+pub mod game_observation;
+pub mod observation_api;
 #[cfg(windows)]
 pub mod window_capture;
