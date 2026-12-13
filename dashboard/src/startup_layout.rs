@@ -123,7 +123,7 @@ impl Sample for Normalized {
     }
     fn diagnostic_source(&self) -> crate::diagnostics::FrameSource {
         crate::diagnostics::FrameSource::Native { width: self.image.width(), height: self.image.height(),
-                                                  rgb: Arc::new(self.image.as_raw().clone()) }
+                                                  rgb: Arc::from(self.image.as_raw().as_slice()) }
     }
 }
 

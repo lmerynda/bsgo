@@ -41,7 +41,7 @@ fn neutral_text_mask(image: &RgbImage, minimum: u8) -> Mask {
 }
 
 static LABEL_TEMPLATE: LazyLock<Mask> = LazyLock::new(|| {
-    let path = crate::fixtures::repo_root().join("tools/offline-bot/bsgo_offline/data/selected-asteroid-label.png");
+    let path = crate::repo::root().join("tools/offline-bot/bsgo_offline/data/selected-asteroid-label.png");
     neutral_text_mask(&image::open(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())).to_rgb8(), 110)
 });
 

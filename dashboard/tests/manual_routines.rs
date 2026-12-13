@@ -166,7 +166,7 @@ impl Sample for Still {
         Ok(self.image.clone())
     }
     fn diagnostic_source(&self) -> FrameSource {
-        FrameSource::Native { width: 4, height: 3, rgb: Arc::new(vec![0; 36]) }
+        FrameSource::Native { width: 4, height: 3, rgb: Arc::from(vec![0; 36]) }
     }
 }
 

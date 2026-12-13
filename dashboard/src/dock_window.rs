@@ -40,7 +40,7 @@ pub fn layer(mode: &str) -> &'static str {
 /// The native panel (wingman-app/desktop, `gradlew :desktop:createDistributable`): one
 /// fixed path per checkout, the same window the phone app shows.
 pub fn panel_app() -> PathBuf {
-    crate::fixtures::repo_root().join("wingman-app/desktop/build/compose/binaries/main/app/Wingman/Wingman.exe")
+    crate::repo::root().join("wingman-app/desktop/build/compose/binaries/main/app/Wingman/Wingman.exe")
 }
 
 /// (left, top, right, bottom).

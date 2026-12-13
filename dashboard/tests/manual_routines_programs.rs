@@ -114,7 +114,7 @@ impl Sample for BlankSample {
         Ok(RgbImage::new(2560, 1440))
     }
     fn diagnostic_source(&self) -> bsgo::diagnostics::FrameSource {
-        bsgo::diagnostics::FrameSource::Native { width: 1, height: 1, rgb: Arc::new(vec![0; 3]) }
+        bsgo::diagnostics::FrameSource::Native { width: 1, height: 1, rgb: Arc::from(vec![0u8; 3]) }
     }
 }
 

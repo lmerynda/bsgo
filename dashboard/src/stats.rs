@@ -61,7 +61,7 @@ pub const DETAIL_TABLES: [&str; 5] = ["rocks", "steps", "events", "passes", "rew
 
 /// `<repo>/logs`, the default logs folder.
 pub fn logs() -> PathBuf {
-    crate::fixtures::repo_root().join("logs")
+    crate::repo::root().join("logs")
 }
 
 /// `<repo>/logs/wingman.sqlite`, the default database.

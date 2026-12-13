@@ -88,7 +88,7 @@ fn a_diagnostic_session_leaves_what_python_does() {
     for row in want["rows"].as_array().unwrap() {
         let source = match row["source"].as_str().unwrap() {
             "saved" => FrameSource::Saved(saved.clone()),
-            "native" => FrameSource::Native { width: 2, height: 1, rgb: Arc::new(vec![255, 0, 0, 0, 0, 255]) },
+            "native" => FrameSource::Native { width: 2, height: 1, rgb: Arc::from(vec![255, 0, 0, 0, 0, 255]) },
             _ => FrameSource::Unavailable,
         };
         run.observation(&snapshot(&row["snapshot"]), Vec::new(), &source, &json!({"recognition": 0.25}));

@@ -119,7 +119,7 @@ impl Sample for NativeFrame {
         Some(self.source_id.clone())
     }
     fn diagnostic_source(&self) -> FrameSource {
-        FrameSource::Native { width: self.width, height: self.height, rgb: Arc::new(self.rgb.to_vec()) }
+        FrameSource::Native { width: self.width, height: self.height, rgb: Arc::clone(&self.rgb) }
     }
 }
 
@@ -190,6 +190,18 @@ impl<T: Sample + 'static> Source for Box<dyn Source<Item = T>> {
     }
 }
 
+/// Where the worker hands each observation (`diagnostics.observation(...)`): a diagnostic run,
+/// or `LiveFrameDiagnostics` which also marks the live frame as observed.
+pub trait Observations: Send + Sync {
+    fn observation(&self, snapshot: &Snapshot, events: Vec<Value>, source: &FrameSource, timings: &Value) -> bool;
+}
+
+impl Observations for DiagnosticRun {
+    fn observation(&self, snapshot: &Snapshot, events: Vec<Value>, source: &FrameSource, timings: &Value) -> bool {
+        DiagnosticRun::observation(self, snapshot, events, source, timings)
+    }
+}
+
 pub type Recognizer<S> = Box<dyn FnMut(&S) -> Result<RecognitionResult, String> + Send>;
 
 struct Shared {
@@ -211,7 +223,7 @@ pub struct RecognitionWorker<S: Source> {
     parts: Option<(S, Recognizer<S::Item>)>,
     pub store: Arc<SnapshotStore>,
     clock: Arc<dyn Fn() -> f64 + Send + Sync>,
-    pub diagnostics: Option<Arc<DiagnosticRun>>,
+    pub diagnostics: Option<Arc<dyn Observations>>,
     stop: Arc<Event>,
     finished: Arc<Event>,
     thread: Option<JoinHandle<()>>,
@@ -230,7 +242,7 @@ fn event_value(event: &EventEvidence) -> Value {
 
 impl<S: Source + 'static> RecognitionWorker<S> {
     pub fn new(source: S, recognizer: Recognizer<S::Item>, store: Arc<SnapshotStore>,
-               clock: Option<Arc<dyn Fn() -> f64 + Send + Sync>>, diagnostics: Option<Arc<DiagnosticRun>>) -> Self {
+               clock: Option<Arc<dyn Fn() -> f64 + Send + Sync>>, diagnostics: Option<Arc<dyn Observations>>) -> Self {
         RecognitionWorker {
             parts: Some((source, recognizer)), store, clock: clock.unwrap_or_else(|| Arc::new(crate::clock::monotonic)),
             diagnostics, stop: Arc::new(Event::new()), finished: Arc::new(Event::new()), thread: None, started: false,
@@ -306,7 +318,7 @@ impl<S: Source + 'static> RecognitionWorker<S> {
 struct Run {
     store: Arc<SnapshotStore>,
     clock: Arc<dyn Fn() -> f64 + Send + Sync>,
-    diagnostics: Option<Arc<DiagnosticRun>>,
+    diagnostics: Option<Arc<dyn Observations>>,
     stop: Arc<Event>,
     shared: Arc<Mutex<Shared>>,
 }

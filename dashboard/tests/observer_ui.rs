@@ -1448,3 +1448,156 @@ fn the_panel_switch_drives_the_dashboards_own_api_and_stops_without_a_game_windo
         "outcome": {"accepted": false, "reason": "game_window_not_foreground", "steps": steps}, "activities": labels}));
     assert_eq!(serde_json::to_string(&state["activities"]).unwrap(), serde_json::to_string(&labels).unwrap(), "the panel's order");
 }
+
+// ------------------------------------------------------------ test_observation_api (HTTP)
+
+#[test]
+fn observation_general_ship_http_read_sends_no_input() {
+    let cockpit = Cockpit::new();
+    let at = cockpit.row.lock().unwrap().acquired_at;
+    cockpit.set_field("ship_telemetry", FieldValue::new(json!({"display_only": true, "speed": 25.7, "hull_current": 4684,
+        "hull_max": 5005, "energy_current": 671, "energy_max": 800, "reasons": {}}), at).unwrap());
+    cockpit.set_field("asteroid_selected", FieldValue { value: Value::Null, observed_at: at, valid: false, reason: Some("no_asteroid".into()) });
+    let reply = cockpit.server.get("/api/observation");
+    assert_eq!(reply.status, 200);
+    let state = reply.json();
+    assert_eq!(state["game_state"]["ship"]["speed"]["value"], json!(25.7));
+    assert_eq!(state["game_state"]["ship"]["hull_current"]["display_only"], json!(true));
+    assert_eq!(state["routines"]["approach_current_target"]["machine_ready"], json!(false));
+    assert!(state["assessment_context"].is_null());
+    assert!(cockpit.calls().is_empty());
+}
+
+#[test]
+fn observation_get_schema_history_isolation_no_control_and_rejected_mutation() {
+    let cockpit = Cockpit::new();
+    package(&cockpit.scratch.0, "recorded", true, true, "capturing");
+    let mut state = Value::Null;
+    for _ in 0..3 {
+        let reply = cockpit.server.get("/api/observation");
+        assert_eq!(reply.status, 200);
+        state = reply.json();
+        assert_eq!(state["observation"]["fields"]["distance"]["value"], json!(1000));
+        assert_eq!(state["state_machine"]["phase"], json!("idle"));
+        assert_eq!(state["capabilities"]["read_only"], json!(true));
+    }
+    cockpit.server.get("/api/status?run=recorded");
+    assert_eq!(cockpit.server.get("/api/observation").json()["observation"]["fields"]["distance"]["value"], json!(1000));
+    assert!(cockpit.calls().is_empty());
+    assert_eq!(cockpit.server.post("/api/observation", &json!({"action": "start"})).0, 404);
+    assert_eq!(cockpit.server.get("/api/observation?run=recorded").status, 400);
+    let reply = cockpit.server.get("/api/observation/schema");
+    assert_eq!(reply.status, 200);
+    let schema = reply.json();
+    assert_eq!(&schema, bsgo::observation_api::observation_schema());
+    for name in schema["required"].as_array().unwrap() {
+        assert!(state.get(name.as_str().unwrap()).is_some(), "{name}");
+    }
+    assert_eq!(cockpit.server.get_with("/api/observation", &[("Host", "untrusted.invalid".into())]).status, 403);
+    assert_eq!(cockpit.server.get_with("/api/observation", &[("Sec-Fetch-Site", "cross-site".into())]).status, 403);
+}
+
+#[test]
+fn observation_unattached_never_uses_historical_observations() {
+    let scratch = Scratch::new();
+    package(&scratch.0, "recorded", false, true, "capturing");
+    let server = serve(&scratch.0, Adapters::default());
+    let reply = server.get("/api/observation");
+    assert_eq!(reply.header("Cache-Control"), Some("no-store"));
+    let state = reply.json();
+    assert_eq!(state["status"], json!("unavailable"));
+    assert_eq!(state["control"]["input_owner"], json!("unknown"));
+    assert_eq!(state["observation"]["available"], json!(false));
+    assert!(state["observation"]["issue_count"].is_null());
+    assert!(state["observation"]["fields"].as_object().unwrap().values().all(|row| row["value"].is_null()));
+}
+
+#[test]
+fn observation_provider_failure_returns_partial_503_and_read_does_not_lock_stop_everything() {
+    struct Failing;
+    impl ObservationAdapter for Failing {}
+    impl ActionAdapter for Failing {
+        fn actions_snapshot(&self) -> Py<Value> {
+            Err(Exception::value("fixture failure"))
+        }
+        fn start_action(&self, _name: &str, _request: Value) -> Py<Value> {
+            panic!("no start")
+        }
+        fn stop_action(&self, _name: &str, _source: Option<&str>) -> Py<Value> {
+            panic!("no stop")
+        }
+    }
+    {
+        let scratch = Scratch::new();
+        let server = serve(&scratch.0, Adapters { action_adapter: Some(Arc::new(Failing)), ..Adapters::default() });
+        let reply = server.get("/api/observation");
+        assert_eq!(reply.status, 503);
+        let state = reply.json();
+        assert!(state["source_errors"].get("actions").is_some(), "{}", state["source_errors"]);
+        assert!(state["observation"]["fields"]["speed"]["value"].is_null());
+        assert_eq!(state["control"]["input_owner"], json!("unknown"));
+    }
+    struct Mode {
+        entered: Arc<Event>,
+        release: Arc<Event>,
+    }
+    impl ModeController for Mode {
+        fn snapshot(&self) -> Py<Value> {
+            self.entered.set();
+            self.release.wait(Some(2.0));
+            Ok(json!({"actual_mode": "manual"}))
+        }
+        fn request(&self, _mode: &str) -> Py<Value> {
+            panic!("no mode change")
+        }
+    }
+    struct Startup;
+    impl StartupAdapter for Startup {
+        fn startup_snapshot(&self) -> Py<Value> {
+            Ok(json!({"phase": "connected"}))
+        }
+        fn retry_connection(&self) -> Py<Value> {
+            panic!("no retry")
+        }
+        fn set_focus_handover(&self, _enabled: &Value) -> Py<Value> {
+            panic!("no handover")
+        }
+    }
+    struct Actions {
+        done: Arc<Event>,
+    }
+    impl ObservationAdapter for Actions {}
+    impl ActionAdapter for Actions {
+        fn actions_snapshot(&self) -> Py<Value> {
+            Ok(json!({"ownership": {"owner": null, "state": "idle"}, "routines": {}}))
+        }
+        fn start_action(&self, _name: &str, _request: Value) -> Py<Value> {
+            panic!("no start")
+        }
+        fn stop_action(&self, _name: &str, _source: Option<&str>) -> Py<Value> {
+            panic!("no stop")
+        }
+        fn has_stop_everything(&self) -> bool {
+            true
+        }
+        fn stop_everything(&self, _source: &str) -> Option<Py<Value>> {
+            self.done.set();
+            Some(Ok(json!({"accepted": true})))
+        }
+    }
+    let scratch = Scratch::new();
+    let (entered, release, done) = (Arc::new(Event::new()), Arc::new(Event::new()), Arc::new(Event::new()));
+    let server = Arc::new(serve(&scratch.0, Adapters {
+        startup_adapter: Some(Arc::new(Startup)), action_adapter: Some(Arc::new(Actions { done: done.clone() })),
+        mode_controller: Some(Arc::new(Mode { entered: entered.clone(), release: release.clone() })), ..Adapters::default() }));
+    let reader = {
+        let server = server.clone();
+        std::thread::spawn(move || server.get("/api/observation").status)
+    };
+    assert!(entered.wait(Some(1.0)));
+    let (code, reply) = server.post("/api/startup", &json!({"action": "stop_everything"}));
+    assert_eq!((code, &reply["accepted"]), (200, &json!(true)));
+    assert!(done.is_set());
+    release.set();
+    reader.join().unwrap();
+}

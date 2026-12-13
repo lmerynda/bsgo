@@ -239,22 +239,46 @@ fn handle_connection(stream: TcpStream, methods: &[&str], handler: &Handler) -> 
 
 pub struct Server {
     pub listener: TcpListener,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// Python's `server.shutdown()`: ends `serve` after the connection in hand; the listener
+/// closes when `serve` returns (`server_close`).
+#[derive(Clone)]
+pub struct Shutdown {
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    port: u16,
+}
+
+impl Shutdown {
+    pub fn shutdown(&self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        // Wake the blocked accept; a refused connection means the listener is already gone.
+        let _ = TcpStream::connect_timeout(&([127, 0, 0, 1], self.port).into(), Duration::from_secs(1));
+    }
 }
 
 impl Server {
     /// Bind `127.0.0.1:port` with exclusive address use (no second listener can share it).
     pub fn bind(port: u16) -> io::Result<Server> {
         let addr: SocketAddr = ([127, 0, 0, 1], port).into();
-        Ok(Server { listener: bind_exclusive(addr)? })
+        Ok(Server { listener: bind_exclusive(addr)?, stop: Arc::default() })
     }
 
     pub fn port(&self) -> u16 {
         self.listener.local_addr().map(|a| a.port()).unwrap_or(0)
     }
 
-    /// Serve forever: one thread per connection, handling `methods` (e.g. GET, POST).
+    pub fn shutdown_handle(&self) -> Shutdown {
+        Shutdown { stop: self.stop.clone(), port: self.port() }
+    }
+
+    /// Serve until `Shutdown::shutdown`: one thread per connection, handling `methods` (e.g. GET, POST).
     pub fn serve(self, methods: &'static [&'static str], handler: Arc<Handler>) {
         for stream in self.listener.incoming() {
+            if self.stop.load(std::sync::atomic::Ordering::SeqCst) {
+                break;
+            }
             let Ok(stream) = stream else { continue };
             let handler = handler.clone();
             std::thread::spawn(move || {

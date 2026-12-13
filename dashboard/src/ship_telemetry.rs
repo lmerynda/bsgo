@@ -54,7 +54,7 @@ pub struct ShipTelemetryReader {
 
 impl ShipTelemetryReader {
     pub fn new(reader: Arc<LargeHudReader>) -> Self {
-        let path = crate::fixtures::repo_root().join("tools/offline-bot/bsgo_offline/ship-telemetry-calibration.json");
+        let path = crate::repo::root().join("tools/offline-bot/bsgo_offline/ship-telemetry-calibration.json");
         let calibration: Value = serde_json::from_slice(&std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))).unwrap();
         let one_variants = calibration["speed_one_variants"].as_array().unwrap().iter()
             .map(|v| (v["top"].as_u64().unwrap() as usize, Mask::from_json_rows(&v["rows"]))).collect();

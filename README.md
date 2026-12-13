@@ -4,30 +4,25 @@ This project collects skills and observations for learning to play BSGO automati
 
 ## Set up on another Windows machine or VM
 
-The live dashboard requires 64-bit Windows and Python 3.12. Install Git and
-Python 3.12 (including the `py` launcher), then run the following in PowerShell.
-Choose a writable parent folder for the clone:
+The live dashboard is one native app, `dashboard/target/release/bsgo-dashboard.exe`,
+for 64-bit Windows. Install Git and Rust (rustup, the stable MSVC toolchain), then
+run the following in PowerShell. Choose a writable parent folder for the clone:
 
 ```powershell
 git clone https://github.com/lmerynda/bsgo.git
-cd bsgo
-py -3.12 -m venv tools/model-runtimes/fastvlm-venv
-& .\tools\model-runtimes\fastvlm-venv\Scripts\python.exe -m pip install -r tools/offline-bot/requirements.txt
-& .\tools\model-runtimes\fastvlm-venv\Scripts\python.exe -m pip check
+cd bsgo/dashboard
+cargo build --release
 ```
 
-Stop if any command fails. The environment path above is required by the
-current launcher; create it on the destination machine instead of copying an
-existing environment. Despite its historical `fastvlm-venv` name, this installs
-only the dashboard's requirements. Codex, Ollama, Torch and model downloads are
-not required.
+Stop if any command fails. The desktop shortcut starts the app from that exact
+path; build it with the default target folder (no `CARGO_TARGET_DIR`). Python,
+Codex, Ollama, Torch and model downloads are not required to run the dashboard.
 
 Run a setup check without opening or controlling the game:
 
 ```powershell
-$env:PYTHONPATH = (Resolve-Path 'tools/offline-bot').Path
-& .\tools\model-runtimes\fastvlm-venv\Scripts\python.exe -m bsgo_offline.easy_launcher --help
-& .\tools\model-runtimes\fastvlm-venv\Scripts\python.exe tools/offline-bot/run_tests.py --pattern test_easy_launcher.py
+& .\target\release\bsgo-dashboard.exe --help
+cargo test --release --test easy_launcher
 ```
 
 Install and run BSGO separately in the **same Windows desktop session** as the

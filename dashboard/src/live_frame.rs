@@ -4,11 +4,11 @@
 //! so synthetic/replay images are never presented as native captures by construction);
 //! sample identity (`sample is frame`) is `Arc::ptr_eq`; the JPEG bytes come from the
 //! `image` crate's encoder at quality 85, so they decode to the same picture but are not
-//! byte-identical to Pillow's. `LiveFrameDiagnostics` is not ported yet: it must hand
-//! one sample to both `observe` (an `Arc<NativeFrame>`) and `DiagnosticRun::observation`
-//! (a `FrameSource::Native` holding `Arc<Vec<u8>>`), which today needs a full-frame copy
-//! per observation; it waits for the two pixel types to share one buffer.
+//! byte-identical to Pillow's. `observe` receives the observation's `FrameSource`: a native
+//! frame and its diagnostic source share one pixel buffer, so `sample is frame` is
+//! `Arc::ptr_eq` on that buffer.
 
+use crate::diagnostics::{DiagnosticRun, FrameSource};
 use crate::input::ValueError;
 use crate::native_capture::NativeFrame;
 use crate::state::Snapshot;
@@ -82,10 +82,11 @@ impl LiveFrameStore {
         Ok(())
     }
 
-    pub fn observe(&self, snapshot: &Snapshot, sample: &Arc<NativeFrame>) {
+    pub fn observe(&self, snapshot: &Snapshot, sample: &FrameSource) {
         let mut inner = self.lock();
         if let Some(frame) = &inner.frame
-            && Arc::ptr_eq(frame, sample) && snapshot.acquisition_sequence == frame.acquisition_sequence
+            && let FrameSource::Native { rgb, .. } = sample
+            && Arc::ptr_eq(&frame.rgb, rgb) && snapshot.acquisition_sequence == frame.acquisition_sequence
             && snapshot.session_epoch == frame.session_epoch {
             inner.observation_sequence = Some(snapshot.sequence);
             inner.observation_healthy = Some(snapshot.healthy);
@@ -173,7 +174,20 @@ impl LiveFrameStore {
     }
 }
 
-/// A failed sample source: Python's exception type name and message.
+/// The worker's observations go to the diagnostic run and mark the live frame they came from.
+pub struct LiveFrameDiagnostics {
+    pub diagnostic: Arc<DiagnosticRun>,
+    pub frames: Arc<LiveFrameStore>,
+}
+
+impl crate::recognition::Observations for LiveFrameDiagnostics {
+    fn observation(&self, snapshot: &Snapshot, events: Vec<Value>, source: &FrameSource, timings: &Value) -> bool {
+        self.frames.observe(snapshot, source);
+        self.diagnostic.observation(snapshot, events, source, timings)
+    }
+}
+
+/// A failed sample source:Python's exception type name and message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceError {
     pub type_name: String,
@@ -266,9 +280,9 @@ mod tests {
         fields.insert("x".to_string(), crate::state::FieldValue::new(json!(1), 9.5).unwrap());
         let mut snapshot = Snapshot::new(11, 3, 7, 9.5, 9.6, "layout-x", (4, 2), fields);
         snapshot.healthy = false;
-        frames.observe(&snapshot, &frame(7, 9.5));
+        frames.observe(&snapshot, &crate::recognition::Sample::diagnostic_source(&frame(7, 9.5)));
         assert_eq!(frames.snapshot()["observation_sequence"], Value::Null);
-        frames.observe(&snapshot, &sample);
+        frames.observe(&snapshot, &crate::recognition::Sample::diagnostic_source(&sample));
         let current = frames.snapshot();
         let text = crate::pyjson::dumps(&current, crate::pyjson::API).unwrap();
         assert_eq!(text, format!("{{\"available\": true, \"identity\": \"{id}\", \"version\": 1, \

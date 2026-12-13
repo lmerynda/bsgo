@@ -122,6 +122,12 @@ pub use win32::Win32;
 #[cfg(windows)]
 pub(crate) use win32::hwnd as hwnd_handle;
 
+/// The title of a top-level window (empty when it has none).
+#[cfg(windows)]
+pub fn window_title_of(hwnd: isize) -> String {
+    win32::window_title(win32::hwnd(hwnd))
+}
+
 #[cfg(windows)]
 mod win32 {
     use super::*;
