@@ -74,13 +74,15 @@ struct World {
     scan_frames: u64,
     hide_scan_marker: bool,
     scan_fails: u32,
+    /// `withhold_clicks`: so many clicks the click guard refuses (live: a stale image).
+    withhold_clicks: u32,
 }
 
 impl Default for World {
     fn default() -> Self {
         World { sequence: 0, clicked: false, ignore_clicks: false, scanned: false, closed: false, nonasteroid: false,
                 distance: json!(800), view_changed: false, click_turns_view: false, energy: 827, scan_frames: 0,
-                hide_scan_marker: false, scan_fails: 0 }
+                hide_scan_marker: false, scan_fails: 0, withhold_clicks: 0 }
     }
 }
 
@@ -206,7 +208,15 @@ fn run_pass(world: World, reader: Reader, cancel_click: bool, configure: impl Fn
     let observed = (world.clone(), cancel.clone());
     let factory: DispatcherFactory = Arc::new(move |backend: Arc<RecordingInputBackend>, _journal| {
         let (world, cancel) = observed.clone();
-        backend.add_delivery_gate(Arc::new(|_record: &ActionRecord| true), Arc::new(move |record: &ActionRecord, outcome: &str| {
+        let withholding = world.clone();
+        backend.add_delivery_gate(Arc::new(move |record: &ActionRecord| {
+            let mut w = withholding.lock().unwrap();
+            if record.kind == "mouse_click" && w.withhold_clicks > 0 {
+                w.withhold_clicks -= 1;
+                return false;
+            }
+            true
+        }), Arc::new(move |record: &ActionRecord, outcome: &str| {
             if outcome != "injected" {
                 return;
             }
@@ -310,6 +320,27 @@ fn ten_clicks_in_a_row_that_select_nothing_end_the_pass() {
         assert_eq!(run.rows().len(), rows);
         assert!(run.rows().iter().all(|row| row["status"] == "selection_unverified"));
     }
+}
+
+#[test]
+fn a_click_its_guard_withholds_is_tried_again_and_the_rock_scanned() {
+    // Live: recognition at 2 s a frame let the image go stale between pointer move and
+    // press; the withheld click ended scan_field as input_not_delivered.
+    let run = run_pass(World { withhold_clicks: 2, ..World::default() }, Reader::default(), false, |_| {});
+    assert_eq!(run.result["state"], "recorded", "{:?}", run.result);
+    let statuses: Vec<&Value> = run.rows().iter().map(|row| &row["status"]).collect();
+    assert_eq!(statuses, ["click_withheld", "click_withheld", "scan_color_observed"]);
+    assert!(run.rows().iter().all(|row| row["point"] == json!([500, 500])));
+    assert_eq!(run.count("scan_inputs_sent"), 1);
+}
+
+#[test]
+fn clicks_withheld_every_time_end_the_pass_as_nothing_selectable() {
+    let run = run_pass(World { withhold_clicks: 99, ..World::default() }, Reader::default(), false, |o| o.give_up_after = 3);
+    assert_eq!((run.result["state"].as_str(), run.reason()), (Some("recorded"), "nothing_selectable"), "{:?}", run.result);
+    let statuses: Vec<&Value> = run.rows().iter().map(|row| &row["status"]).collect();
+    assert_eq!(statuses, ["click_withheld"; 3]);
+    assert_eq!(run.count("scan_inputs_sent"), 0);
 }
 
 #[test]
