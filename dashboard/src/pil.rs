@@ -312,3 +312,73 @@ pub fn min_filter(plane: &Plane, size: usize) -> Plane {
 pub fn max_filter(plane: &Plane, size: usize) -> Plane {
     rank_filter(plane, size, size * size - 1)
 }
+
+/// `image.crop((x0, y0, x1, y1))`: pixels outside the image are black; a reversed box is empty.
+pub fn crop(image: &RgbImage, x0: i64, y0: i64, x1: i64, y1: i64) -> RgbImage {
+    let (w, h) = ((x1 - x0).max(0) as u32, (y1 - y0).max(0) as u32);
+    let mut out = RgbImage::new(w, h);
+    let (iw, ih) = (image.width() as i64, image.height() as i64);
+    for y in 0..h as i64 {
+        let sy = y0 + y;
+        if sy < 0 || sy >= ih {
+            continue;
+        }
+        for x in 0..w as i64 {
+            let sx = x0 + x;
+            if sx >= 0 && sx < iw {
+                out.put_pixel(x as u32, y as u32, *image.get_pixel(sx as u32, sy as u32));
+            }
+        }
+    }
+    out
+}
+
+/// `canvas.paste(part, (x, y))`: parts outside the canvas are clipped.
+pub fn paste(canvas: &mut RgbImage, part: &RgbImage, x: i64, y: i64) {
+    for py in 0..part.height() as i64 {
+        let ty = y + py;
+        if ty < 0 || ty >= canvas.height() as i64 {
+            continue;
+        }
+        for px in 0..part.width() as i64 {
+            let tx = x + px;
+            if tx >= 0 && tx < canvas.width() as i64 {
+                canvas.put_pixel(tx as u32, ty as u32, *part.get_pixel(px as u32, py as u32));
+            }
+        }
+    }
+}
+
+/// `image.convert("HSV")` for one pixel: Pillow's `rgb2hsv_row`, with its float/double mix.
+pub fn hsv(r: u8, g: u8, b: u8) -> [u8; 3] {
+    let maxc = r.max(g).max(b);
+    let minc = r.min(g).min(b);
+    if minc == maxc {
+        return [0, 0, maxc];
+    }
+    let cr = (maxc - minc) as f32;
+    let s = cr / maxc as f32;
+    let rc = (maxc - r) as f32 / cr;
+    let gc = (maxc - g) as f32 / cr;
+    let bc = (maxc - b) as f32 / cr;
+    let h: f32 = if r == maxc {
+        bc - gc
+    } else if g == maxc {
+        (2.0 + rc as f64 - bc as f64) as f32
+    } else {
+        (4.0 + gc as f64 - rc as f64) as f32
+    };
+    let h = ((h as f64 / 6.0 + 1.0) % 1.0) as f32;
+    let clip = |v: f64| (v as i32).clamp(0, 255) as u8;
+    [clip(h as f64 * 255.0), clip(s as f64 * 255.0), maxc]
+}
+
+/// An RGB image as `convert("L")` then `resize(size)` with Pillow's default (BICUBIC).
+pub fn gray_resized(image: &RgbImage, width: usize, height: usize) -> Plane {
+    resize(&convert_l(image), width, height, Filter::Bicubic)
+}
+
+/// `Image.fromarray(mask.astype(np.uint8) * 255)` for a mask.
+pub fn plane_from_mask(mask: &crate::np::Mask) -> Plane {
+    Plane::from_mask(mask.width, mask.height, &mask.data)
+}

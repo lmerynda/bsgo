@@ -11,4 +11,8 @@ pub mod artifacts;
 pub mod event_log;
 pub mod events;
 pub mod hud_regions;
+pub mod hud_reader;
+pub mod large_hud_reader;
+pub mod np;
+pub mod ship_telemetry;
 pub mod state;
