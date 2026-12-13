@@ -246,8 +246,10 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
 
     def unreadable(snapshot):
         """A frame that could not be captured or read is skipped, up to 2 s of them in a row.
-        Live, one occluded capture (a window over the game's corner) ended a 37 s pass."""
-        if snapshot.healthy:
+        Live, one occluded capture (a window over the game's corner) ended a 37 s pass; live
+        2026-12-13 in Hatir one frame without a readable hull or speed (the HUD factor misread)
+        ended three passes after 1, 2 and 5 clicks."""
+        if snapshot.healthy and scan_scene_reading(snapshot, time.monotonic(), allow_selected=True):
             healthy_at[0] = time.monotonic()
             return False
         return time.monotonic() - healthy_at[0] < 2

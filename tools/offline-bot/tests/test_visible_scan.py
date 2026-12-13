@@ -35,6 +35,8 @@ class SceneSource:
                 'target_identity':'asteroid:hp:3900','target_max_hp':3900,
                 'target_portrait':tuple([2]*144),'distance':self.distance,
                 'ship_telemetry':{'energy_current':getattr(self,'energy',827)}}
+        if self.sequence in getattr(self,'unread',()):
+            del values['hull_current']  # a frame the HUD reader could not read
         sample=PixelSample(self.sequence,time.monotonic(),values)
         sample.geometry=None
         sample.window_id='42:17'
@@ -291,6 +293,26 @@ class VisibleScanTests(unittest.TestCase):
             result,_=self.run_pass(directory,source,confirm=False,colour_within=1200)
             row=result['visible_scan']['rows'][0]
             self.assertEqual((row['status'],row['z']),('scan_sent_result_unverified',3))
+
+    def test_a_few_unreadable_frames_are_skipped_and_the_rock_scanned(self):
+        # Live 2026-12-13 in Hatir: one frame without a readable hull (the HUD factor misread)
+        # ended three passes after 1, 2 and 5 clicks.
+        with scratch_directory() as directory:
+            source=SceneSource()
+            source.unread=set(range(4,10))
+            result,_=self.run_pass(directory,source)
+            self.assertEqual(result['state'],'recorded',result)
+            self.assertEqual(result['visible_scan']['scan_inputs_sent'],1)
+            self.assertEqual(result['visible_scan']['rows'][0]['resource'],'Water')
+
+    def test_a_hull_unread_for_over_2_s_still_ends_the_pass(self):
+        with scratch_directory() as directory:
+            source=SceneSource()
+            source.unread=set(range(4,10**6))
+            result,_=self.run_pass(directory,source)
+            self.assertEqual((result['state'],result['reason']),
+                             ('blocked','fresh_stopped_scene_with_half_hull_required'),result)
+            self.assertEqual(result['visible_scan']['scan_inputs_sent'],0)
 
     def test_scan_animation_can_hide_marker_without_aborting_the_pass(self):
         with scratch_directory() as directory:
