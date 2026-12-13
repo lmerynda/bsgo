@@ -1,0 +1,1339 @@
+{
+ "interval": 0.1,
+ "scenarios": [
+  {
+   "name": "scan_recorded",
+   "probe": "scan",
+   "scene": {
+    "distance": 1000
+   },
+   "options": {},
+   "python": {
+    "state": "recorded",
+    "reason": "scan_effect_unverified",
+    "delivered": [
+     [
+      "key_down",
+      "Z"
+     ],
+     [
+      "key_up",
+      "Z"
+     ]
+    ],
+    "complete_diagnostics": true,
+    "shutdown": {
+     "dispatcher": true,
+     "recognition": true,
+     "source": true,
+     "input_idle": true
+    },
+    "cancel_requested": false,
+    "final_stop_observed": null,
+    "counts": {
+     "baseline": 2,
+     "scan_requests": 2,
+     "scan_deliveries": 2
+    },
+    "keys": [
+     "after",
+     "baseline",
+     "cancel_requested",
+     "complete_diagnostics",
+     "dispatcher_error",
+     "mining_ready",
+     "post_delivery_sequences",
+     "reason",
+     "run_id",
+     "scan_deliveries",
+     "scan_effect_verified",
+     "scan_requests",
+     "shutdown",
+     "state",
+     "unverified"
+    ]
+   }
+  },
+  {
+   "name": "scan_target_changes",
+   "probe": "scan",
+   "scene": {
+    "distance": 1000,
+    "events": [
+     {
+      "frame": 2,
+      "set": {
+       "identity": "asteroid:hp:4100"
+      }
+     }
+    ]
+   },
+   "options": {},
+   "python": {
+    "state": "blocked",
+    "reason": "RuntimeError: selected_target_changed",
+    "delivered": [],
+    "complete_diagnostics": true,
+    "shutdown": {
+     "dispatcher": true,
+     "recognition": true,
+     "source": true,
+     "input_idle": true
+    },
+    "cancel_requested": false,
+    "final_stop_observed": null,
+    "counts": {
+     "baseline": 1,
+     "scan_requests": 0,
+     "scan_deliveries": 0
+    },
+    "keys": [
+     "after",
+     "baseline",
+     "cancel_requested",
+     "complete_diagnostics",
+     "mining_ready",
+     "post_delivery_sequences",
+     "reason",
+     "run_id",
+     "scan_deliveries",
+     "scan_effect_verified",
+     "scan_requests",
+     "shutdown",
+     "state",
+     "unverified"
+    ]
+   }
+  },
+  {
+   "name": "scan_moving_ship",
+   "probe": "scan",
+   "scene": {
+    "distance": 1000,
+    "throttle": "notch"
+   },
+   "options": {},
+   "python": {
+    "state": "blocked",
+    "reason": "RuntimeError: stopped_selected_asteroid_required",
+    "delivered": [],
+    "complete_diagnostics": true,
+    "shutdown": {
+     "dispatcher": true,
+     "recognition": true,
+     "source": true,
+     "input_idle": true
+    },
+    "cancel_requested": false,
+    "final_stop_observed": null,
+    "counts": {
+     "baseline": 0,
+     "scan_requests": 0,
+     "scan_deliveries": 0
+    },
+    "keys": [
+     "after",
+     "baseline",
+     "cancel_requested",
+     "complete_diagnostics",
+     "mining_ready",
+     "post_delivery_sequences",
+     "reason",
+     "run_id",
+     "scan_deliveries",
+     "scan_effect_verified",
+     "scan_requests",
+     "shutdown",
+     "state",
+     "unverified"
+    ]
+   }
+  },
+  {
+   "name": "scan_cancel_before_input",
+   "probe": "scan",
+   "scene": {
+    "distance": 1000
+   },
+   "options": {},
+   "cancel_before": true,
+   "python": {
+    "state": "blocked",
+    "reason": "cancel_requested",
+    "delivered": [],
+    "complete_diagnostics": true,
+    "shutdown": {
+     "dispatcher": true,
+     "recognition": true,
+     "source": true,
+     "input_idle": true
+    },
+    "cancel_requested": true,
+    "final_stop_observed": null,
+    "counts": {
+     "baseline": 0,
+     "scan_requests": 0,
+     "scan_deliveries": 0
+    },
+    "keys": [
+     "after",
+     "baseline",
+     "cancel_requested",
+     "complete_diagnostics",
+     "mining_ready",
+     "post_delivery_sequences",
+     "reason",
+     "run_id",
+     "scan_deliveries",
+     "scan_effect_verified",
+     "scan_requests",
+     "shutdown",
+     "state",
+     "unverified"
+    ]
+   }
+  },
+  {
+   "name": "scan_cancel_after_z",
+   "probe": "scan",
+   "scene": {
+    "distance": 1000,
+    "events": [
+     {
+      "frame": 4,
+      "set": {
+       "cancel": true
+      }
+     }
+    ]
+   },
+   "options": {},
+   "python": {
+    "state": "blocked",
+    "reason": "cancel_requested",
+    "delivered": [
+     [
+      "key_down",
+      "Z"
+     ],
+     [
+      "key_up",
+      "Z"
+     ]
+    ],
+    "complete_diagnostics": true,
+    "shutdown": {
+     "dispatcher": true,
+     "recognition": true,
+     "source": true,
+     "input_idle": true
+    },
+    "cancel_requested": true,
+    "final_stop_observed": null,
+    "counts": {
+     "baseline": 2,
+     "scan_requests": 2,
+     "scan_deliveries": 2
+    },
+    "keys": [
+     "after",
+     "baseline",
+     "cancel_requested",
+     "complete_diagnostics",
+     "dispatcher_error",
+     "mining_ready",
+     "post_delivery_sequences",
+     "reason",
+     "run_id",
+     "scan_deliveries",
+     "scan_effect_verified",
+     "scan_requests",
+     "shutdown",
+     "state",
+     "unverified"
+    ]
+   }
+  },
+  {
+   "name": "throttle_calibration",
+   "probe": "throttle",
+   "scene": {
+    "distance": 1000
+   },
+   "options": {},
+   "python": {
+    "state": "proved",
+    "reason": "one_notch_partial_speed_and_stop_observed",
+    "delivered": [
+     [
+      "mouse_wheel",
+      1
+     ],
+     [
+      "key_down",
+      "PageDown"
+     ],
+     [
+      "key_up",
+      "PageDown"
+     ]
+    ],
+    "complete_diagnostics": true,
+    "shutdown": {
+     "watchdog": true,
+     "dispatcher": true,
+     "recognition": true,
+     "source": true,
+     "backend_cancel": true,
+     "input_idle": true
+    },
+    "cancel_requested": false,
+    "final_stop_observed": true,
+    "counts": {
+     "baseline": 2,
+     "brake_requests": 2,
+     "wheel_requests": 1,
+     "deliveries": 3
+    },
+    "keys": [
+     "baseline",
+     "brake_at",
+     "brake_reason",
+     "brake_requests",
+     "cancel_requested",
+     "cleanup_attempts",
+     "cleanup_failure",
+     "complete_diagnostics",
+     "deliveries",
+     "dispatcher_error",
+     "final_stop_distance",
+     "final_stop_observed",
+     "first_rejection",
+     "mining_ready",
+     "motion",
+     "observed_partial_speed",
+     "reason",
+     "run_id",
+     "shutdown",
+     "stable_motion_sequences",
+     "state",
+     "stop_observation_sequences",
+     "stopped_target_ranges",
+     "unverified",
+     "wheel_requests"
+    ]
+   }
+  },
+  {
+   "name": "throttle_transit_to_800",
+   "probe": "throttle",
+   "scene": {
+    "distance": 1000
+   },
+   "options": {
+    "brake_at": 800.0
+   },
+   "python": {
+    "state": "proved",
+    "reason": "one_notch_partial_speed_and_stop_observed",
+    "delivered": [
+     [
+      "mouse_wheel",
+      1
+     ],
+     [
+      "key_down",
+      "PageDown"
+     ],
+     [
+      "key_up",
+      "PageDown"
+     ]
+    ],
+    "complete_diagnostics": true,
+    "shutdown": {
+     "watchdog": true,
+     "dispatcher": true,
+     "recognition": true,
+     "source": true,
+     "backend_cancel": true,
+     "input_idle": true
+    },
+    "cancel_requested": false,
+    "final_stop_observed": true,
+    "counts": {
+     "baseline": 2,
+     "brake_requests": 2,
+     "wheel_requests": 1,
+     "deliveries": 3
+    },
+    "keys": [
+     "baseline",
+     "brake_at",
+     "brake_reason",
+     "brake_requests",
+     "cancel_requested",
+     "cleanup_attempts",
+     "cleanup_failure",
+     "complete_diagnostics",
+     "deliveries",
+     "dispatcher_error",
+     "final_stop_distance",
+     "final_stop_observed",
+     "first_rejection",
+     "mining_ready",
+     "motion",
+     "observed_partial_speed",
+     "reason",
+     "run_id",
+     "shutdown",
+     "stable_motion_sequences",
+     "state",
+     "stop_observation_sequences",
+     "stopped_target_ranges",
+     "unverified",
+     "wheel_requests"
+    ]
+   }
+  },
+  {
+   "name": "throttle_full_speed",
+   "probe": "throttle",
+   "scene": {
+    "distance": 1000,
+    "speeds": {
+     "notch": 40
+    }
+   },
+   "options": {},
+   "python": {
+    "state": "blocked",
+    "reason": "full_speed_not_partial",
+    "delivered": [
+     [
+      "mouse_wheel",
+      1
+     ],
+     [
+      "key_down",
+      "PageDown"
+     ],
+     [
+      "key_up",
+      "PageDown"
+     ]
+    ],
+    "complete_diagnostics": true,
+    "shutdown": {
+     "watchdog": true,
+     "dispatcher": true,
+     "recognition": true,
+     "source": true,
+     "backend_cancel": true,
+     "input_idle": true
+    },
+    "cancel_requested": false,
+    "final_stop_observed": true,
+    "counts": {
+     "baseline": 2,
+     "brake_requests": 2,
+     "wheel_requests": 1,
+     "deliveries": 3
+    },
+    "keys": [
+     "baseline",
+     "brake_at",
+     "brake_reason",
+     "brake_requests",
+     "cancel_requested",
+     "cleanup_attempts",
+     "cleanup_failure",
+     "complete_diagnostics",
+     "deliveries",
+     "dispatcher_error",
+     "final_stop_distance",
+     "final_stop_observed",
+     "first_rejection",
+     "mining_ready",
+     "motion",
+     "observed_partial_speed",
+     "reason",
+     "run_id",
+     "shutdown",
+     "stable_motion_sequences",
+     "state",
+     "stop_observation_sequences",
+     "stopped_target_ranges",
+     "unverified",
+     "wheel_requests"
+    ]
+   }
+  },
+  {
+   "name": "throttle_no_motion",
+   "probe": "throttle",
+   "scene": {
+    "distance": 1000,
+    "speeds": {
+     "notch": 0
+    },
+    "steps": {
+     "notch": 0
+    }
+   },
+   "options": {},
+   "python": {
+    "state": "blocked",
+    "reason": "no_motion_after_wheel",
+    "delivered": [
+     [
+      "mouse_wheel",
+      1
+     ],
+     [
+      "key_down",
+      "PageDown"
+     ],
+     [
+      "key_up",
+      "PageDown"
+     ]
+    ],
+    "complete_diagnostics": true,
+    "shutdown": {
+     "watchdog": true,
+     "dispatcher": true,
+     "recognition": true,
+     "source": true,
+     "backend_cancel": true,
+     "input_idle": true
+    },
+    "cancel_requested": false,
+    "final_stop_observed": true,
+    "counts": {
+     "baseline": 2,
+     "brake_requests": 2,
+     "wheel_requests": 1,
+     "deliveries": 3
+    },
+    "keys": [
+     "baseline",
+     "brake_at",
+     "brake_reason",
+     "brake_requests",
+     "cancel_requested",
+     "cleanup_attempts",
+     "cleanup_failure",
+     "complete_diagnostics",
+     "deliveries",
+     "dispatcher_error",
+     "final_stop_distance",
+     "final_stop_observed",
+     "first_rejection",
+     "mining_ready",
+     "motion",
+     "observed_partial_speed",
+     "reason",
+     "run_id",
+     "shutdown",
+     "stable_motion_sequences",
+     "state",
+     "stop_observation_sequences",
+     "stopped_target_ranges",
+     "unverified",
+     "wheel_requests"
+    ]
+   }
+  },
+  {
+   "name": "throttle_hull_loss",
+   "probe": "throttle",
+   "scene": {
+    "distance": 1000,
+    "events": [
+     {
+      "frame": 5,
+      "set": {
+       "hull": 4000
+      }
+     }
+    ]
+   },
+   "options": {},
+   "python": {
+    "state": "blocked",
+    "reason": "invalid_target_speed_or_full_hull",
+    "delivered": [
+     [
+      "mouse_wheel",
+      1
+     ],
+     [
+      "key_down",
+      "PageDown"
+     ],
+     [
+      "key_up",
+      "PageDown"
+     ]
+    ],
+    "complete_diagnostics": true,
+    "shutdown": {
+     "watchdog": true,
+     "dispatcher": true,
+     "recognition": true,
+     "source": true,
+     "backend_cancel": true,
+     "input_idle": true
+    },
+    "cancel_requested": false,
+    "final_stop_observed": true,
+    "counts": {
+     "baseline": 2,
+     "brake_requests": 2,
+     "wheel_requests": 1,
+     "deliveries": 3
+    },
+    "keys": [
+     "baseline",
+     "brake_at",
+     "brake_reason",
+     "brake_requests",
+     "cancel_requested",
+     "cleanup_attempts",
+     "cleanup_failure",
+     "complete_diagnostics",
+     "deliveries",
+     "dispatcher_error",
+     "final_stop_distance",
+     "final_stop_observed",
+     "first_rejection",
+     "mining_ready",
+     "motion",
+     "observed_partial_speed",
+     "reason",
+     "run_id",
+     "shutdown",
+     "stable_motion_sequences",
+     "state",
+     "stop_observation_sequences",
+     "stopped_target_ranges",
+     "unverified",
+     "wheel_requests"
+    ]
+   }
+  },
+  {
+   "name": "approach_single_regime",
+   "probe": "approach",
+   "scene": {
+    "distance": 1400
+   },
+   "options": {},
+   "python": {
+    "state": "proved",
+    "reason": "approach_and_stop_image_observed",
+    "delivered": [
+     [
+      "key_down",
+      "PageUp"
+     ],
+     [
+      "key_up",
+      "PageUp"
+     ],
+     [
+      "key_down",
+      "PageDown"
+     ],
+     [
+      "key_up",
+      "PageDown"
+     ]
+    ],
+    "complete_diagnostics": true,
+    "shutdown": {
+     "watchdog": true,
+     "dispatcher": true,
+     "recognition": true,
+     "source": true,
+     "input_idle": true
+    },
+    "cancel_requested": false,
+    "final_stop_observed": true,
+    "counts": {
+     "baseline": 2,
+     "acceleration_requests": 2,
+     "brake_requests": 2,
+     "transition_requests": 0,
+     "wheel_requests": 0,
+     "deliveries": 4
+    },
+    "keys": [
+     "acceleration_requests",
+     "actual_brake_delivered_at",
+     "actual_brake_requested_at",
+     "baseline",
+     "brake_reason",
+     "brake_requests",
+     "brake_start_observation",
+     "braking_observations",
+     "cancel_requested",
+     "cleanup_attempts",
+     "cleanup_failure",
+     "complete_diagnostics",
+     "deceleration_observed",
+     "deliveries",
+     "dispatcher_error",
+     "final_stop_distance",
+     "final_stop_observed",
+     "final_stop_range_observations",
+     "mining_ready",
+     "motion",
+     "observed_braking_distance",
+     "post_acceleration_motion_sequences",
+     "reason",
+     "reduced_speed_sequences",
+     "reduced_speed_target",
+     "run_id",
+     "shutdown",
+     "state",
+     "stop_observation_sequences",
+     "transition_observation",
+     "transition_requests",
+     "two_regime",
+     "unverified",
+     "watchdog_rejection",
+     "wheel_requests"
+    ]
+   }
+  },
+  {
+   "name": "approach_too_close",
+   "probe": "approach",
+   "scene": {
+    "distance": 1100
+   },
+   "options": {},
+   "python": {
+    "state": "blocked",
+    "reason": "Initial target too close for full-speed approach",
+    "delivered": [],
+    "complete_diagnostics": true,
+    "shutdown": {
+     "watchdog": true,
+     "dispatcher": true,
+     "recognition": true,
+     "source": true,
+     "input_idle": true
+    },
+    "cancel_requested": false,
+    "final_stop_observed": false,
+    "counts": {
+     "baseline": 2,
+     "acceleration_requests": 0,
+     "brake_requests": 0,
+     "transition_requests": 0,
+     "wheel_requests": 0,
+     "deliveries": 0
+    },
+    "keys": [
+     "acceleration_requests",
+     "baseline",
+     "brake_reason",
+     "brake_requests",
+     "brake_start_observation",
+     "braking_observations",
+     "cancel_requested",
+     "cleanup_attempts",
+     "cleanup_failure",
+     "complete_diagnostics",
+     "deceleration_observed",
+     "deliveries",
+     "final_stop_distance",
+     "final_stop_observed",
+     "final_stop_range_observations",
+     "mining_ready",
+     "motion",
+     "observed_braking_distance",
+     "post_acceleration_motion_sequences",
+     "reason",
+     "reduced_speed_sequences",
+     "reduced_speed_target",
+     "run_id",
+     "shutdown",
+     "state",
+     "stop_observation_sequences",
+     "transition_observation",
+     "transition_requests",
+     "two_regime",
+     "unverified",
+     "watchdog_rejection",
+     "wheel_requests"
+    ]
+   }
+  },
+  {
+   "name": "approach_hull_loss",
+   "probe": "approach",
+   "scene": {
+    "distance": 1400,
+    "events": [
+     {
+      "frame": 6,
+      "set": {
+       "hull": 4000
+      }
+     }
+    ]
+   },
+   "options": {},
+   "python": {
+    "state": "blocked",
+    "reason": "Hull loss observed",
+    "delivered": [
+     [
+      "key_down",
+      "PageUp"
+     ],
+     [
+      "key_up",
+      "PageUp"
+     ],
+     [
+      "key_down",
+      "PageDown"
+     ],
+     [
+      "key_up",
+      "PageDown"
+     ]
+    ],
+    "complete_diagnostics": true,
+    "shutdown": {
+     "watchdog": true,
+     "dispatcher": true,
+     "recognition": true,
+     "source": true,
+     "input_idle": true
+    },
+    "cancel_requested": false,
+    "final_stop_observed": true,
+    "counts": {
+     "baseline": 2,
+     "acceleration_requests": 2,
+     "brake_requests": 2,
+     "transition_requests": 0,
+     "wheel_requests": 0,
+     "deliveries": 4
+    },
+    "keys": [
+     "acceleration_requests",
+     "actual_brake_delivered_at",
+     "actual_brake_requested_at",
+     "baseline",
+     "brake_reason",
+     "brake_requests",
+     "brake_start_observation",
+     "braking_observations",
+     "cancel_requested",
+     "cleanup_attempts",
+     "cleanup_failure",
+     "complete_diagnostics",
+     "deceleration_observed",
+     "deliveries",
+     "dispatcher_error",
+     "final_stop_distance",
+     "final_stop_observed",
+     "final_stop_range_observations",
+     "mining_ready",
+     "motion",
+     "observed_braking_distance",
+     "post_acceleration_motion_sequences",
+     "reason",
+     "reduced_speed_sequences",
+     "reduced_speed_target",
+     "run_id",
+     "shutdown",
+     "state",
+     "stop_observation_sequences",
+     "transition_observation",
+     "transition_requests",
+     "two_regime",
+     "unverified",
+     "watchdog_rejection",
+     "wheel_requests"
+    ]
+   }
+  },
+  {
+   "name": "approach_target_changes",
+   "probe": "approach",
+   "scene": {
+    "distance": 1400,
+    "events": [
+     {
+      "frame": 6,
+      "set": {
+       "identity": "asteroid:hp:4100"
+      }
+     }
+    ]
+   },
+   "options": {},
+   "python": {
+    "state": "blocked",
+    "reason": "Selected target changed",
+    "delivered": [
+     [
+      "key_down",
+      "PageUp"
+     ],
+     [
+      "key_up",
+      "PageUp"
+     ],
+     [
+      "key_down",
+      "PageDown"
+     ],
+     [
+      "key_up",
+      "PageDown"
+     ]
+    ],
+    "complete_diagnostics": true,
+    "shutdown": {
+     "watchdog": true,
+     "dispatcher": true,
+     "recognition": true,
+     "source": true,
+     "input_idle": true
+    },
+    "cancel_requested": false,
+    "final_stop_observed": true,
+    "counts": {
+     "baseline": 2,
+     "acceleration_requests": 2,
+     "brake_requests": 2,
+     "transition_requests": 0,
+     "wheel_requests": 0,
+     "deliveries": 4
+    },
+    "keys": [
+     "acceleration_requests",
+     "actual_brake_delivered_at",
+     "actual_brake_requested_at",
+     "baseline",
+     "brake_reason",
+     "brake_requests",
+     "brake_start_observation",
+     "braking_observations",
+     "cancel_requested",
+     "cleanup_attempts",
+     "cleanup_failure",
+     "complete_diagnostics",
+     "deceleration_observed",
+     "deliveries",
+     "dispatcher_error",
+     "final_stop_distance",
+     "final_stop_observed",
+     "final_stop_range_observations",
+     "mining_ready",
+     "motion",
+     "observed_braking_distance",
+     "post_acceleration_motion_sequences",
+     "reason",
+     "reduced_speed_sequences",
+     "reduced_speed_target",
+     "run_id",
+     "shutdown",
+     "state",
+     "stop_observation_sequences",
+     "transition_observation",
+     "transition_requests",
+     "two_regime",
+     "unverified",
+     "watchdog_rejection",
+     "wheel_requests"
+    ]
+   }
+  },
+  {
+   "name": "approach_no_acceleration",
+   "probe": "approach",
+   "scene": {
+    "distance": 1400,
+    "speeds": {
+     "full": 0
+    },
+    "steps": {
+     "full": 0
+    }
+   },
+   "options": {},
+   "python": {
+    "state": "blocked",
+    "reason": "Acceleration not observed in two fresh images",
+    "delivered": [
+     [
+      "key_down",
+      "PageUp"
+     ],
+     [
+      "key_up",
+      "PageUp"
+     ],
+     [
+      "key_down",
+      "PageDown"
+     ],
+     [
+      "key_up",
+      "PageDown"
+     ]
+    ],
+    "complete_diagnostics": true,
+    "shutdown": {
+     "watchdog": true,
+     "dispatcher": true,
+     "recognition": true,
+     "source": true,
+     "input_idle": true
+    },
+    "cancel_requested": false,
+    "final_stop_observed": true,
+    "counts": {
+     "baseline": 2,
+     "acceleration_requests": 2,
+     "brake_requests": 2,
+     "transition_requests": 0,
+     "wheel_requests": 0,
+     "deliveries": 4
+    },
+    "keys": [
+     "acceleration_requests",
+     "actual_brake_delivered_at",
+     "actual_brake_requested_at",
+     "baseline",
+     "brake_reason",
+     "brake_requests",
+     "brake_start_observation",
+     "braking_observations",
+     "cancel_requested",
+     "cleanup_attempts",
+     "cleanup_failure",
+     "complete_diagnostics",
+     "deceleration_observed",
+     "deliveries",
+     "dispatcher_error",
+     "final_stop_distance",
+     "final_stop_observed",
+     "final_stop_range_observations",
+     "mining_ready",
+     "motion",
+     "observed_braking_distance",
+     "post_acceleration_motion_sequences",
+     "reason",
+     "reduced_speed_sequences",
+     "reduced_speed_target",
+     "run_id",
+     "shutdown",
+     "state",
+     "stop_observation_sequences",
+     "transition_observation",
+     "transition_requests",
+     "two_regime",
+     "unverified",
+     "watchdog_rejection",
+     "wheel_requests"
+    ]
+   }
+  },
+  {
+   "name": "approach_thrust_limit",
+   "probe": "approach",
+   "scene": {
+    "distance": 1400,
+    "steps": {
+     "full": 2.5
+    }
+   },
+   "options": {
+    "max_thrust_seconds": 0.6
+   },
+   "python": {
+    "state": "blocked",
+    "reason": "thrust_limit_before_brake_threshold",
+    "delivered": [
+     [
+      "key_down",
+      "PageUp"
+     ],
+     [
+      "key_up",
+      "PageUp"
+     ],
+     [
+      "key_down",
+      "PageDown"
+     ],
+     [
+      "key_up",
+      "PageDown"
+     ]
+    ],
+    "complete_diagnostics": true,
+    "shutdown": {
+     "watchdog": true,
+     "dispatcher": true,
+     "recognition": true,
+     "source": true,
+     "input_idle": true
+    },
+    "cancel_requested": false,
+    "final_stop_observed": true,
+    "counts": {
+     "baseline": 2,
+     "acceleration_requests": 2,
+     "brake_requests": 2,
+     "transition_requests": 0,
+     "wheel_requests": 0,
+     "deliveries": 4
+    },
+    "keys": [
+     "acceleration_requests",
+     "actual_brake_delivered_at",
+     "actual_brake_requested_at",
+     "baseline",
+     "brake_reason",
+     "brake_requests",
+     "brake_start_observation",
+     "braking_observations",
+     "cancel_requested",
+     "cleanup_attempts",
+     "cleanup_failure",
+     "complete_diagnostics",
+     "deceleration_observed",
+     "deliveries",
+     "dispatcher_error",
+     "final_stop_distance",
+     "final_stop_observed",
+     "final_stop_range_observations",
+     "mining_ready",
+     "motion",
+     "observed_braking_distance",
+     "post_acceleration_motion_sequences",
+     "reason",
+     "reduced_speed_sequences",
+     "reduced_speed_target",
+     "run_id",
+     "shutdown",
+     "state",
+     "stop_observation_sequences",
+     "transition_observation",
+     "transition_requests",
+     "two_regime",
+     "unverified",
+     "watchdog_rejection",
+     "wheel_requests"
+    ]
+   }
+  },
+  {
+   "name": "approach_cancel_while_moving",
+   "probe": "approach",
+   "scene": {
+    "distance": 1400,
+    "events": [
+     {
+      "frame": 5,
+      "set": {
+       "cancel": true
+      }
+     }
+    ]
+   },
+   "options": {},
+   "python": {
+    "state": "blocked",
+    "reason": "cancel_requested",
+    "delivered": [
+     [
+      "key_down",
+      "PageUp"
+     ],
+     [
+      "key_up",
+      "PageUp"
+     ],
+     [
+      "key_down",
+      "PageDown"
+     ],
+     [
+      "key_up",
+      "PageDown"
+     ]
+    ],
+    "complete_diagnostics": true,
+    "shutdown": {
+     "watchdog": true,
+     "dispatcher": true,
+     "recognition": true,
+     "source": true,
+     "input_idle": true
+    },
+    "cancel_requested": true,
+    "final_stop_observed": true,
+    "counts": {
+     "baseline": 2,
+     "acceleration_requests": 2,
+     "brake_requests": 2,
+     "transition_requests": 0,
+     "wheel_requests": 0,
+     "deliveries": 4
+    },
+    "keys": [
+     "acceleration_requests",
+     "actual_brake_delivered_at",
+     "actual_brake_requested_at",
+     "baseline",
+     "brake_reason",
+     "brake_requests",
+     "brake_start_observation",
+     "braking_observations",
+     "cancel_requested",
+     "cleanup_attempts",
+     "cleanup_failure",
+     "complete_diagnostics",
+     "deceleration_observed",
+     "deliveries",
+     "dispatcher_error",
+     "final_stop_distance",
+     "final_stop_observed",
+     "final_stop_range_observations",
+     "mining_ready",
+     "motion",
+     "observed_braking_distance",
+     "post_acceleration_motion_sequences",
+     "reason",
+     "reduced_speed_sequences",
+     "reduced_speed_target",
+     "run_id",
+     "shutdown",
+     "state",
+     "stop_observation_sequences",
+     "transition_observation",
+     "transition_requests",
+     "two_regime",
+     "unverified",
+     "watchdog_rejection",
+     "wheel_requests"
+    ]
+   }
+  },
+  {
+   "name": "approach_two_regime",
+   "probe": "approach",
+   "scene": {
+    "distance": 1600
+   },
+   "options": {
+    "two_regime": true
+   },
+   "python": {
+    "state": "proved",
+    "reason": "approach_and_stop_image_observed",
+    "delivered": [
+     [
+      "key_down",
+      "PageUp"
+     ],
+     [
+      "key_up",
+      "PageUp"
+     ],
+     [
+      "key_down",
+      "PageDown"
+     ],
+     [
+      "key_up",
+      "PageDown"
+     ],
+     [
+      "mouse_wheel",
+      1
+     ],
+     [
+      "key_down",
+      "PageDown"
+     ],
+     [
+      "key_up",
+      "PageDown"
+     ]
+    ],
+    "complete_diagnostics": true,
+    "shutdown": {
+     "watchdog": true,
+     "dispatcher": true,
+     "recognition": true,
+     "source": true,
+     "input_idle": true
+    },
+    "cancel_requested": false,
+    "final_stop_observed": true,
+    "counts": {
+     "baseline": 2,
+     "acceleration_requests": 2,
+     "brake_requests": 2,
+     "transition_requests": 2,
+     "wheel_requests": 1,
+     "deliveries": 7
+    },
+    "keys": [
+     "acceleration_requests",
+     "actual_brake_delivered_at",
+     "actual_brake_requested_at",
+     "actual_transition_idle_delivered_at",
+     "actual_wheel_delivered_at",
+     "baseline",
+     "brake_reason",
+     "brake_requests",
+     "brake_start_observation",
+     "braking_observations",
+     "cancel_requested",
+     "cleanup_attempts",
+     "cleanup_failure",
+     "complete_diagnostics",
+     "deceleration_observed",
+     "deliveries",
+     "dispatcher_error",
+     "final_stop_distance",
+     "final_stop_observed",
+     "final_stop_range_observations",
+     "mining_ready",
+     "motion",
+     "observed_braking_distance",
+     "observed_reduced_speed",
+     "post_acceleration_motion_sequences",
+     "reason",
+     "reduced_speed_sequences",
+     "reduced_speed_target",
+     "run_id",
+     "shutdown",
+     "state",
+     "stop_observation_sequences",
+     "transition_observation",
+     "transition_requests",
+     "two_regime",
+     "unverified",
+     "watchdog_rejection",
+     "wheel_requests"
+    ]
+   }
+  }
+ ]
+}

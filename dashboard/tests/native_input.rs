@@ -874,3 +874,32 @@ fn constructor_rejects_coordinate_dimension_mismatch() {
     assert!(NativeInputDispatcher::new(Arc::clone(&s.backend), 100, 200, (640, 481), (20, 40),
         DispatcherOptions { api: Some(api), ..defaults() }).is_err());
 }
+
+#[test]
+fn delivery_contract_may_read_earlier_deliveries_while_a_dispatch_runs() {
+    let s = setup(defaults());
+    let slot: Arc<std::sync::OnceLock<Arc<NativeInputDispatcher>>> = Arc::new(std::sync::OnceLock::new());
+    let seen = Arc::new(Mutex::new(Vec::<usize>::new()));
+    let (reader, counts) = (Arc::clone(&slot), Arc::clone(&seen));
+    s.backend.set_delivery_contract(Arc::new(move |_| {
+        counts.lock().unwrap().push(reader.get().unwrap().deliveries().len());
+        true
+    }), None).unwrap();
+    slot.set(Arc::clone(&s.dispatcher)).ok().unwrap();
+    s.backend.press_key("PageUp", &ctx()).unwrap();
+    let (backend, dispatcher) = (Arc::clone(&s.backend), Arc::clone(&s.dispatcher));
+    let worker = thread::spawn(move || {
+        for _ in 0..2 {
+            let action = backend.get_action(Some(0.)).unwrap().unwrap();
+            assert_eq!(dispatcher.dispatch(&action).outcome, "injected");
+        }
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !worker.is_finished() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(worker.is_finished(), "a delivery contract reading deliveries deadlocked the dispatcher");
+    worker.join().unwrap();
+    assert_eq!(s.dispatcher.deliveries().len(), 2);
+    assert_eq!(seen.lock().unwrap().first(), Some(&0));
+}

@@ -812,3 +812,41 @@ pub fn observation_status(manifest: &Value, snapshot: Option<&Snapshot>, now: f6
            "age_seconds": pyjson::float(now - snapshot.acquired_at), "context": snapshot.context().plain(), "healthy": snapshot.healthy,
            "reason": snapshot.reason, "maximum_image_age_seconds": maximum_age, "fields": fields})
 }
+
+/// `diagnostic.attach(backend=backend)` for the recording backend.
+impl InputRequests for crate::input::RecordingInputBackend {
+    fn records(&self) -> Vec<Value> {
+        crate::input::RecordingInputBackend::records(self).iter().map(|r| r.to_value()).collect()
+    }
+    fn pending_requests(&self) -> u64 {
+        crate::input::RecordingInputBackend::pending_requests(self) as u64
+    }
+    fn history_stats(&self) -> Value {
+        crate::input::RecordingInputBackend::history_stats(self)
+    }
+}
+
+/// `diagnostic.attach_dispatcher(dispatcher)` for any input dispatcher.
+pub struct DispatcherDeliveries(pub Arc<dyn crate::ship::Dispatcher>);
+
+impl Deliveries for DispatcherDeliveries {
+    fn deliveries(&self) -> Result<Vec<Value>, String> {
+        Ok(self.0.deliveries().iter().map(|d| d.to_value()).collect())
+    }
+}
+
+/// `diagnostic.attach(worker=worker)` for a recognition worker its run shares with the sampler.
+impl<S: crate::recognition::Source + 'static> Worker for Mutex<crate::recognition::RecognitionWorker<S>> {
+    fn metrics(&self) -> Value {
+        self.lock().unwrap_or_else(|e| e.into_inner()).metrics()
+    }
+}
+
+/// `diagnostic.journal` handed on as an input journal (to the backend and the dispatcher).
+pub struct RunJournal(pub Arc<DiagnosticRun>);
+
+impl crate::input::Journal for RunJournal {
+    fn submit(&self, event: Value) -> Result<bool, String> {
+        Ok(self.0.journal.submit(&event))
+    }
+}

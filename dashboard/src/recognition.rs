@@ -162,6 +162,32 @@ impl<T: Sample + ?Sized> Sample for Arc<T> {
 pub trait Source: Send {
     type Item: Sample + 'static;
     fn next_sample(&mut self, stop_event: &Event) -> Result<Option<Self::Item>, String>;
+    /// `source.close()`, which the run calls after the worker has stopped.
+    fn close(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// A source the worker reads while its owner keeps a handle to close it after the join
+/// (Python's probes hand the worker the source and later call `source.close()` themselves).
+impl<S: Source> Source for Arc<Mutex<S>> {
+    type Item = S::Item;
+    fn next_sample(&mut self, stop_event: &Event) -> Result<Option<Self::Item>, String> {
+        self.lock().unwrap_or_else(|e| e.into_inner()).next_sample(stop_event)
+    }
+    fn close(&mut self) -> Result<(), String> {
+        self.lock().unwrap_or_else(|e| e.into_inner()).close()
+    }
+}
+
+impl<T: Sample + 'static> Source for Box<dyn Source<Item = T>> {
+    type Item = T;
+    fn next_sample(&mut self, stop_event: &Event) -> Result<Option<T>, String> {
+        (**self).next_sample(stop_event)
+    }
+    fn close(&mut self) -> Result<(), String> {
+        (**self).close()
+    }
 }
 
 pub type Recognizer<S> = Box<dyn FnMut(&S) -> Result<RecognitionResult, String> + Send>;

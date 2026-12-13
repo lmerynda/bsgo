@@ -415,12 +415,18 @@ impl Default for DispatcherOptions {
     }
 }
 
+/// Delivery history has its own lock: a delivery contract consulted mid-dispatch, while
+/// the dispatch state lock is held, may read it (Python's RLock allowed the same).
+#[derive(Default)]
+struct History {
+    deliveries: VecDeque<DeliveryRecord>,
+    total: u64,
+    evicted: u64,
+}
+
 struct DState {
     error: Option<String>,
-    deliveries: VecDeque<DeliveryRecord>,
     last_processed_sequence: u64,
-    delivery_total: u64,
-    delivery_evicted: u64,
     logging_gaps: u64,
     keys: BTreeMap<String, KeyEncoding>,
     key_down_at: HashMap<String, f64>,
@@ -445,6 +451,7 @@ pub struct NativeInputDispatcher {
     layout_id: String,
     api: Arc<dyn NativeApi>,
     state: Mutex<DState>,
+    history: Mutex<History>,
     stop_event: Event,
     thread: Mutex<Option<JoinHandle<()>>>,
     history_capacity: usize,
@@ -491,16 +498,20 @@ impl NativeInputDispatcher {
             session_id: backend.session_id(), layout_id: backend.layout_id(),
             backend, hwnd, pid, expected_size, expected_origin, api,
             state: Mutex::new(DState {
-                error: None, deliveries: VecDeque::new(), last_processed_sequence: 0, delivery_total: 0,
-                delivery_evicted: 0, logging_gaps: 0, keys: BTreeMap::new(), key_down_at: HashMap::new(),
+                error: None, last_processed_sequence: 0, logging_gaps: 0, keys: BTreeMap::new(), key_down_at: HashMap::new(),
                 keyboard_mode: options.keyboard_mode, buttons: BTreeSet::new(), started: false,
             }),
+            history: Mutex::default(),
             stop_event: Event::new(), thread: Mutex::new(None),
             history_capacity: history_capacity as usize, journal: options.journal,
             minimum_key_hold_seconds: options.minimum_key_hold_seconds,
             minimum_mouse_hold_seconds: options.minimum_mouse_hold_seconds,
             minimum_mouse_settle_seconds: options.minimum_mouse_settle_seconds,
         })
+    }
+
+    fn history(&self) -> MutexGuard<'_, History> {
+        self.history.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn lock(&self) -> MutexGuard<'_, DState> {
@@ -527,12 +538,14 @@ impl NativeInputDispatcher {
 
     /// The recent bounded window, not a complete lifetime audit trail.
     pub fn deliveries(&self) -> Vec<DeliveryRecord> {
-        self.lock().deliveries.iter().cloned().collect()
+        self.history().deliveries.iter().cloned().collect()
     }
 
     pub fn delivery_stats(&self) -> Value {
+        // State before history, the order a dispatch takes them in.
         let st = self.lock();
-        json!({"total": st.delivery_total, "retained": st.deliveries.len(), "evicted": st.delivery_evicted,
+        let history = self.history();
+        json!({"total": history.total, "retained": history.deliveries.len(), "evicted": history.evicted,
                "logging_gaps": st.logging_gaps, "history_capacity": self.history_capacity,
                "last_processed_sequence": st.last_processed_sequence})
     }
@@ -554,12 +567,15 @@ impl NativeInputDispatcher {
             extra_info: tag_of(sequence), reason: truncate(reason, 512), error_code,
             evidence: "windows_input_stream_insertion".into(),
         };
-        if st.deliveries.len() == self.history_capacity {
-            st.delivery_evicted += 1;
-            st.deliveries.pop_front();
+        {
+            let mut history = self.history();
+            if history.deliveries.len() == self.history_capacity {
+                history.evicted += 1;
+                history.deliveries.pop_front();
+            }
+            history.deliveries.push_back(result.clone());
+            history.total += 1;
         }
-        st.deliveries.push_back(result.clone());
-        st.delivery_total += 1;
         if self.journal.is_some() {
             self.submit(st, json!({"event": "native_delivery", "record": result.to_value()}));
         }
