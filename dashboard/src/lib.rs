@@ -98,4 +98,6 @@ pub mod visible_scan_probe;
 pub mod field_scan;
 pub mod flying_scan;
 pub mod manual_routines;
+pub mod manual_assist_session;
+pub mod easy_launcher;
 pub mod observer_ui;
