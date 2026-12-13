@@ -309,6 +309,8 @@ class Scene:
             if self.cfg.get("face_drops"):
                 self.selected = None
         elif reason == "mining_turn":
+            if self.cfg.get("turn_moves"):
+                self.speed = 4.
             if not self.view_cfg().get("stuck"):
                 self.turning = ((self.view + 1) % len(self.views()), now + 1.)
             self.heading = None
@@ -930,6 +932,81 @@ SCENARIOS = {
     # Stopped while mining in G mode.
     "stopped_mining": {
         "cancel_at": 1012.,
+        "spots": [{"views": [{"rocks": [rock("a", "Water", 900, (1000, 600), hp=9000, dps_scale=.02)]}]}],
+    },
+    # The hull stays under half: the mend gives up (hull_below_half).
+    "mend_timeout": {
+        "hull": 2000, "regen": 0., "options": {"mend_seconds": 8.},
+        "spots": [{"views": [{"rocks": [rock("a", "Water", 900, (1000, 600))]}]}],
+    },
+    # The hull falls under half between the step's check and the select click: the gate refuses the
+    # click, the run mends and clicks again.
+    "gated_click": {
+        "hull_events": [{"at": 1000.6, "hull": 2400}], "regen": 100.,
+        "options": {"hull_drop": 5000, "hull_drain": 5000, "targets": 1},
+        "spots": [{"views": [{"rocks": [rock("a", "Water", 900, (1000, 600), hp=400)]}]}],
+    },
+    # Turns: a rock of another resource selected holds the camera (C, then once more); the turn
+    # click sets the ship moving (stopped before the pass); a view with no clear space to click.
+    "turn_edges": {
+        "selected": "cob", "turn_moves": True, "options": {"turn_views": 3, "beacon_jumps": 0, "galaxy_look": False},
+        "spots": [{"views": [
+            {"stuck": True, "rocks": [rock("cob", "Cobalt", 900, (1000, 600), tint="Cobalt")], "passes": [{"rows": []}]},
+            {"turn": None, "passes": [{"rows": []}]}]}],
+    },
+    # Roams: the hull not full first (regenerating), readings lost on the way, a ram that stops the
+    # flight; under half while moving ends the run.
+    "roam_edges": {
+        "hull": 4900, "regen": 25., "blind": [[1031, 1032.5]],
+        "hull_events": [{"at": 1040, "hull": 4600, "ram": True}, {"at": 1075, "hull": 2000}],
+        "options": {"turn_views": 1, "roam_moves": 3, "beacon_jumps": 0, "galaxy_look": False},
+        "spots": [{"views": [{"headings": [{"x": 1000, "y": 600}], "roam_to": 1, "passes": [{"rows": []}]}]},
+                  {"views": [{"headings": [{"x": 1000, "y": 600}], "roam_to": 0, "passes": [{"rows": []}]}]}],
+    },
+    # A rock passed by at 1290 m: in range all the same.
+    "approach_pass": {
+        "options": {"targets": 1},
+        "spots": [{"views": [{"rocks": [rock("a", "Water", 1290, (1000, 600), still=True, hp=300)]}]}],
+    },
+    # The approach runs out of time.
+    "approach_timeout": {
+        "options": {"targets": 1, "approach_seconds": 8.},
+        "spots": [{"views": [{"rocks": [rock("a", "Water", 1900, (1000, 600), hp=300)]}]}],
+    },
+    # Stopped mid-approach.
+    "approach_cancel": {
+        "cancel_at": 1008.,
+        "spots": [{"views": [{"rocks": [rock("a", "Water", 1900, (1000, 600), hp=300)]}]}],
+    },
+    # A marker that never reads (the tint's resource kept), and a rock that pays nothing.
+    "marker_unread": {
+        "options": {"targets": 1},
+        "spots": [{"views": [{"rocks": [rock("a", "Water", 900, (1000, 600), marker="none", hp=300, pays="nothing")]}]}],
+    },
+    # G mode: readings lost while mining, then the hull under half (no threat at these limits).
+    "mine_edges": {
+        "blind": [[1004, 1005.5]], "hull_events": [{"at": 1012, "hull": 2000}],
+        "options": {"hull_drop": 5000, "hull_drain": 5000},
+        "spots": [{"views": [{"rocks": [rock("a", "Water", 900, (1000, 600), hp=9000, dps_scale=.02)]}]}],
+    },
+    # The selected rock is far: not flown to before the hull is full; then not toward a platform.
+    "pick_edges": {
+        "selected": "far", "hull": 4950, "regen": 10.,
+        "enemies": [{"from": 0, "x": 1250, "y": 600, "distance": 2600, "colour": "yellow"}],
+        "options": {"targets": 2, "turn_views": 1, "beacon_jumps": 0, "galaxy_look": False},
+        "spots": [{"views": [{"rocks": [rock("far", "Water", 1500, (1200, 600)),
+                                        rock("far2", "Tylium", 1700, (1300, 640))],
+                              "passes": [{"rows": []}]}]}],
+    },
+    # A pass ended by the stop request.
+    "pass_canceled": {
+        "options": {},
+        "spots": [{"views": [{"passes": [{"reason": "cancel_requested"}]}]}],
+    },
+    # A yellow platform: retreat, destroyed on the flight out.
+    "retreat_destroyed": {
+        "enemies": [{"from": 1006, "x": 1900, "y": 500, "distance": 1500, "colour": "yellow"}],
+        "docked_at": 1030.,
         "spots": [{"views": [{"rocks": [rock("a", "Water", 900, (1000, 600), hp=9000, dps_scale=.02)]}]}],
     },
 }
