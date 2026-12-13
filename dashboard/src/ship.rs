@@ -53,6 +53,10 @@ pub trait Dispatcher: Send + Sync {
     fn error(&self) -> Option<String>;
 }
 
+/// Python's `dispatcher_factory(backend, journal)`: one dispatcher consuming one run's backend.
+pub type DispatcherFactory = Arc<dyn Fn(Arc<RecordingInputBackend>, Option<Arc<dyn crate::input::Journal>>)
+    -> Result<Arc<dyn Dispatcher>, Exception> + Send + Sync>;
+
 impl Dispatcher for Arc<crate::native_input::NativeInputDispatcher> {
     fn start(&self) -> Result<(), Exception> {
         crate::native_input::NativeInputDispatcher::start(self).map_err(|e| Exception::new("NativeDispatchError", e.0))

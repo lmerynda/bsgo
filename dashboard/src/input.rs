@@ -240,6 +240,7 @@ struct Inner {
     cancel_reason: Option<String>,
     delivery_guard: Option<DeliveryGuard>,
     delivery_observer: Option<DeliveryObserver>,
+    outer_gates: Vec<(DeliveryGuard, DeliveryObserver)>,
 }
 
 impl Inner {
@@ -302,7 +303,7 @@ impl RecordingInputBackend {
                 queue: VecDeque::new(), records: VecDeque::new(), held: BTreeSet::new(),
                 dequeued_held: BTreeSet::new(), discarded_sequences: BTreeSet::new(),
                 dequeued_sequences: BTreeSet::new(), cleanup_stop: None, sequence: 0, total_records: 0,
-                canceled: false, cancel_reason: None, delivery_guard: None, delivery_observer: None,
+                canceled: false, cancel_reason: None, delivery_guard: None, delivery_observer: None, outer_gates: Vec::new(),
             }),
             changed: Condvar::new(),
             width: options.width, height: options.height,
@@ -341,12 +342,15 @@ impl RecordingInputBackend {
 
     pub fn delivery_allowed(&self, record: &ActionRecord) -> bool {
         let cleanup = record.is_cleanup();
-        let (guard, canceled) = {
+        let (guard, canceled, gates) = {
             let inner = self.lock();
-            (inner.delivery_guard.clone(), inner.canceled)
+            (inner.delivery_guard.clone(), inner.canceled, inner.outer_gates.clone())
         };
         if cleanup {
             return true;
+        }
+        if !gates.iter().all(|(gate, _)| gate(record)) {
+            return false;
         }
         if canceled {
             return false;
@@ -358,10 +362,24 @@ impl RecordingInputBackend {
     }
 
     pub fn report_delivery(&self, record: &ActionRecord, outcome: &str) {
-        let observer = self.lock().delivery_observer.clone();
+        let (observer, gates) = {
+            let inner = self.lock();
+            (inner.delivery_observer.clone(), inner.outer_gates.clone())
+        };
         if let Some(observer) = observer {
             observer(record, outcome);
         }
+        for (_, on_delivery) in gates {
+            on_delivery(record, outcome);
+        }
+    }
+
+    /// manual_routines' `DeliveryGatedBackend`: keep the run's own delivery contract and
+    /// additionally require `gate` for every record but a reserved cleanup stop/release; report
+    /// each delivery to `on_delivery` after the contract's own observer. Python wrapped the
+    /// backend handed to the dispatcher; the dispatchers here take the backend itself.
+    pub fn add_delivery_gate(&self, gate: DeliveryGuard, on_delivery: DeliveryObserver) {
+        self.lock().outer_gates.push((gate, on_delivery));
     }
 
     fn stage_journal(&self, inner: &mut Inner, event: Value) {

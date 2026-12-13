@@ -82,3 +82,7 @@ pub mod manual_assist;
 pub mod escalate;
 pub mod ship;
 pub mod station;
+
+pub mod scan_probe;
+pub mod throttle_probe;
+pub mod approach_probe;
