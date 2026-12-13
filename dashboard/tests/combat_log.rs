@@ -196,13 +196,14 @@ fn a_tab_unread_at_the_start_is_switched_once_it_reads() {
     let clicks = Arc::new(Mutex::new(Vec::new()));
     let mut log = RewardLog::new(&scratch.0, 0.5);
     let recorded = clicks.clone();
-    log.switch(&mut || Ok(Some(frames[0].clone())), Box::new(move |x, y| { recorded.lock().unwrap().push((x, y)); Ok(()) }), 0.5);
+    let mut click = move |x, y| { recorded.lock().unwrap().push((x, y)); Ok(()) };
+    log.switch(&mut || Ok(Some(frames[0].clone())), &mut click, 0.5);
     assert!(clicks.lock().unwrap().is_empty(), "no tab read: nothing to click yet");
-    log.ensure(&mut || Ok(Some(frames[0].clone())));
+    log.ensure(&mut || Ok(Some(frames[0].clone())), &mut click);
     assert!(clicks.lock().unwrap().is_empty(), "still unread");
-    log.ensure(&mut || Ok(Some(frames[1].clone())));
+    log.ensure(&mut || Ok(Some(frames[1].clone())), &mut click);
     assert_eq!(*clicks.lock().unwrap(), vec![combat_log_tab_point(&frames[1], log.hud_scale())]);
-    log.ensure(&mut || Ok(Some(frames[2].clone())));
+    log.ensure(&mut || Ok(Some(frames[2].clone())), &mut click);
     assert_eq!(clicks.lock().unwrap().len(), 1, "switched once: a tab the player picks later stays");
 }
 

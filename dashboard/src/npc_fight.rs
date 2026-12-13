@@ -37,7 +37,7 @@
 
 use crate::ammo_restock::Rng;
 use crate::auto_repair::AutoRepair;
-use crate::combat_log::{Click, RewardLog};
+use crate::combat_log::RewardLog;
 use crate::diagnostics::{self, DiagnosticRun, Deliveries, InputRequests, Settings};
 use crate::event_log;
 use crate::exception::Exception;
@@ -779,9 +779,9 @@ impl Fight {
         dispatcher.start()?;
         if let Some(frame) = plain_frame {
             let fight = self.clone();
-            let click: Click = Box::new(move |x, y| fight.click((x, y), "combat_log_tab").map(|_| ()).map_err(|e| e.described()));
-            lock(rewards).switch(&mut || frame().map_err(|e| e.described()), click, 0.5);
-            lock(rewards).click = None; // ensure() is never called here; the kept click would hold the run
+            let mut click = move |x, y| fight.click((x, y), "combat_log_tab").map(|_| ()).map_err(|e| e.described());
+            lock(rewards).switch(&mut || frame().map_err(|e| e.described()), &mut click, 0.5);
+            lock(rewards).click = false; // ensure() is never called here
         }
         let mut resume_after: Option<i64> = None;
         let mut hud = HudWatch::new(None, None);

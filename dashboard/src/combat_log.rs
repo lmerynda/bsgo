@@ -428,7 +428,7 @@ pub fn rammed(image: &RgbImage, scale: Option<f64>) -> bool {
 }
 
 pub type Capture<'a> = &'a mut dyn FnMut() -> Result<Option<RgbImage>, String>;
-pub type Click = Box<dyn FnMut(i64, i64) -> Result<(), String> + Send>;
+pub type Click<'a> = &'a mut dyn FnMut(i64, i64) -> Result<(), String>;
 
 /// The kind of an error string "<Kind>: <message>" (Python's `type(exc).__name__`).
 fn kind(error: &str) -> &str {
@@ -448,7 +448,12 @@ pub struct RewardLog {
     pub unclaimed: Vec<RewardLine>,
     pub lines: usize,
     pub status: Map<String, Value>,
-    pub click: Option<Click>, // switch()'s click, kept while the tab has not read yet (ensure())
+    /// switch()'s click is due while the tab has not read yet: ensure() is handed it again.
+    pub click: bool,
+    /// Between `switch_read` and `switch_done`: the start frame's HUD factor.
+    pub switching: Option<Option<f64>>,
+    /// Between `ensure_read` and `ensure_clicked`: the tab that read.
+    pub ensuring: Option<&'static str>,
     pub kept: usize,
     pub mismatches: usize,
     pub measured: f64,
@@ -468,7 +473,7 @@ impl RewardLog {
         status.insert("tab_left".into(), json!(0));
         status.insert("hud_scale".into(), Value::Null);
         RewardLog { directory: directory.into(), every, previous: None, looked: 0., newest: None, totals: Vec::new(),
-                    unclaimed: Vec::new(), lines: 0, status, click: None, kept: 0, mismatches: 0, measured: 0.,
+                    unclaimed: Vec::new(), lines: 0, status, click: false, switching: None, ensuring: None, kept: 0, mismatches: 0, measured: 0.,
                     clock: Box::new(crate::clock::monotonic), detect: Box::new(|image| detect_scale(image).0),
                     remeasure: REMEASURE, words: &KNOWN_WORDS }
     }
@@ -653,38 +658,80 @@ impl RewardLog {
     /// At a run's start: the Combat Log tab, clicked only on a tab row that reads. Nothing here
     /// ends a run: a reading must not, and a dispatcher or capture that really failed says so at
     /// the run's next step (a refused click may be a stop just come in).
-    pub fn switch(&mut self, capture: Capture, mut click: Click, settle: f64) {
-        let mut keep = None; // whether the click waits for ensure(), once the start tab was read
-        let attempt = (|| -> Result<Option<RgbImage>, String> {
-            let mut image = capture()?;
-            let scale = match &image { Some(i) => self.scale(i), None => None };
-            let tab = image.as_ref().and_then(|i| active_tab(i, scale));
-            self.status.insert("tab_at_start".into(), json!(tab));
-            keep = Some(tab.is_none());
-            if let (Some(tab), Some(frame)) = (tab, &image) {
-                if tab != "combat_log" {
-                    let (x, y) = combat_log_tab_point(frame, scale);
-                    click(x, y)?;
-                    self.status.insert("switched".into(), json!(true));
-                    std::thread::sleep(std::time::Duration::from_secs_f64(settle));
-                    image = capture()?;
-                    self.status.insert("tab_after_switch".into(), json!(image.as_ref().and_then(|i| active_tab(i, scale))));
-                }
+    pub fn switch(&mut self, capture: Capture, click: Click, settle: f64) {
+        let first = capture();
+        if let Some((x, y)) = self.switch_read(first) {
+            if self.switch_clicked(click(x, y)) {
+                std::thread::sleep(std::time::Duration::from_secs_f64(settle));
+                let second = capture();
+                self.switch_done(second);
             }
-            Ok(image)
-        })();
-        let image = match attempt {
+        }
+    }
+
+    /// switch() a step at a time, for a caller whose own capture and click reach this log (a run's
+    /// tapped frame offers each image to it, also inside switch()): the start's capture read; the
+    /// tab's point when it is to be clicked, the caller then hands the click's outcome to
+    /// `switch_clicked` and, when that says so, waits the settle and captures for `switch_done`.
+    pub fn switch_read(&mut self, first: Result<Option<RgbImage>, String>) -> Option<(i64, i64)> {
+        let image = match first {
             Ok(image) => image,
             Err(error) => {
-                self.status.insert("switch_failed".into(), json!(error.chars().take(80).collect::<String>()));
-                None
+                self.switch_failed(&error);
+                self.switch_end(None);
+                return None;
             }
         };
-        match keep {
-            Some(true) => self.click = Some(click),
-            Some(false) => self.click = None,
-            None => {}
+        let scale = match &image { Some(i) => self.scale(i), None => None };
+        let tab = image.as_ref().and_then(|i| active_tab(i, scale));
+        self.status.insert("tab_at_start".into(), json!(tab));
+        self.click = tab.is_none();
+        if let (Some(tab), Some(frame)) = (tab, &image) {
+            if tab != "combat_log" {
+                self.switching = Some(scale);
+                return Some(combat_log_tab_point(frame, scale));
+            }
         }
+        self.switch_end(image);
+        None
+    }
+
+    /// The start's click went through (then a capture is due for `switch_done`), or failed.
+    pub fn switch_clicked(&mut self, clicked: Result<(), String>) -> bool {
+        match clicked {
+            Ok(()) => {
+                self.status.insert("switched".into(), json!(true));
+                true
+            }
+            Err(error) => {
+                self.switching = None;
+                self.switch_failed(&error);
+                self.switch_end(None);
+                false
+            }
+        }
+    }
+
+    /// The capture after the start's click and its settle.
+    pub fn switch_done(&mut self, second: Result<Option<RgbImage>, String>) {
+        let scale = self.switching.take().flatten();
+        match second {
+            Ok(image) => {
+                self.status.insert("tab_after_switch".into(), json!(image.as_ref().and_then(|i| active_tab(i, scale))));
+                self.switch_end(image);
+            }
+            Err(error) => {
+                self.switch_failed(&error);
+                self.switch_end(None);
+            }
+        }
+    }
+
+    fn switch_failed(&mut self, error: &str) {
+        self.status.insert("switch_failed".into(), json!(error.chars().take(80).collect::<String>()));
+    }
+
+    fn switch_end(&mut self, image: Option<RgbImage>) {
         let mut row = vec![("note", json!("start"))];
         row.extend(self.status_pairs());
         self.write(row);
@@ -698,27 +745,48 @@ impl RewardLog {
     /// 2026-12-08, right after the game window was fitted, the start frame read no tab, the run
     /// never switched, and the Squadron tab hid every reward line: each rock was skipped as
     /// no_reward. Once the tab reads (Combat Log, or another one clicked away) this does nothing.
-    pub fn ensure(&mut self, capture: Capture) {
-        if self.click.is_none() {
+    pub fn ensure(&mut self, capture: Capture, click: Click) {
+        if !self.click {
             return;
         }
-        let attempt = (|| -> Result<(), String> {
-            let image = capture()?;
-            let Some(image) = image else { return Ok(()) };
-            let scale = self.scale(&image);
-            let Some(tab) = active_tab(&image, scale) else { return Ok(()) };
-            let mut click = self.click.take().unwrap();
-            if tab != "combat_log" {
-                let (x, y) = combat_log_tab_point(&image, self.hud_scale());
-                click(x, y)?;
-                self.status.insert("switched".into(), json!(true));
+        let image = capture();
+        if let Some((x, y)) = self.ensure_read(image) {
+            self.ensure_clicked(click(x, y));
+        }
+    }
+
+    /// ensure() a step at a time (see `switch_read`), called only while `click` is due: the tab's
+    /// point when it is to be clicked, the click's outcome then handed to `ensure_clicked`.
+    pub fn ensure_read(&mut self, image: Result<Option<RgbImage>, String>) -> Option<(i64, i64)> {
+        let image = match image {
+            Ok(Some(image)) => image,
+            Ok(None) => return None,
+            Err(error) => {
+                self.switch_failed(&error);
+                return None;
             }
-            self.write(vec![("note", json!("late_switch")), ("tab", json!(tab))]);
-            self.previous = None;
-            Ok(())
-        })();
-        if let Err(error) = attempt {
-            self.status.insert("switch_failed".into(), json!(error.chars().take(80).collect::<String>()));
+        };
+        let scale = self.scale(&image);
+        let tab = active_tab(&image, scale)?;
+        self.click = false;
+        if tab != "combat_log" {
+            self.ensuring = Some(tab);
+            return Some(combat_log_tab_point(&image, self.hud_scale()));
+        }
+        self.write(vec![("note", json!("late_switch")), ("tab", json!(tab))]);
+        self.previous = None;
+        None
+    }
+
+    pub fn ensure_clicked(&mut self, clicked: Result<(), String>) {
+        let tab = self.ensuring.take();
+        match clicked {
+            Ok(()) => {
+                self.status.insert("switched".into(), json!(true));
+                self.write(vec![("note", json!("late_switch")), ("tab", json!(tab))]);
+                self.previous = None;
+            }
+            Err(error) => self.switch_failed(&error),
         }
     }
 

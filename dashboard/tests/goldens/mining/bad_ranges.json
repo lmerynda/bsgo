@@ -1,0 +1,1 @@
+{"scenario":"bad_ranges","config":{"options":{"fire_on":1300.0},"spots":[{"views":[{}]}]},"snapshots":[],"tape":[],"inputs":[],"timeline":[],"events":[],"result":{"raise":"ValueError: ranges"}}
