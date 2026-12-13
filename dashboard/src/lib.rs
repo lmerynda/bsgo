@@ -20,6 +20,8 @@ pub mod stationary_scan;
 pub mod hud_layout;
 pub mod hud_calibration;
 pub mod game_state;
+pub mod dialogs;
+pub mod squad_targets;
 pub mod state;
 
 pub mod difflib;

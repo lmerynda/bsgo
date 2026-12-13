@@ -115,3 +115,22 @@ class Recorder:
         data = {"images": {k: v for k, v in self.images.items() if k in used}, "calls": self.calls, **extra}
         Path(path).write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
         print(f"{Path(path).name}: {len(self.calls)} calls, {len(data['images'])} images, {Path(path).stat().st_size // 1024} KB")
+
+    def wrap_function(self, module, name, kind):
+        """Record outermost calls of module.name(image, *args) as {kind, method, image, args, result}."""
+        original = getattr(module, name)
+        recorder = self
+
+        def call(image, *args, **kwargs):
+            recorder.depth += 1
+            try:
+                result = original(image, *args, **kwargs)
+            finally:
+                recorder.depth -= 1
+            if recorder.depth == 0:
+                recorder.calls.append({"kind": kind, "method": name, "instance": -1,
+                                       "image": recorder.image(image) if image is not None else None,
+                                       "args": plain(list(args) + [kwargs[k] for k in sorted(kwargs)]),
+                                       "result": plain(result)})
+            return result
+        setattr(module, name, call)
