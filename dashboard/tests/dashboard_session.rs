@@ -84,7 +84,9 @@ struct Farm {
 
 impl Runner for Farm {
     fn run(&self, _name: &str, args: RunArgs) -> Result<Value, Exception> {
-        (args.on_delivery)(None, "injected");
+        let backend = bsgo::input::RecordingInputBackend::new(bsgo::input::BackendOptions::default()).unwrap();
+        let (down, _) = backend.press_key("Z", &bsgo::input::Context::default()).unwrap();
+        (args.on_delivery)(&down, "injected");
         self.started.set();
         while !args.cancel_file.exists() {
             std::thread::sleep(Duration::from_millis(10));

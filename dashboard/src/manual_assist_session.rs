@@ -870,7 +870,7 @@ pub fn routines(binding: &Binding, profile: &str, configuration: Value, wheel_po
     options.flight_point_assessed = flight_point_assessed;
     options.snapshot_provider = snapshot_provider;
     options.stats_db = stats_db;
-    let _ = stats_directory;
+    options.stats_directory = stats_directory;
     Arc::new(GuardedManualRoutines::new(options).expect("the scope is native or synthetic"))
 }
 

@@ -112,7 +112,9 @@ impl Runner for Game {
     fn run(&self, _name: &str, args: RunArgs) -> Result<Value, Exception> {
         *self.assessment.lock().unwrap() = args.assessment.clone();
         self.finish.clear();
-        (args.on_delivery)(None, "injected");
+        let backend = bsgo::input::RecordingInputBackend::new(bsgo::input::BackendOptions::default()).unwrap();
+        let (down, _) = backend.press_key("Z", &bsgo::input::Context::default()).unwrap();
+        (args.on_delivery)(&down, "injected");
         self.started.set();
         while !self.finish.is_set() {
             if args.cancel_file.exists() {
