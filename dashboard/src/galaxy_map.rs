@@ -146,6 +146,166 @@ pub fn hops_toward(here: &str, target: &str) -> Vec<&'static str> {
     hops
 }
 
+// ---- image reading (vision wave) ----
+
+/// Share of the middle half red when the map is open.
+pub const MAP_RED: f64 = 0.4;
+/// Where the card's left border can be, from the sector's point, in HUD units: x from, x to, y from, y to.
+pub const CARD_EDGE: (f64, f64, f64, f64) = (20., 50., 25., 125.);
+pub const CARD_BORDER: f64 = 220.; // the border line's grey: 238-248 live, over the map's red, the nebula or black
+pub const CARD_STEP: f64 = 40.; // the card's body is this much lighter than what is left of it: 50-88 live
+/// Where the card's jump rows can be, from the click, in HUD units.
+pub const ROW_BAND: (f64, f64, f64, f64) = (60., 60., 330., 300.);
+pub const ROW_CONTRAST: f64 = 25.; // a row button is this much darker than the card within ~20 px around it
+pub const CARD_LIGHT: f64 = 120.; // ... and that card is at least this light (not the map's red under it)
+
+/// `image.convert("L").crop(box)` as (width, height, row-major values).
+fn grey_crop(image: &image::RgbImage, x0: i64, y0: i64, x1: i64, y1: i64) -> crate::pil::Plane {
+    crate::pil::convert_l(&crate::pil::crop(image, x0, y0, x1, y1))
+}
+
+/// Whether the sector card shows beside `point` (the click that opened it): its left border, a
+/// bright 1-px line ~34 HUD units right of the click, with the card's translucent body lighter
+/// than what is beside it. Live 2026-11-30 the cards of Spectris and 101 Crucis hung past the
+/// map panel over black: their body read green 136-139, under the old light-body test's 150, so
+/// travel took them for no card and dropped their jump rows (Tartalon "out of range" at 3.8 LY).
+pub fn card_shown(image: Option<&image::RgbImage>, point: Option<(f64, f64)>, scale: f64) -> bool {
+    let (Some(image), Some(point)) = (image, point) else { return false };
+    if scale == 0.0 {
+        return false;
+    }
+    let at = |base: f64, value: f64| crate::pyjson::round_int(base + value * scale);
+    let (x0, x1, y0, y1) = (at(point.0, CARD_EDGE.0), at(point.0, CARD_EDGE.1), at(point.1, CARD_EDGE.2), at(point.1, CARD_EDGE.3));
+    let grey = grey_crop(image, x0 - 4, y0, x1 + 4, y1);
+    if grey.height < 10 || grey.width < 9 {
+        return false;
+    }
+    let column: Vec<f64> = (0..grey.width)
+        .map(|x| crate::cv::median(&(0..grey.height).map(|y| grey.data[y * grey.width + x] as f64).collect::<Vec<_>>()))
+        .collect();
+    (4..column.len() - 4).any(|x| column[x] >= CARD_BORDER && column[x + 3] >= column[x - 3] + CARD_STEP)
+}
+
+/// The card's jump-row buttons, top down ([Sector, Beacon] for another sector in range,
+/// [Beacon] for the own sector, [] out of range): bands darker than the card right above and
+/// below them, found, not placed. Live, Bonamist's card (an outpost sector, with progress and
+/// carrier lines) put its Beacon row 21 px lower than Hatir's, and Otaan's, low on the panel over
+/// its dark frame, read body 141 / buttons 98 where Bonamist's read 187 / 130.
+pub fn jump_rows(image: Option<&image::RgbImage>, point: Option<(f64, f64)>, scale: f64) -> Vec<(i64, i64)> {
+    let (Some(image), Some(point)) = (image, point) else { return Vec::new() };
+    if scale == 0.0 {
+        return Vec::new();
+    }
+    let at = |base: f64, value: f64| crate::pyjson::round_int(base + value * scale);
+    let (left, top, right, bottom) = (at(point.0, ROW_BAND.0), at(point.1, ROW_BAND.1), at(point.0, ROW_BAND.2), at(point.1, ROW_BAND.3));
+    let grey = grey_crop(image, left, top, right, bottom);
+    if grey.data.is_empty() {
+        return Vec::new();
+    }
+    let median: Vec<f64> = grey.data.chunks(grey.width)
+        .map(|row| crate::cv::median(&row.iter().map(|&v| v as f64).collect::<Vec<_>>())).collect();
+    let reach = 4.max(crate::pyjson::round_int(20.0 * scale)) as usize;
+    let maximum = |part: &[f64]| part.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let rows: Vec<bool> = (0..median.len()).map(|row| {
+        let above = &median[row.saturating_sub(reach)..row];
+        let below = &median[row + 1..(row + 1 + reach).min(median.len())];
+        // Darker than the card on both sides (the map's red under a card is darker still). Live,
+        // against the lighter side only, out-of-range cards' text lines read as rows; this way
+        // a Sector row is sometimes missed (Otaan's, Aretis's), and a hop then pays the Beacon.
+        if above.is_empty() || below.is_empty() {
+            return false;
+        }
+        let card = maximum(above).min(maximum(below));
+        card >= CARD_LIGHT && median[row] <= card - ROW_CONTRAST
+    }).collect();
+    crate::np::runs(&rows).into_iter().filter(|&(start, end)| (end - start) as f64 >= 10.0 * scale)
+        .map(|(start, end)| (crate::pyjson::round_int((left + right) as f64 / 2.0),
+                             crate::pyjson::round_int(top as f64 + (start + end) as f64 / 2.0)))
+        .collect()
+}
+
+/// Where the card's Beacon row is (its lowest jump row), or None.
+pub fn beacon_point(image: Option<&image::RgbImage>, point: Option<(f64, f64)>, scale: f64) -> Option<(i64, i64)> {
+    jump_rows(image, point, scale).last().copied()
+}
+
+/// Whether `sector`'s circle shows a Colonial (blue) outpost on the open map: hostile ground to
+/// jump into, so such hops are tried last. Live ring colours: Cylon (109, 23, 31), Colonial Huginn
+/// (79, 52, 83); half-taken circles and cards over the ring read neither.
+pub fn colonial(image: &image::RgbImage, sector: Option<&str>) -> bool {
+    let Some((px, py)) = sector_point(Some(image), sector) else { return false };
+    if px < 38 || py < 38 || px + 39 > image.width() as i64 || py + 39 > image.height() as i64 {
+        return false;
+    }
+    let mut sums = [0i64; 3];
+    let mut count = 0;
+    for y in -38i64..39 {
+        for x in -38i64..39 {
+            let distance = ((x * x + y * y) as f64).sqrt();
+            if (22.0..=38.0).contains(&distance) {
+                let p = image.get_pixel((px + x) as u32, (py + y) as u32).0;
+                for c in 0..3 {
+                    sums[c] += p[c] as i64;
+                }
+                count += 1;
+            }
+        }
+    }
+    let [r, _, b] = sums.map(|s| s as f64 / count as f64);
+    r < 150.0 && b >= 0.8 * r
+}
+
+pub fn red(image: &image::RgbImage) -> crate::np::Mask {
+    crate::np::Mask::from_fn(image.width() as usize, image.height() as usize, |x, y| {
+        let [r, g, b] = image.get_pixel(x as u32, y as u32).0.map(i16::from);
+        r > 150 && r > g + 50 && r > b + 50
+    })
+}
+
+/// The map's red area (left, top, right, bottom): the rows red across the middle columns and
+/// the columns red across the middle rows. None without a map.
+pub fn map_area(image: Option<&image::RgbImage>) -> Option<(i64, i64, i64, i64)> {
+    let mask = red(image?);
+    let (height, width) = mask.shape();
+    let middle_columns = mask.slice(0, height, width * 3 / 8, width * 5 / 8);
+    let middle_rows = mask.slice(height * 3 / 8, height * 5 / 8, 0, width);
+    let rows: Vec<usize> = middle_columns.row_counts().iter().enumerate()
+        .filter(|&(_, &n)| n as f64 / middle_columns.width as f64 > 0.5).map(|(i, _)| i).collect();
+    let columns: Vec<usize> = middle_rows.column_counts().iter().enumerate()
+        .filter(|&(_, &n)| n as f64 / middle_rows.height as f64 > 0.5).map(|(i, _)| i).collect();
+    if rows.is_empty() || columns.is_empty() {
+        return None;
+    }
+    Some((columns[0] as i64, rows[0] as i64, columns[columns.len() - 1] as i64, rows[rows.len() - 1] as i64))
+}
+
+/// Where `sector`'s circle is on the open map, or None (no map, or a sector not measured yet).
+/// `sector` may be a top-bar read with "?" letters: live, Auto-mine read Hatir as "H??R", found no
+/// circle for it, skipped its reset jump and ended the run as field_dry. A read with a wrong letter
+/// goes to the nearest known sector (known_sector).
+pub fn sector_point(image: Option<&image::RgbImage>, sector: Option<&str>) -> Option<(i64, i64)> {
+    let name = sector.unwrap_or("").trim().to_uppercase();
+    let name = if SECTORS.iter().any(|(known, _)| *known == name) { Some(name) } else {
+        let found: Vec<&str> = SECTORS.iter().map(|(known, _)| *known).filter(|known| same_sector(Some(&name), Some(known))).collect();
+        // Live 2026-11-29: Gemino read "??7 SEMINO" (G as S), no "?" for it, and the dock failed.
+        if found.len() == 1 { Some(found[0].to_string()) } else { known_sector(Some(&name)).map(str::to_string) }
+    };
+    let place = SECTORS.iter().find(|(known, _)| Some(*known) == name.as_deref())?.1;
+    let (left, top, _, bottom) = map_area(image)?;
+    let height = (bottom - top) as f64;
+    Some((crate::pyjson::round_int(left as f64 + place.0 * height), crate::pyjson::round_int(top as f64 + place.1 * height)))
+}
+
+/// The share of the middle half of `image` that is the map's red.
+pub fn red_share(image: &image::RgbImage) -> f64 {
+    let (width, height) = (image.width() as i64, image.height() as i64);
+    red(&crate::pil::crop(image, width / 4, height / 4, 3 * width / 4, 3 * height / 4)).mean()
+}
+
+pub fn map_shown(image: Option<&image::RgbImage>) -> bool {
+    image.is_some_and(|image| red_share(image) >= MAP_RED)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

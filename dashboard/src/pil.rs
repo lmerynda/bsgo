@@ -134,41 +134,63 @@ pub fn resize_box(plane: &Plane, width: usize, height: usize, filter: Filter, ar
     let need_horizontal = width != plane.width || area.0 != 0.0 || area.2 != width as f64;
     let need_vertical = height != plane.height || area.1 != 0.0 || area.3 != height as f64;
     let horizontal = coefficients(plane.width, area.0, area.2, width, filter);
-    let mut vertical = coefficients(plane.height, area.1, area.3, height, filter);
-    let mut current = plane.clone();
-    if need_horizontal {
-        let first = vertical[0].0;
-        let last = vertical[height - 1].0 + vertical[height - 1].1.len();
-        for row in &mut vertical {
-            row.0 -= first;
-        }
-        let mut temp = Plane::new(width, last - first);
-        for y in 0..temp.height {
-            let source = &plane.data[(y + first) * plane.width..(y + first + 1) * plane.width];
-            for (x, (xmin, k)) in horizontal.iter().enumerate() {
-                let mut ss: i64 = 1 << (PRECISION_BITS - 1);
-                for (i, &w) in k.iter().enumerate() {
-                    ss += source[xmin + i] as i64 * w as i64;
-                }
-                temp.data[y * width + x] = clip8(ss);
+    let vertical = coefficients(plane.height, area.1, area.3, height, filter);
+    // Pillow runs the vertical pass first when the height shrinks by more than
+    // twice as much as the width.
+    let shrink_y = plane.height as i64 - height as i64;
+    let horizontal_first = !(shrink_y > 0 && shrink_y > (plane.width as i64 - width as i64) * 2);
+    if horizontal_first {
+        let mut current = plane.clone();
+        let mut vertical = vertical;
+        if need_horizontal {
+            let first = vertical[0].0;
+            let last = vertical[height - 1].0 + vertical[height - 1].1.len();
+            for row in &mut vertical {
+                row.0 -= first;
             }
+            current = horizontal_pass(plane, &horizontal, first, last);
         }
-        current = temp;
+        if need_vertical {
+            current = vertical_pass(&current, &vertical);
+        }
+        current
+    } else {
+        let mut current = vertical_pass(plane, &vertical);
+        if need_horizontal {
+            current = horizontal_pass(&current, &horizontal, 0, current.height);
+        }
+        current
     }
-    if need_vertical {
-        let mut out = Plane::new(current.width, height);
-        for (y, (ymin, k)) in vertical.iter().enumerate() {
-            for x in 0..current.width {
-                let mut ss: i64 = 1 << (PRECISION_BITS - 1);
-                for (i, &w) in k.iter().enumerate() {
-                    ss += current.data[(ymin + i) * current.width + x] as i64 * w as i64;
-                }
-                out.data[y * current.width + x] = clip8(ss);
+}
+
+fn horizontal_pass(plane: &Plane, horizontal: &[(usize, Vec<i32>)], first: usize, last: usize) -> Plane {
+    let width = horizontal.len();
+    let mut out = Plane::new(width, last - first);
+    for y in 0..out.height {
+        let source = &plane.data[(y + first) * plane.width..(y + first + 1) * plane.width];
+        for (x, (xmin, k)) in horizontal.iter().enumerate() {
+            let mut ss: i64 = 1 << (PRECISION_BITS - 1);
+            for (i, &w) in k.iter().enumerate() {
+                ss += source[xmin + i] as i64 * w as i64;
             }
+            out.data[y * width + x] = clip8(ss);
         }
-        current = out;
     }
-    current
+    out
+}
+
+fn vertical_pass(plane: &Plane, vertical: &[(usize, Vec<i32>)]) -> Plane {
+    let mut out = Plane::new(plane.width, vertical.len());
+    for (y, (ymin, k)) in vertical.iter().enumerate() {
+        for x in 0..plane.width {
+            let mut ss: i64 = 1 << (PRECISION_BITS - 1);
+            for (i, &w) in k.iter().enumerate() {
+                ss += plane.data[(ymin + i) * plane.width + x] as i64 * w as i64;
+            }
+            out.data[y * plane.width + x] = clip8(ss);
+        }
+    }
+    out
 }
 
 /// Pillow's NEAREST resize (`ImagingScaleAffine`): source positions accumulate one
@@ -311,4 +333,74 @@ pub fn min_filter(plane: &Plane, size: usize) -> Plane {
 
 pub fn max_filter(plane: &Plane, size: usize) -> Plane {
     rank_filter(plane, size, size * size - 1)
+}
+
+/// `image.crop((x0, y0, x1, y1))`: pixels outside the image are black; a reversed box is empty.
+pub fn crop(image: &RgbImage, x0: i64, y0: i64, x1: i64, y1: i64) -> RgbImage {
+    let (w, h) = ((x1 - x0).max(0) as u32, (y1 - y0).max(0) as u32);
+    let mut out = RgbImage::new(w, h);
+    let (iw, ih) = (image.width() as i64, image.height() as i64);
+    for y in 0..h as i64 {
+        let sy = y0 + y;
+        if sy < 0 || sy >= ih {
+            continue;
+        }
+        for x in 0..w as i64 {
+            let sx = x0 + x;
+            if sx >= 0 && sx < iw {
+                out.put_pixel(x as u32, y as u32, *image.get_pixel(sx as u32, sy as u32));
+            }
+        }
+    }
+    out
+}
+
+/// `canvas.paste(part, (x, y))`: parts outside the canvas are clipped.
+pub fn paste(canvas: &mut RgbImage, part: &RgbImage, x: i64, y: i64) {
+    for py in 0..part.height() as i64 {
+        let ty = y + py;
+        if ty < 0 || ty >= canvas.height() as i64 {
+            continue;
+        }
+        for px in 0..part.width() as i64 {
+            let tx = x + px;
+            if tx >= 0 && tx < canvas.width() as i64 {
+                canvas.put_pixel(tx as u32, ty as u32, *part.get_pixel(px as u32, py as u32));
+            }
+        }
+    }
+}
+
+/// `image.convert("HSV")` for one pixel: Pillow's `rgb2hsv_row`, with its float/double mix.
+pub fn hsv(r: u8, g: u8, b: u8) -> [u8; 3] {
+    let maxc = r.max(g).max(b);
+    let minc = r.min(g).min(b);
+    if minc == maxc {
+        return [0, 0, maxc];
+    }
+    let cr = (maxc - minc) as f32;
+    let s = cr / maxc as f32;
+    let rc = (maxc - r) as f32 / cr;
+    let gc = (maxc - g) as f32 / cr;
+    let bc = (maxc - b) as f32 / cr;
+    let h: f32 = if r == maxc {
+        bc - gc
+    } else if g == maxc {
+        (2.0 + rc as f64 - bc as f64) as f32
+    } else {
+        (4.0 + gc as f64 - rc as f64) as f32
+    };
+    let h = ((h as f64 / 6.0 + 1.0) % 1.0) as f32;
+    let clip = |v: f64| (v as i32).clamp(0, 255) as u8;
+    [clip(h as f64 * 255.0), clip(s as f64 * 255.0), maxc]
+}
+
+/// An RGB image as `convert("L")` then `resize(size)` with Pillow's default (BICUBIC).
+pub fn gray_resized(image: &RgbImage, width: usize, height: usize) -> Plane {
+    resize(&convert_l(image), width, height, Filter::Bicubic)
+}
+
+/// `Image.fromarray(mask.astype(np.uint8) * 255)` for a mask.
+pub fn plane_from_mask(mask: &crate::np::Mask) -> Plane {
+    Plane::from_mask(mask.width, mask.height, &mask.data)
 }

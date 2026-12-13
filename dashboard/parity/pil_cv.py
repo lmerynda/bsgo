@@ -66,6 +66,14 @@ for n in (1, 2, 5, 10, 11, 100):
     values = rng.normal(50, 20, n)
     cases["stats"].append({"values": values.tolist(), "median": float(np.median(values)),
                            "percentiles": {str(q): float(np.percentile(values, q)) for q in (5, 10, 50, 90, 95)}})
+# Pillow runs the vertical pass first when the height shrinks by more than twice
+# the width's shrink (23x62 -> 12x12 is a visible_scan signature crop).
+for (w, h) in [(23, 62), (5, 40)]:
+    src = plane(w, h, "noise")
+    for name, f in filters.items():
+        for size in [(12, 12), (w - 1, 9), (w + 4, 20), (3, h - 1)]:
+            out = Image.fromarray(src).resize(size, f)
+            cases["resize"].append({"w": w, "h": h, "src": flat(src), "filter": name, "size": size, "out": flat(out)})
 OUT.parent.mkdir(parents=True, exist_ok=True)
 OUT.write_text(json.dumps(cases), encoding="utf-8")
 print(OUT, OUT.stat().st_size)
