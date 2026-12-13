@@ -172,7 +172,7 @@ fn hull_ok(snapshot: Option<&Snapshot>, floor: f64) -> bool {
     }
 }
 
-fn input_error(error: InputError) -> Exception {
+pub(crate) fn input_error(error: InputError) -> Exception {
     match error {
         InputError::Rejected(message) => Exception::new("InputRejected", message),
         InputError::Overflow(message) => Exception::new("InputOverflow", message),
@@ -201,7 +201,7 @@ pub struct Ship {
 }
 
 /// `Path(p).resolve()` for a path that may not exist yet.
-fn resolve(path: &Path) -> PathBuf {
+pub(crate) fn resolve(path: &Path) -> PathBuf {
     let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     match (absolute.parent(), absolute.file_name()) {
         (Some(parent), Some(name)) => crate::trace::resolved(parent).map(|p| p.join(name)).unwrap_or(absolute),

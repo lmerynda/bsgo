@@ -81,4 +81,5 @@ pub mod ui_probe;
 pub mod manual_assist;
 pub mod escalate;
 pub mod ship;
+pub mod npc_fight;
 pub mod station;
