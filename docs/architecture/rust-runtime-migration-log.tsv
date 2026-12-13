@@ -7,3 +7,6 @@ when	what	why	evidence	result
 2026-12-13	diagnostics.source_manifest hashes dashboard/src/*.rs instead of Python modules	Python sources are deleted at the end; calibration/data files keep their keys	infra report	accepted; test_large_hud port must expect the new keys
 2026-12-13	Fixed flaky Python test_ammo_restock (26% random failure)	defect found on the way	commit 002c9ec	fixed
 2026-12-13	Data files read at runtime (ammo-plate-digits.json etc.) must move with the Python deletion	include_str/paths point into bsgo_offline/	infra report	open: move to dashboard/assets in the removal commit
+2026-12-13	Merged wave 1 native (input, native_input, native_capture, window_capture WGC, live_frame, game_observation, observation_api, hotkeys, dock_window, side_panel)	layer 1 Windows surface	cargo test after merge 4d3f5f2: 21 result lines ok, 0 failed	merged; worktree+branch removed
+2026-12-13	LiveFrameDiagnostics: NativeFrame and diagnostics FrameSource::Native will share one pixel buffer type (Arc of the frame) instead of copying per frame	bridging today needs a full-frame copy each tick	native report, live_frame.rs note	open: do in wave 4 when the top layer is wired
+2026-12-13	Input delivery is only proven refused-when-not-foreground offline	test window never foreground	native tests	open: check at live run with actions paused
