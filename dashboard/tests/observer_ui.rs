@@ -1403,3 +1403,46 @@ fn cockpit_mode_mutation_serializes_with_stop_everything() {
 fn page_paths_point_at_the_served_files() {
     assert!(html_path().is_file() && dock_html_path().is_file());
 }
+
+// ------------------------------------------------------------ the panel's Switch (/api/activity)
+
+/// POST `body` to /api/activity, then the switch's state once it has ended, without the clock and
+/// the sector list. With no game attached, /api/startup names no window, so the dashboard's own
+/// Wingman client refuses before any input: the same rows a Python dashboard gives.
+fn switch_until_done(server: &Running, body: Value) -> (Value, Value) {
+    let (code, begun) = server.post("/api/activity", &body);
+    assert_eq!(code, 200);
+    for _ in 0..200 {
+        let mut state = server.get("/api/activity").json();
+        if state["running"] == json!(false) {
+            let map = state.as_object_mut().unwrap();
+            assert!(map.remove("sectors").unwrap().as_array().unwrap().iter().any(|s| s == "HATIR"));
+            assert!(map.remove("started_at").unwrap().is_f64());
+            return (begun, state);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("the switch never ended");
+}
+
+const LABELS: &str = r#"{"hatir_mining": "Hatir asteroid farm", "exrun_mining": "Exrun asteroid farm",
+    "bonamist_farm": "Bonamist farm", "spectris_farm": "Spectris farm", "gemino_farm": "Gemino farm",
+    "hatir_npc_farm": "Hatir NPC farm"}"#;
+
+#[test]
+fn the_panel_switch_drives_the_dashboards_own_api_and_stops_without_a_game_window() {
+    let scratch = Scratch::new();
+    let server = serve(&scratch.0, Adapters::default());
+    let labels: Value = serde_json::from_str(LABELS).unwrap();
+    let (begun, state) = switch_until_done(&server, json!({"sector": "HATIR"}));
+    assert_eq!(begun, json!({"accepted": true, "reason": "jumping"}));
+    let steps = json!([{"travelled": "game_window_not_foreground", "hops": []}]);
+    assert_eq!(state, json!({"activity": null, "sector": "HATIR", "running": false, "steps": steps,
+        "outcome": {"accepted": false, "reason": "game_window_not_foreground", "steps": steps}, "activities": labels}));
+    let (begun, state) = switch_until_done(&server, json!({"activity": "hatir_mining"}));
+    assert_eq!(begun, json!({"accepted": true, "reason": "switching"}));
+    let steps = json!([{"ship_change": "Hel", "accepted": false, "reason": "game_window_not_foreground"}]);
+    assert_eq!(state, json!({"activity": "hatir_mining", "sector": null, "running": false, "steps": steps,
+        "outcome": {"accepted": false, "reason": "game_window_not_foreground", "steps": steps}, "activities": labels}));
+    assert_eq!(serde_json::to_string(&state["activities"]).unwrap(), serde_json::to_string(&labels).unwrap(), "the panel's order");
+}

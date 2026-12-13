@@ -18,6 +18,7 @@
 //! - Static pages are read on every request from `tools/offline-bot/bsgo_offline`, where
 //!   Python serves them, located from the crate's build-time folder.
 
+use crate::activities::{ActivitySwitch, Client};
 use crate::ammo_restock::{self, RestockSetting};
 use crate::auto_repair::{self, RepairSetting};
 use crate::clock;
@@ -31,6 +32,7 @@ use crate::npc_farm_demo::NpcFarmDemo;
 use crate::observation_api::{observation_schema, observation_snapshot};
 use crate::pyjson;
 use crate::side_panel::SidePanel;
+use crate::wingman::Wingman;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
@@ -938,6 +940,8 @@ pub struct Observer {
     pub mining: Arc<MiningSelection>,
     pub repair: RepairSetting,
     pub restock: RestockSetting,
+    /// The panel's Switch: stop, change ship, start.
+    pub activity: ActivitySwitch,
     tailnet: Option<TailnetAccess>,
     port: u16,
 }
@@ -965,6 +969,7 @@ impl DashboardServer {
 /// Bind 127.0.0.1:`port` (exclusively) and set up the dashboard over `runs_root`.
 pub fn make_server(runs_root: &Path, port: u16, adapters: Adapters) -> std::io::Result<DashboardServer> {
     let server = Server::bind(port)?;
+    let port = server.port();
     let actions: Arc<dyn ActionAdapter> = adapters.action_adapter.unwrap_or_else(|| Arc::new(UnattachedManualActions));
     let observations: Arc<dyn ObservationAdapter> = match adapters.observation_adapter {
         Some(observations) => observations,
@@ -991,7 +996,8 @@ pub fn make_server(runs_root: &Path, port: u16, adapters: Adapters) -> std::io::
         repair,
         restock: RestockSetting::new(runs_root.join(ammo_restock::SETTING_FILE)),
         tailnet: adapters.tailnet,
-        port: server.port(),
+        activity: ActivitySwitch::new(Arc::new(move || Arc::new(Wingman::new(Some(port))) as Arc<dyn Client>)),
+        port,
     };
     Ok(DashboardServer { server, observer: Arc::new(observer) })
 }
@@ -1287,6 +1293,7 @@ impl Observer {
                 Err(exc) => cause_json(responder, 503, "mode_status_unavailable", &exc),
             },
             "/api/mining-resources" => send_json(responder, 200, &json!({"resources": self.mining.get()})),
+            "/api/activity" => send_json(responder, 200, &Value::Object(self.activity.snapshot())),
             "/api/auto-repair" => send_json(responder, 200, &json!({"enabled": self.repair.get()})),
             "/api/ammo-restock" => send_json(responder, 200, &json!({"enabled": self.restock.get()})),
             "/api/manual-actions" => match self.action_status() {
@@ -1370,6 +1377,16 @@ impl Observer {
         let object = data.as_object();
         let only = |keys: &[&str]| object.is_some_and(|d| d.len() == keys.len() && keys.iter().all(|k| d.contains_key(*k)));
         match path {
+            "/api/activity" => {
+                let valid = object.is_some_and(|d| d.len() == 1 && d.keys().all(|k| k == "activity" || k == "sector")
+                    && d.values().all(Value::is_string));
+                if !valid {
+                    return refuse(responder, 400, "invalid_activity");
+                }
+                let text = |key: &str| data.get(key).and_then(Value::as_str);
+                send_json(responder, 200, &Value::Object(self.activity.begin(text("activity"), text("sector"))))?;
+                Ok(None)
+            }
             "/api/auto-repair" => {
                 if !only(&["enabled"]) || !self.repair.set(&data["enabled"]) {
                     return refuse(responder, 400, "invalid_auto_repair");

@@ -171,7 +171,6 @@ def post(path, body, headers=(), origin="http://127.0.0.1:{port}", ctype="applic
     return "\r\n".join(lines) + "\r\n\r\n" + data
 
 
-ACTIVITY = "activities"  # cases that need the ported ActivitySwitch
 
 unattached = [
     get("/"), get("/dock"), get("/npc-farm.js"), get("/dashboard"), get("/missing"),
@@ -259,11 +258,11 @@ unattached = [
     get("/api/manual-actions"),
     post("/api/dock", {"action": "claim_hotkey", "sequence": 1}),
     post("/api/dock", {"action": "claim_hotkey", "sequence": True}),
-    [ACTIVITY, post("/api/activity", {"activity": 3})],
-    [ACTIVITY, post("/api/activity", {"activity": "a", "sector": "b"})],
-    [ACTIVITY, post("/api/activity", {"ship": "x"})], [ACTIVITY, post("/api/activity", [])],
-    [ACTIVITY, get("/api/activity")], [ACTIVITY, post("/api/activity", {"activity": "no_such_activity"})],
-    [ACTIVITY, post("/api/activity", {"sector": "Nowhere"})],
+    post("/api/activity", {"activity": 3}),
+    post("/api/activity", {"activity": "a", "sector": "b"}),
+    post("/api/activity", {"ship": "x"}), post("/api/activity", []),
+    get("/api/activity"), post("/api/activity", {"activity": "no_such_activity"}),
+    post("/api/activity", {"sector": "Nowhere"}),
     "GET /api/runs HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\n",
 ]
 config("unattached", {}, {}, unattached)
@@ -519,8 +518,7 @@ def run_config(name, spec, base):
                         delattr(type(adapter), key)
                 rows.append(None)
                 continue
-            needs, request = (step[0], step[1]) if isinstance(step, list) else (None, step)
-            rows.append(normalise(raw(server.server_port, request), root))
+            rows.append(normalise(raw(server.server_port, step), root))
     finally:
         server.shutdown()
         server.server_close()
@@ -554,8 +552,6 @@ def main():
         for step, response in zip(spec["steps"], results[name]):
             if isinstance(step, dict):
                 steps.append(step)
-            elif isinstance(step, list):
-                steps.append({"needs": step[0], "request": step[1], "response": response})
             else:
                 steps.append({"request": step, "response": response})
         cases[name] = {"roles": spec["roles"], "script": spec["script"], "tailnet": spec["tailnet"],

@@ -332,11 +332,6 @@ fn replay(name: &str) {
             continue;
         }
         let request = step["request"].as_str().unwrap();
-        if step.get("needs") == Some(&json!("activities")) {
-            // activities.rs is not in the crate yet (rs/w3-fights); these steps join after its merge.
-            assert!(request.contains(" /api/activity "), "{request:?}");
-            continue;
-        }
         let (response, text) = normalise(&exchange(port, request), &root, &golden, request.starts_with("HEAD "));
         assert_eq!(response, step["response"], "{name}: {request:?}\nbody: {text}");
         checked += 1;
