@@ -161,3 +161,62 @@ fn a_diagnostic_session_leaves_what_python_does() {
     drop(run);
     std::fs::remove_dir_all(&base).unwrap();
 }
+
+struct Requests;
+
+impl bsgo::diagnostics::InputRequests for Requests {
+    fn records(&self) -> Vec<Value> {
+        vec![json!({"sequence": 1, "kind": "key_down"}), json!({"sequence": 2, "kind": "key_up"})]
+    }
+    fn pending_requests(&self) -> u64 {
+        1
+    }
+    fn history_stats(&self) -> Value {
+        json!({"logging_gaps": 0})
+    }
+}
+
+struct Broken;
+
+impl bsgo::diagnostics::Deliveries for Broken {
+    fn deliveries(&self) -> Result<Vec<Value>, String> {
+        Err("RuntimeError: dispatcher gone".into())
+    }
+}
+
+#[test]
+fn an_attached_sampler_publishes_live_status_and_a_read_error_blocks_the_run() {
+    let base = std::env::temp_dir().join(format!("bsgo-diagnostics-sampler-{}", std::process::id()));
+    if base.exists() {
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+    let run = DiagnosticRun::new(&base, "live_scan", &json!({}), Settings { status_interval: 0.05, ..Settings::default() }).unwrap();
+    let store = Arc::new(bsgo::state::SnapshotStore::new(16).unwrap());
+    let now = bsgo::clock::monotonic();
+    let mut fields = indexmap::IndexMap::new();
+    fields.insert("speed".to_string(), FieldValue::new(json!(0), now).unwrap());
+    store.publish(Snapshot::new(1, 1, 1, now, now, "original", (2560, 1440), fields), Vec::new()).unwrap();
+    run.attach(None, Some(store), None, Some(Arc::new(Requests)), None).unwrap();
+    assert_eq!(run.attach(None, None, None, None, None).unwrap_err(), "diagnostics_already_attached_or_closed");
+    run.attach_dispatcher(Arc::new(Broken));
+    let status_path = base.join("status.json");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !status_path.exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let status: Value = serde_json::from_str(&std::fs::read_to_string(&status_path).unwrap()).unwrap();
+    assert_eq!(status["mode"], "live_scan");
+    assert_eq!(status["latest_observation_sequence"], 1);
+    assert_eq!(status["observation"]["fields"]["speed"]["fresh"], true);
+    assert_eq!(status["execution"]["last_input_intent"], json!({"sequence": 2, "kind": "key_up"}));
+    assert_eq!(status["input_pending"], 1);
+    let report = run.close(&Map::new(), &json!({"state": "completed"}), None, 2.0).unwrap();
+    assert_eq!(report["input_delivery_read_error"], "RuntimeError: dispatcher gone");
+    assert_eq!(report["complete_diagnostics"], false);
+    assert_eq!((report["execution"]["phase"].as_str(), report["execution"]["reason"].as_str()),
+               (Some("blocked"), Some("incomplete_diagnostic_evidence")));
+    assert_eq!(report["shutdown"], json!({"status_sampler": true, "frame_writer": true, "trace_writer": true}));
+    assert_eq!(report["input_requests"].as_array().unwrap().len(), 2);
+    drop(run);
+    std::fs::remove_dir_all(&base).unwrap();
+}
