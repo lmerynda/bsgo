@@ -329,7 +329,7 @@ fn game_state_target(raw: &Value, age: Option<f64>) -> Value {
 /// Core-owned latest state and live pixels; mining only receives a reader.
 pub struct GameObservationFeed {
     clock: Box<dyn Fn() -> f64 + Send + Sync>,
-    pub store: SnapshotStore,
+    pub store: Arc<SnapshotStore>,
     pub frames: Arc<LiveFrameStore>,
     connected: AtomicBool,
 }
@@ -342,7 +342,7 @@ impl Default for GameObservationFeed {
 
 impl GameObservationFeed {
     pub fn new(clock: Box<dyn Fn() -> f64 + Send + Sync>) -> Self {
-        GameObservationFeed { clock, store: SnapshotStore::new(256).expect("positive capacity"),
+        GameObservationFeed { clock, store: Arc::new(SnapshotStore::new(256).expect("positive capacity")),
                               frames: Arc::new(LiveFrameStore::default()), connected: AtomicBool::new(true) }
     }
 
@@ -360,6 +360,11 @@ impl GameObservationFeed {
 
     pub fn game_state_snapshot(&self) -> Value {
         game_state_view(self.latest().as_deref(), (self.clock)())
+    }
+
+    /// Python's `feed.connected = False` (the session's last step; the frames keep their reason).
+    pub fn set_connected(&self, connected: bool) {
+        self.connected.store(connected, Ordering::SeqCst);
     }
 
     pub fn disconnect(&self, reason: &str) {

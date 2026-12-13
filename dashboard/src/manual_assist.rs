@@ -550,7 +550,7 @@ impl ManualAssistController {
     }
 
     /// True when the newest image is read at a measured HUD factor, not the native boxes.
-    fn scaled_hud(&self) -> bool {
+    pub fn scaled_hud(&self) -> bool {
         let Ok(Some(snapshot)) = self.provide() else { return false };
         let value = snapshot.fields.get("hud_scale").filter(|f| f.valid).map(|f| &f.value);
         value.and_then(Value::as_object).is_some_and(|v| v.get("status") != Some(&json!("native")))

@@ -53,7 +53,7 @@ impl Sample for Pixel {
         Ok(RgbImage::from_pixel(4, 3, image::Rgb([(self.sequence % 256) as u8; 3])))
     }
     fn diagnostic_source(&self) -> FrameSource {
-        FrameSource::Native { width: 4, height: 3, rgb: Arc::new(vec![(self.sequence % 256) as u8; 36]) }
+        FrameSource::Native { width: 4, height: 3, rgb: Arc::from(vec![(self.sequence % 256) as u8; 36]) }
     }
 }
 
