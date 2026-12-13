@@ -58,3 +58,45 @@ pub fn without_time(value: Value) -> Value {
         other => other,
     }
 }
+
+/// A recorder.py image: a fixture frame, a fixture frame with a patched rectangle, or a PNG.
+pub fn recorded_image(images: &Map<String, Value>, key: &str) -> RgbImage {
+    let row = &images[key];
+    if let Some(frame) = row.get("frame").and_then(Value::as_str) {
+        let mut image = bsgo::fixtures::image(frame);
+        if let Some(patch) = row.get("patch") {
+            let part = image::load_from_memory(&base64(patch[4].as_str().unwrap())).unwrap().to_rgb8();
+            bsgo::pil::paste(&mut image, &part, patch[0].as_i64().unwrap(), patch[1].as_i64().unwrap());
+        }
+        return image;
+    }
+    image::load_from_memory(&base64(row["png"].as_str().unwrap())).unwrap().to_rgb8()
+}
+
+/// Recorded images, the last one kept (calls on one frame come together; frames are large).
+pub struct Images<'a> {
+    pub images: &'a Map<String, Value>,
+    last: Option<(String, std::rc::Rc<RgbImage>)>,
+}
+
+impl<'a> Images<'a> {
+    pub fn new(images: &'a Map<String, Value>) -> Self {
+        Images { images, last: None }
+    }
+
+    pub fn get(&mut self, key: &Value) -> std::rc::Rc<RgbImage> {
+        let key = key.as_str().unwrap();
+        if let Some((k, image)) = &self.last && k == key {
+            return image.clone();
+        }
+        let image = std::rc::Rc::new(recorded_image(self.images, key));
+        self.last = Some((key.to_string(), image.clone()));
+        image
+    }
+}
+
+/// Collect differences and fail once with the first few.
+pub fn report(failures: &[String], total: usize) {
+    assert!(failures.is_empty(), "{} of {} calls differ:\n{}", failures.len(), total,
+        failures.iter().take(10).cloned().collect::<Vec<_>>().join("\n"));
+}

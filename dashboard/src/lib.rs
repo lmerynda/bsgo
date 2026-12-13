@@ -16,6 +16,10 @@ pub mod hud_reader;
 pub mod large_hud_reader;
 pub mod np;
 pub mod ship_telemetry;
+pub mod stationary_scan;
+pub mod hud_layout;
+pub mod hud_calibration;
+pub mod game_state;
 pub mod state;
 
 pub mod difflib;
