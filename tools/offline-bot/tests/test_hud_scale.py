@@ -165,8 +165,22 @@ class HudScaleTests(unittest.TestCase):
         state = tracker.update(squad, context="a")
         self.assertEqual(state["reach"], 611)
         self.assertAlmostEqual(state["scale"], MEASURED, delta=.002)
-        # A clearly different factor is a new HUD setting: confirm it afresh.
-        self.assertEqual(tracker.update(image("oct12-native-squad.png"), context="a")["status"], "confirming")
+        # A clearly different factor in three agreeing frames is a new HUD setting.
+        native = image("oct12-native-squad.png")
+        states = [tracker.update(native, context="a") for _ in range(3)]
+        self.assertEqual([round(s["scale"], 2) for s in states], [round(MEASURED, 2), round(MEASURED, 2), 1.])
+
+    def test_one_misread_frame_keeps_the_confirmed_hud_factor(self):
+        # Live 2026-12-13 in Hatir (HUD 0.7028): one frame matched a squad corner in scenery and
+        # measured 0.65; starting over left hull and speed unread and ended the scan pass.
+        good, odd = image("dec13-2560-hud-070-card-over-planetoid.png"), image("dec13-2560-hud-070-misread-065.png")
+        self.assertEqual(detect_scale(odd)[0], .65)
+        tracker = HudScaleTracker()
+        for _ in range(3):
+            tracker.update(good, context="a")
+        state = tracker.update(odd, context="a")
+        self.assertEqual((state["status"], state["scale"]), ("confirmed", .7028))
+        self.assertEqual(tracker.update(good, context="a")["scale"], .7028)
 
     def test_recognizer_publishes_scale_buttons_and_card_once_confirmed(self):
         pixels = image("oct25-4k-pink-target-card.png")
@@ -248,6 +262,21 @@ class WindowedHudTests(unittest.TestCase):
         raw = ScaledHudReader().read(frame, 1.2972)
         self.assertIsNone(raw["card"]["distance"])
         self.assertEqual((raw["asteroid_selected"], raw["distance"]), (True, 947))
+
+    def test_a_selected_asteroid_reads_with_a_sunlit_planetoid_behind_the_card(self):
+        # Live 2026-12-13 in Hatir (HUD 0.7028): the planetoid lit the card's title, range and
+        # the rows above its HP bar; every click selected a rock and none counted. The HP reads
+        # with the scenery at the box edges dropped, the world label names the asteroid and
+        # gives the range.
+        frame = image("dec13-2560-hud-070-card-over-planetoid.png")
+        raw = ScaledHudReader().read(frame, detect_scale(frame)[0])
+        self.assertEqual((raw["asteroid_selected"], raw["target_current_hp"], raw["target_max_hp"],
+                          raw["distance"], raw["hull_current"], raw["speed"]), (True, 4841, 4841, 864, 5005, 0.))
+
+    def test_an_npc_card_is_never_taken_for_an_asteroid_by_a_world_label(self):
+        # Its shield bar is filled: the label search does not run (and finds no asteroid).
+        frame = image("oct29-4k-card-over-asteroid.png")
+        self.assertIsNot(ScaledHudReader().read(frame, 1.2972)["asteroid_selected"], True)
 
     def test_card_hp_reads_before_a_bright_nebula_by_several_strategies(self):
         # Only one brightness threshold read it; the range below the portrait is lost on white rock.

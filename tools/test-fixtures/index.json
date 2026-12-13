@@ -13841,6 +13841,99 @@
     151,
     18
    ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/dec13-2560-hud-070-card-over-planetoid.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      1000,
+      200
+     ],
+     "box": [
+      0,
+      0,
+      1000,
+      200
+     ],
+     "sheet": "sheet-34.png"
+    },
+    {
+     "at": [
+      0,
+      200,
+      350,
+      190
+     ],
+     "box": [
+      1600,
+      760,
+      1950,
+      950
+     ],
+     "sheet": "sheet-34.png"
+    },
+    {
+     "at": [
+      0,
+      390,
+      400,
+      140
+     ],
+     "box": [
+      1100,
+      1120,
+      1500,
+      1260
+     ],
+     "sheet": "sheet-34.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
+  },
+  "tools/offline-bot/tests/fixtures/hud_scale/dec13-2560-hud-070-misread-065.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      530,
+      240,
+      110
+     ],
+     "box": [
+      0,
+      0,
+      240,
+      110
+     ],
+     "sheet": "sheet-34.png"
+    },
+    {
+     "at": [
+      0,
+      640,
+      160,
+      60
+     ],
+     "box": [
+      40,
+      350,
+      200,
+      410
+     ],
+     "sheet": "sheet-34.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
   }
  }
 }

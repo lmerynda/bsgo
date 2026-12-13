@@ -55,6 +55,7 @@ CARD_DISTANCE = (828, 156, 922, 179)
 CARD_DISTANCE_CENTER = 875
 CARD_TITLE = (838, 62, 1000, 81)   # at 0.866 the first letter starts on 842
 CARD_BAR = (922, 93, 1086, 106)   # red HP bar fill rows, full width
+CARD_SHIELD_BAR = (922, 113, 1086, 126)   # teal shield bar fill rows, full width
 BAR_AGREEMENT = .08               # |bar fill - text ratio| accepted
 
 
@@ -328,12 +329,13 @@ class ScaledFont:
             return None
         return ranked[0][1]
 
-    def text(self, image, box, scale, alphabet=DIGITS, gap=0):
+    def text(self, image, box, scale, alphabet=DIGITS, gap=0, clear=False):
         """Text in `box` read the same by two or more strategies (text_masks), or None.
-        `gap` 1 for "current/max" text (mask_pieces)."""
+        `gap` 1 for "current/max" text (mask_pieces). `clear`: scenery touching the box's
+        edge is dropped (clear_edges) instead of voiding the strategy."""
         readings = []
         for mask in text_masks(image, box, scale):
-            found = mask_pieces(mask, scale, gap)
+            found = mask_pieces(clear_edges(mask) if clear else mask, scale, gap)
             if not found:
                 continue
             chars = [self.classify(glyph, scale, alphabet) for _, glyph in found]
@@ -382,6 +384,12 @@ def bar_fill(image, box):
     return round(float(columns[-1] + 1) / filled.size, 3)
 
 
+def shield_fill(image, box):
+    """Fraction of the shield bar's columns teal in a quarter of their rows."""
+    teal = colour_masks(np.asarray(image.crop(box).convert("RGB")))["teal"]
+    return float((teal.mean(0) >= .25).mean())
+
+
 def inside_bar(image, box):
     """`box` narrowed to the bar it holds text on, or unchanged when no bar is found.
 
@@ -400,6 +408,16 @@ def inside_bar(image, box):
     # Sideways only: the digits fill most of the bar's height, so a box cut to the
     # bar's rows touches them; above and below the bar the box was clear.
     return (box[0] + int(columns[0]), box[1], box[0] + int(columns[-1]) + 1, box[3])
+
+
+def asteroid_label(image, scale):
+    """The selected object is an asteroid by its world label: one ASTEROID label with the
+    red selection bar, which the game draws on the selected object only. For a card whose
+    title is lost on bright scenery (live 2026-12-13: Hatir's sunlit planetoid behind the
+    card; the label under the rock stood on dark space)."""
+    from .selected_scan_vision import read_selected_marker
+    box, _, _ = read_selected_marker(image, selected_asteroid_verified=True, hud_scale=scale)
+    return box is not None
 
 
 def shifted(box, scale, dx):
@@ -453,10 +471,15 @@ class ScaledCardReader:
 
     def bar_text(self, image, box, scale):
         """Text on a card bar: in the box narrowed to the bar first (bright scenery
-        beside the bar), else in the box as measured."""
+        beside the bar), else in the box as measured, else in the narrowed box with the
+        scenery that touches its edges dropped. Live 2026-12-13 in Hatir, the sunlit
+        planetoid behind the translucent card lit the rows above the bar, only one
+        strategy read the HP, and no click of a pass counted as selecting a rock.
+        A digit cut off at the edge leaves a ratio the bar's fill rejects (read)."""
         narrowed = inside_bar(image, box)
         return ((self.font.text(image, narrowed, scale, gap=1) if narrowed != box else None)
-                or self.font.text(image, box, scale, gap=1))
+                or self.font.text(image, box, scale, gap=1)
+                or self.font.text(image, narrowed, scale, gap=1, clear=True))
 
     def read(self, image, scale):
         result = dict(present=None, kind=None, current_hp=None, max_hp=None, shield_current=None,
@@ -480,7 +503,12 @@ class ScaledCardReader:
                     distance = None
         if hp is None and distance is None:
             return {**result, "hp_fill": fill}
-        return {**result, "present": True, "kind": "asteroid" if self.asteroid_title(image, scale, dx) else None,
+        # Asteroids carry no shield: the label search (up to .8 s) runs only for a card whose
+        # shield bar holds no teal (NPC cards measured .87-.95 filled, asteroid cards 0).
+        asteroid = self.asteroid_title(image, scale, dx) or (
+            hp is not None and shield_fill(image, shifted(CARD_SHIELD_BAR, scale, dx)) < .05
+            and asteroid_label(image, scale))
+        return {**result, "present": True, "kind": "asteroid" if asteroid else None,
                 "current_hp": hp[0] if hp else None, "max_hp": hp[1] if hp else None,
                 "hp_unit": hp[2] if hp else None, "hp_fill": fill,
                 "shield_current": shield[0] if shield else None, "shield_max": shield[1] if shield else None,
@@ -493,9 +521,10 @@ class HudScaleTracker:
     Confirmed after REQUIRED detections within CHANGE of each other. The
     published factor is the median of the recent detections that reached
     farthest from the origin (a squad's right column or the target card pin it
-    to about 0.1%; the own card alone to about 0.6%). A detection more than
-    CHANGE away means the HUD setting changed and starts over; frames without a
-    HUD (loading, docked) change nothing.
+    to about 0.1%; the own card alone to about 0.6%). REQUIRED detections that
+    agree with each other and lie more than CHANGE away mean the HUD setting
+    changed and replace the factor; a single one changes nothing, nor do frames
+    without a HUD (loading, docked).
 
     One tracker is the startup calibration of a game window: recognizers built
     later for routines share it (thread-safe) and start calibrated, as long as
@@ -509,7 +538,7 @@ class HudScaleTracker:
 
     def reset(self):
         with self._lock:
-            self._context, self._history, self._shown = None, [], None
+            self._context, self._history, self._pending, self._shown = None, [], [], None
 
     def update(self, image, *, context):
         scale, evidence = detect_scale(image)
@@ -518,11 +547,19 @@ class HudScaleTracker:
 
     def _record(self, scale, evidence, context):
         if context != self._context:
-            self._context, self._history = context, []
+            self._context, self._history, self._pending = context, [], []
         if scale is not None:
+            detection = (scale, evidence["reach"])
             if self._history and abs(scale - float(np.median([s for s, _ in self._history]))) > self.CHANGE:
-                self._history = []
-            self._history = (self._history + [(scale, evidence["reach"])])[-self.KEEP:]
+                # One odd frame keeps the factor; REQUIRED agreeing frames at another are a new HUD
+                # setting. Live 2026-12-13 in Hatir, one frame matched a squad corner in scenery and
+                # measured 0.65 against 0.7028: starting over left the HUD unread and ended a scan pass.
+                self._pending = [p for p in self._pending if abs(p[0] - scale) <= self.CHANGE] + [detection]
+                if len(self._pending) >= self.REQUIRED:
+                    self._history, self._pending = self._pending, []
+            else:
+                self._pending = []
+                self._history = (self._history + [detection])[-self.KEEP:]
         confirmed = len(self._history) >= self.REQUIRED
         reach = max((r for _, r in self._history), default=None)
         best = [s for s, r in self._history if r == reach]
