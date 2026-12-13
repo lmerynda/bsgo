@@ -48,6 +48,7 @@ pub const CARD_DISTANCE: Box4 = (828, 156, 922, 179);
 pub const CARD_DISTANCE_CENTER: f64 = 875.;
 pub const CARD_TITLE: Box4 = (838, 62, 1000, 81); // at 0.866 the first letter starts on 842
 pub const CARD_BAR: Box4 = (922, 93, 1086, 106); // red HP bar fill rows, full width
+pub const CARD_SHIELD_BAR: Box4 = (922, 113, 1086, 126); // teal shield bar fill rows, full width
 pub const BAR_AGREEMENT: f64 = 0.08; // |bar fill - text ratio| accepted
 
 /// A native top-left corner of a bar fill.
@@ -464,10 +465,12 @@ impl ScaledFont {
     }
 
     /// Text in `box` read the same by two or more strategies (text_masks), or None.
-    /// `gap` 1 for "current/max" text (mask_pieces).
-    pub fn text(&self, image: &RgbImage, b: Box4, scale: f64, alphabet: &str, gap: usize) -> Option<String> {
+    /// `gap` 1 for "current/max" text (mask_pieces). `clear`: scenery touching the box's
+    /// edge is dropped (clear_edges) instead of voiding the strategy.
+    pub fn text(&self, image: &RgbImage, b: Box4, scale: f64, alphabet: &str, gap: usize, clear: bool) -> Option<String> {
         let mut readings: Vec<String> = Vec::new();
         for mask in text_masks(image, b, scale) {
+            let mask = if clear { clear_edges(&mask) } else { mask };
             let Some(found) = mask_pieces(&mask, scale, gap).filter(|f| !f.is_empty()) else { continue };
             let chars: Option<String> = found.iter().map(|(_, glyph)| self.classify(glyph, alphabet, GRID_MARGIN)).collect();
             if let Some(chars) = chars {
@@ -553,6 +556,23 @@ pub fn inside_bar(image: &RgbImage, b: Box4) -> Box4 {
     (b.0 + columns[0] as i64, b.1, b.0 + columns[columns.len() - 1] as i64 + 1, b.3)
 }
 
+/// Fraction of the shield bar's columns teal in a quarter of their rows.
+pub fn shield_fill(image: &RgbImage, b: Box4) -> f64 {
+    let [_, (_, teal)] = colour_masks(&pil::crop(image, b.0, b.1, b.2, b.3));
+    let counts = teal.column_counts();
+    let teal_columns = counts.iter().filter(|&&n| n as f64 / teal.height as f64 >= 0.25).count();
+    teal_columns as f64 / counts.len() as f64
+}
+
+/// The selected object is an asteroid by its world label: one ASTEROID label with the
+/// red selection bar, which the game draws on the selected object only. For a card whose
+/// title is lost on bright scenery (live 2026-12-13: Hatir's sunlit planetoid behind the
+/// card; the label under the rock stood on dark space).
+pub fn asteroid_label(image: &RgbImage, scale: f64) -> bool {
+    let (found, _, _) = crate::selected_scan_vision::read_selected_marker(image, true, Some(scale));
+    found.is_some()
+}
+
 pub fn shifted(b: Box4, scale: f64, dx: i64) -> Box4 {
     let (left, top, right, bottom) = scaled(b, scale);
     (left + dx, top, right + dx, bottom)
@@ -607,11 +627,17 @@ impl ScaledCardReader {
     }
 
     /// Text on a card bar: in the box narrowed to the bar first (bright scenery
-    /// beside the bar), else in the box as measured.
+    /// beside the bar), else in the box as measured, else in the narrowed box with the
+    /// scenery that touches its edges dropped. Live 2026-12-13 in Hatir, the sunlit
+    /// planetoid behind the translucent card lit the rows above the bar, only one
+    /// strategy read the HP, and no click of a pass counted as selecting a rock.
+    /// A digit cut off at the edge leaves a ratio the bar's fill rejects (read).
     pub fn bar_text(&self, image: &RgbImage, b: Box4, scale: f64) -> Option<String> {
         let narrowed = inside_bar(image, b);
-        (if narrowed != b { self.font.text(image, narrowed, scale, DIGITS, 1) } else { None })
-            .filter(|t| !t.is_empty()).or_else(|| self.font.text(image, b, scale, DIGITS, 1))
+        (if narrowed != b { self.font.text(image, narrowed, scale, DIGITS, 1, false) } else { None })
+            .filter(|t| !t.is_empty())
+            .or_else(|| self.font.text(image, b, scale, DIGITS, 1, false).filter(|t| !t.is_empty()))
+            .or_else(|| self.font.text(image, narrowed, scale, DIGITS, 1, true))
     }
 
     pub fn read(&self, image: &RgbImage, scale: f64) -> Map<String, Value> {
@@ -631,7 +657,7 @@ impl ScaledCardReader {
             hp = None; // the text and the bar disagree: a misread or a stale overlay
         }
         let b = shifted(CARD_DISTANCE, scale, dx);
-        let mut distance = number(self.font.text(image, b, scale, DIGITS, 0).as_deref());
+        let mut distance = number(self.font.text(image, b, scale, DIGITS, 0, false).as_deref());
         if distance.is_some() {
             let found = glyph_pieces(image, b, 160, scale).unwrap_or_default();
             if let (Some(first), Some(last)) = (found.first(), found.last()) {
@@ -646,7 +672,11 @@ impl ScaledCardReader {
             result.insert("hp_fill".into(), fill_value);
             return result;
         }
-        let kind = if self.asteroid_title(image, scale, dx) { json!("asteroid") } else { Value::Null };
+        // Asteroids carry no shield: the label search (up to .8 s) runs only for a card whose
+        // shield bar holds no teal (NPC cards measured .87-.95 filled, asteroid cards 0).
+        let asteroid = self.asteroid_title(image, scale, dx)
+            || (hp.is_some() && shield_fill(image, shifted(CARD_SHIELD_BAR, scale, dx)) < 0.05 && asteroid_label(image, scale));
+        let kind = if asteroid { json!("asteroid") } else { Value::Null };
         for (name, value) in [("present", json!(true)), ("kind", kind),
                               ("current_hp", json!(hp.map(|h| h.0))), ("max_hp", json!(hp.map(|h| h.1))),
                               ("hp_unit", json!(hp.map(|h| h.2))), ("hp_fill", fill_value),
@@ -661,6 +691,7 @@ impl ScaledCardReader {
 struct TrackerState<C> {
     context: Option<C>,
     history: Vec<(f64, i64)>,
+    pending: Vec<(f64, i64)>,
     shown: Option<(bool, Option<f64>)>,
 }
 
@@ -668,15 +699,16 @@ struct TrackerState<C> {
 ///
 /// Confirmed after REQUIRED detections within CHANGE of each other. The
 /// published factor is the median of the recent detections that reached
-/// farthest from the origin. A detection more than CHANGE away means the HUD
-/// setting changed and starts over; frames without a HUD change nothing.
+/// farthest from the origin. REQUIRED detections that agree with each other and
+/// lie more than CHANGE away mean the HUD setting changed and replace the factor;
+/// a single one changes nothing, nor do frames without a HUD (loading, docked).
 pub struct HudScaleTracker<C> {
     state: Mutex<TrackerState<C>>,
 }
 
 impl<C: PartialEq + Clone> Default for HudScaleTracker<C> {
     fn default() -> Self {
-        HudScaleTracker { state: Mutex::new(TrackerState { context: None, history: Vec::new(), shown: None }) }
+        HudScaleTracker { state: Mutex::new(TrackerState { context: None, history: Vec::new(), pending: Vec::new(), shown: None }) }
     }
 }
 
@@ -689,6 +721,7 @@ impl<C: PartialEq + Clone> HudScaleTracker<C> {
         let mut state = self.state.lock().unwrap();
         state.context = None;
         state.history.clear();
+        state.pending.clear();
         state.shown = None;
     }
 
@@ -702,15 +735,26 @@ impl<C: PartialEq + Clone> HudScaleTracker<C> {
         if context != state.context {
             state.context = context;
             state.history.clear();
+            state.pending.clear();
         }
         if let Some(scale) = scale {
+            let detection = (scale, evidence["reach"].as_i64().expect("a detection's reach"));
             if !state.history.is_empty()
                 && (scale - crate::cv::median(&state.history.iter().map(|h| h.0).collect::<Vec<_>>())).abs() > Self::CHANGE {
-                state.history.clear();
+                // One odd frame keeps the factor; REQUIRED agreeing frames at another are a new HUD
+                // setting. Live 2026-12-13 in Hatir, one frame matched a squad corner in scenery and
+                // measured 0.65 against 0.7028: starting over left the HUD unread and ended a scan pass.
+                state.pending.retain(|p| (p.0 - scale).abs() <= Self::CHANGE);
+                state.pending.push(detection);
+                if state.pending.len() >= Self::REQUIRED {
+                    state.history = std::mem::take(&mut state.pending);
+                }
+            } else {
+                state.pending.clear();
+                state.history.push(detection);
+                let excess = state.history.len().saturating_sub(Self::KEEP);
+                state.history.drain(..excess);
             }
-            state.history.push((scale, evidence["reach"].as_i64().expect("a detection's reach")));
-            let excess = state.history.len().saturating_sub(Self::KEEP);
-            state.history.drain(..excess);
         }
         let confirmed = state.history.len() >= Self::REQUIRED;
         let reach = state.history.iter().map(|h| h.1).max();
@@ -905,8 +949,8 @@ impl ScaledHudReader {
 
     pub fn read(&self, image: &RgbImage, scale: f64) -> Map<String, Value> {
         let font = self.font();
-        let hull = ratio(font.text(image, scaled(OWN_HULL_TEXT, scale), scale, DIGITS, 1).as_deref()).filter(|r| r.2 == "points");
-        let energy = ratio(font.text(image, scaled(OWN_ENERGY_TEXT, scale), scale, DIGITS, 1).as_deref()).filter(|r| r.2 == "points");
+        let hull = ratio(font.text(image, scaled(OWN_HULL_TEXT, scale), scale, DIGITS, 1, false).as_deref()).filter(|r| r.2 == "points");
+        let energy = ratio(font.text(image, scaled(OWN_ENERGY_TEXT, scale), scale, DIGITS, 1, false).as_deref()).filter(|r| r.2 == "points");
         let mut result = self.target(image, scale);
         result.insert("speed".into(), read_speed(image, scale).map_or(Value::Null, float));
         result.insert("hull_current".into(), json!(hull.map(|h| h.0)));
