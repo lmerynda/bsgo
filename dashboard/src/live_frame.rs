@@ -4,8 +4,10 @@
 //! so synthetic/replay images are never presented as native captures by construction);
 //! sample identity (`sample is frame`) is `Arc::ptr_eq`; the JPEG bytes come from the
 //! `image` crate's encoder at quality 85, so they decode to the same picture but are not
-//! byte-identical to Pillow's. `LiveFrameDiagnostics` is not ported here: it wraps the
-//! diagnostics observer, whose Rust signature belongs to the infra wave.
+//! byte-identical to Pillow's. `LiveFrameDiagnostics` is not ported yet: it must hand
+//! one sample to both `observe` (an `Arc<NativeFrame>`) and `DiagnosticRun::observation`
+//! (a `FrameSource::Native` holding `Arc<Vec<u8>>`), which today needs a full-frame copy
+//! per observation; it waits for the two pixel types to share one buffer.
 
 use crate::input::ValueError;
 use crate::native_capture::NativeFrame;
