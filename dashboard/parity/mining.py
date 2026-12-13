@@ -546,10 +546,14 @@ class Rewards:
         self.scene.call("switch", [fid(image)], answer)
         self.pending, self.click = answer["pending"], click
         if answer["click"]:
+            # As RewardLog.switch: the click, then (settled) a second capture of the tab row.
             try:
                 click(*answer["click"])
-            except Exception:
-                pass
+                image = capture()
+            except Exception as exc:
+                self.scene.call("switched", [{"raise": f"{type(exc).__name__}: {exc}"}], None)
+                return
+            self.scene.call("switched", [fid(image)], None)
 
     def ensure(self, capture):
         if not self.pending:
@@ -566,8 +570,8 @@ class Rewards:
         if answer["click"]:
             try:
                 self.click(*answer["click"])
-            except Exception:
-                pass
+            except Exception as exc:
+                self.scene.call("ensure_click", [{"raise": f"{type(exc).__name__}: {exc}"}], None)
 
     def summary(self, frame=None):
         image = None
@@ -626,6 +630,7 @@ def run(name, cfg):
         if key in options:
             options[key] = tuple(options[key])
     try:
+      try:
         result = mining.run_mining(
             scratch / "out", resources=cfg.get("resources", ("Tylium", "Water", "Titanium")),
             dispatcher_factory=lambda backend, journal: Dispatcher(scene, backend),
@@ -634,6 +639,8 @@ def run(name, cfg):
             configuration={"scenario": name}, profile="2560x1440", frame_size=SIZE,
             cancel_file=scratch / "cancel.txt", focused=scene.focused if cfg.get("focus", True) else None,
             choose=lambda clusters: clusters[0], read_slots=scene.read_slots, **options)
+      except Exception as exc:
+        result = {"raise": f"{type(exc).__name__}: {exc}", "run_id": None, "complete_diagnostics": None}
     finally:
         event_log.stop()
         for key, value in saved.items():
@@ -642,7 +649,7 @@ def run(name, cfg):
     timeline = [json.loads(line) for line in timeline_file.read_text(encoding="utf-8").splitlines()] \
         if timeline_file.exists() else []
     rows = []
-    for line in events.read_text(encoding="utf-8").splitlines():
+    for line in (events.read_text(encoding="utf-8").splitlines() if events.exists() else ()):
         row = json.loads(line)
         detail = row["detail"]
         detail.pop("traceback", None)
@@ -682,12 +689,136 @@ SCENARIOS = {
     },
     # G mode (no laser slots): an approach at full throttle, G on at fire_on while moving, a kill read off
     # the log; a rock whose HP does not fall; one that flickers its marker; the target limit.
+    # Validation: the ranges out of order end before anything runs.
+    "bad_ranges": {"options": {"fire_on": 1300.}, "spots": [{"views": [{}]}]},
     "g_mode_approach": {
         "options": {"targets": 3},
         "spots": [{"views": [
             {"rocks": [rock("far", "Tylium", 1800, (1300, 650), hp=900, amount=4100),
                        rock("rock", "Water", 800, (900, 500), hp=500, dps_scale=0., marker="flicker"),
                        rock("near", "Titanium", 700, (1800, 800), hp=600, pays="Tylium", amount=900)]}]}],
+    },
+    # A moving ship at the start brakes; the galaxy map left open closes first; the chat on another
+    # tab is switched to the log, which reads only later; the panel's toggles change mid-run.
+    "start_states": {
+        "speed": 12, "map_open": True, "tab": "other", "tab_reads_at": 1030.,
+        "resources_now": [[0, ["Water", "Tylium"]], [1020, "raise"], [1025, ["Water"]]],
+        "options": {"targets": 2},
+        "spots": [{"views": [
+            {"rocks": [rock("w1", "Water", 900, (1000, 600), hp=600),
+                       rock("t1", "Tylium", 950, (1500, 600), hp=600),
+                       rock("w2", "Water", 1000, (800, 900), hp=700)]}]}],
+    },
+    # The chat's tab row does not read at the start: the log clicks its tab once it reads.
+    "tab_unread": {
+        "tab": "unread", "tab_reads_at": 1015., "options": {"targets": 2},
+        "spots": [{"views": [
+            {"rocks": [rock("w1", "Water", 900, (1000, 600), hp=1200),
+                       rock("w2", "Water", 1000, (800, 900), hp=700)]}]}],
+    },
+    # The speed does not read at the start (one PageDown); the game loses the focus for a while;
+    # captures fail for a few seconds; a dialog opens and goes during a pass.
+    "focus_and_capture": {
+        "speed_unread": [[1000, 1001]], "unfocused": [[1003, 1009]], "frame_fail": [[1012, 1014]],
+        "dialog": [[1016, 1022]], "options": {"targets": 1},
+        "spots": [{"views": [
+            {"rocks": [rock("w", "Water", 900, (1000, 600), hp=500, scanned=False)],
+             "passes": [{"reason": "game window not foreground", "seconds": 2.},
+                        {"reason": "dialog_open", "seconds": 1.},
+                        {"reason": "view_changed_restart_scan", "seconds": 1.},
+                        {"rows": [{"rock": "w"}]}]}]}],
+    },
+    # G mode: an approach that flies away (re-aims, not closing), a rock that does not break, a rock
+    # whose marker reads another resource, one past the pick range, one lost mid-approach.
+    "g_mode_misses": {
+        "options": {"targets": 6, "max_reaims": 1, "stall_seconds": 6.},
+        "spots": [{"views": [
+            {"rocks": [rock("away", "Water", 1500, (900, 500), away=True),
+                       rock("stuck", "Tylium", 800, (1300, 500), dps_scale=0.),
+                       rock("other", "Water", 700, (1600, 600), reads_as="Cobalt"),
+                       rock("far", "Titanium", 2600, (1900, 700)),
+                       rock("ok", "Titanium", 900, (700, 900), hp=400)]}]}],
+    },
+    # Cruise speed on an approach; the hull below full holds the flight; a ram on the way.
+    "cruise_approach": {
+        "hull": 4700, "regen": 50., "hull_events": [{"at": 1030, "hull": 4300, "ram": True}],
+        "options": {**PRODUCTION, "targets": 2},
+        "spots": [{"views": [
+            {"rocks": [rock("r1", "Water", 1800, (1000, 600), hp=800, reach=[2, 3, 4]),
+                       rock("r2", "Tylium", 1700, (1400, 650), hp=800, reach=[5, 6, 7])]}]}],
+    },
+    # The hull under half at the start: mend first, then mine; later a slow drain ends the run.
+    "mend_then_drain": {
+        "hull": 2000, "regen": 60., "hull_events": [{"at": 1080, "hull": 4000}, {"at": 1084, "hull": 3500}],
+        "options": {"hull_drain": 400},
+        "spots": [{"views": [
+            {"rocks": [rock("a", "Water", 900, (1000, 600), hp=3000, dps_scale=.05)]}]}],
+    },
+    # A yellow platform in range: retreat, turn away, mine on (yellow_resumes); then a blue player
+    # near twice in a row ends the run.
+    "threats": {
+        "enemies": [{"from": 1010, "to": 1060, "x": 1900, "y": 500, "distance": 1500, "colour": "yellow", "turns": 2},
+                    {"from": 1100, "x": 600, "y": 400, "distance": 700, "colour": "blue"}],
+        "options": {"retreat_calm": 4., "retreat_seconds": 40.},
+        "spots": [{"views": [
+            {"rocks": [rock("a", "Water", 900, (1000, 600), hp=9000, dps_scale=.02)]}]}],
+    },
+    # A fast hull fall with no ram: under attack, retreat; the ship is destroyed in the retreat.
+    "destroyed": {
+        "hull_events": [{"at": 1020, "hull": 4500}], "docked_at": 1030.,
+        "spots": [{"views": [
+            {"rocks": [rock("a", "Water", 900, (1000, 600), hp=9000, dps_scale=.02)]}]}],
+    },
+    # Nothing in reach: turns all around (a bright view first, a view that holds, a view with no
+    # clear space), then a far rock flown to (transit), mined there.
+    "turns_and_transit": {
+        "options": {"turn_views": 4},
+        "spots": [{"views": [
+            {"bright": True, "passes": [{"rows": []}]},
+            {"passes": [{"rows": [{"rock": "far"}]}],
+             "rocks": [rock("far", "Water", 3000, (1400, 600), hp=600, scanned=False)]},
+            {"stuck": True, "passes": [{"rows": []}]},
+        ]}],
+    },
+    # A dry field: a beacon jump (map, own sector, card, beacon row), the jump waited out; the new
+    # place is dry too, and the second jump is refused (no rock since the last).
+    "beacon_jump": {
+        "options": {"dry_seconds": 30., "turn_views": 2, "roam_moves": 0},
+        "jump_spot": 1,
+        "spots": [{"views": [{"passes": [{"rows": []}]}, {"passes": [{"rows": []}]}]},
+                  {"views": [{"passes": [{"rows": []}]}, {"passes": [{"rows": []}]}]}],
+    },
+    # Map steps that fail: no card for the sector (twice), a map that will not close.
+    "map_fails": {
+        "card": False, "map_sticks": True, "options": {"dry_seconds": 20., "turn_views": 1, "roam_moves": 0},
+        "spots": [{"views": [{"passes": [{"rows": []}]}]}],
+    },
+    # Moves on: dense rocks to fly toward, a platform on the first heading, three moves without a
+    # rock end the run.
+    "move_on": {
+        "options": {"dry_seconds": 20., "turn_views": 1, "roam_moves": 0, "beacon_jumps": 0, "move_ons": 2},
+        "enemies": [{"from": 0, "x": 1300, "y": 650, "distance": 4000, "colour": "yellow", "spot": 0}],
+        "spots": [{"views": [{"headings": [{"x": 1300, "y": 640, "count": 5}, {"x": 700, "y": 700, "count": 4}],
+                              "passes": [{"rows": []}], "roam_to": 1}]},
+                  {"views": [{"headings": [{"x": 900, "y": 600, "count": 4}], "passes": [{"rows": []}], "roam_to": 2}]},
+                  {"views": [{"headings": [], "passes": [{"rows": []}]}]}],
+    },
+    # Roaming between views when no scanned rock is near: pitches, roams, a stop that only shows by
+    # the held distance, the scan pass statuses learn() keeps.
+    "roam_and_learn": {
+        "options": {"turn_views": 1, "roam_moves": 1, "beacon_jumps": 0, "galaxy_look": False},
+        "speed_unread": [[1060, 1200]],
+        "spots": [{"views": [{"headings": [{"x": 1000, "y": 600}], "roam_to": 1,
+                              "passes": [{"rows": [{"status": "selection_unverified", "point": [500, 500]},
+                                                   {"status": "outside_scanner_range", "point": [2000, 300], "distance": 5200},
+                                                   {"status": "beyond_reach", "point": [300, 300]},
+                                                   {"status": "already_scanned", "point": [900, 900], "resource": "Cobalt", "distance": 800}]}]}]},
+                  {"views": [{"rocks": [rock("x", "Tylium", 1100, (1000, 700), hp=500)], "passes": [{"rows": []}]}]}],
+    },
+    # The stop never shows: speed unread and no target distance.
+    "stop_unseen": {
+        "speed": 20, "speed_unread": [[1000, 2000]],
+        "spots": [{"views": [{}]}],
     },
 }
 
@@ -761,7 +892,7 @@ def main():
         text = json.dumps(golden, separators=(",", ":"))
         (OUT / f"{name}.json").write_text(text, encoding="utf-8")
         print(f"{name}: {len(golden['tape'])} calls, {len(golden['inputs'])} inputs, {len(text) // 1024} KB, "
-              f"reason {golden['result']['reason']!r}")
+              f"reason {golden['result'].get('reason', golden['result'].get('raise'))!r}")
     print(json.dumps({k: v for k, v in report.items() if k not in ("partial_lines", "unrun_lines")}))
     (OUT.parent / "mining-coverage.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
 

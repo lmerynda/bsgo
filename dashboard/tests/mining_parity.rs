@@ -4,7 +4,7 @@
 //! Python's recorded answer back. The run's inputs (with their virtual times and outcomes), its
 //! timeline, its event-log rows and its result must then equal Python's.
 
-use bsgo::combat_log::{Capture, Click, RewardLine};
+use bsgo::combat_log::{Capture, RewardLine};
 use bsgo::exception::Exception;
 use bsgo::input::RecordingInputBackend;
 use bsgo::mining::{run_mining, MiningOptions, PassRequest, Rewards, World};
@@ -214,11 +214,8 @@ impl TapeRewards {
         self.tape.lock().unwrap().next(name, args)
     }
 
-    fn answer(&mut self, answer: &Value, click: Click) {
-        self.pending = answer["pending"].as_bool().unwrap();
-        if let Some((x, y)) = point(&answer["click"]) {
-            let _ = click(x, y);
-        }
+    fn raised(&self, name: &str, error: &str) {
+        self.next(name, json!([{"raise": error}]));
     }
 }
 
@@ -234,31 +231,55 @@ impl Rewards for TapeRewards {
         line.as_object().map(|line| RewardLine { amount: line["amount"].as_i64().unwrap(),
             item: line["item"].as_str().map(String::from), top: 0, bottom: 0, seen: None })
     }
-    fn switch(&mut self, capture: Capture, click: Click) {
-        let answer = match capture() {
-            Ok(image) => self.next("switch", json!([ofid(image.as_ref())])),
-            Err(exc) => {
-                self.next("switch", json!([{"raise": exc}]));
-                return;
+    fn switch_read(&mut self, first: Result<Option<RgbImage>, String>) -> Option<(i64, i64)> {
+        let image = match first {
+            Ok(image) => image,
+            Err(error) => {
+                self.raised("switch", &error);
+                return None;
             }
         };
-        self.answer(&answer, click);
+        let answer = self.next("switch", json!([ofid(image.as_ref())]));
+        self.pending = answer["pending"].as_bool().unwrap();
+        point(&answer["click"])
+    }
+    fn switch_clicked(&mut self, clicked: Result<(), String>) -> bool {
+        match clicked {
+            Ok(()) => true,
+            Err(error) => {
+                self.raised("switched", &error);
+                false
+            }
+        }
+    }
+    fn settle(&mut self) {}
+    fn switch_done(&mut self, second: Result<Option<RgbImage>, String>) {
+        match second {
+            Ok(image) => {
+                self.next("switched", json!([ofid(image.as_ref())]));
+            }
+            Err(error) => self.raised("switched", &error),
+        }
     }
     fn pending(&self) -> bool {
         self.pending
     }
-    fn ensure(&mut self, capture: Capture, click: Click) {
-        if !self.pending {
-            return;
-        }
-        let answer = match capture() {
-            Ok(image) => self.next("ensure", json!([ofid(image.as_ref())])),
-            Err(exc) => {
-                self.next("ensure", json!([{"raise": exc}]));
-                return;
+    fn ensure_read(&mut self, image: Result<Option<RgbImage>, String>) -> Option<(i64, i64)> {
+        let image = match image {
+            Ok(image) => image,
+            Err(error) => {
+                self.raised("ensure", &error);
+                return None;
             }
         };
-        self.answer(&answer, click);
+        let answer = self.next("ensure", json!([ofid(image.as_ref())]));
+        self.pending = answer["pending"].as_bool().unwrap();
+        point(&answer["click"])
+    }
+    fn ensure_clicked(&mut self, clicked: Result<(), String>) {
+        if let Err(error) = clicked {
+            self.raised("ensure_click", &error);
+        }
     }
     fn summary(&mut self, frame: Option<Capture>) -> Value {
         match frame.map(|capture| capture()) {
@@ -426,6 +447,11 @@ fn options(golden: &Value, tape: &Shared, scratch: &Path) -> MiningOptions {
             "clear_wait" => options.clear_wait = f(),
             "retreat_seconds" => options.retreat_seconds = f(),
             "retreat_calm" => options.retreat_calm = f(),
+            "hull_drain" => options.hull_drain = f(),
+            "hull_drop" => options.hull_drop = f(),
+            "move_on_distance" => options.move_on_distance = f(),
+            "jump_seconds" => options.jump_seconds = f(),
+            "turn_clicks" => options.turn_clicks = i(),
             "scope" => options.scope = value.as_str().unwrap().into(),
             other => panic!("option {other} not mapped"),
         }
@@ -447,7 +473,6 @@ fn replay(path: &Path) {
     let options = options(&golden, &tape, &scratch);
     let result = run_mining(&scratch.join("out"), options);
     bsgo::event_log::stop();
-    let mut result = result.unwrap_or_else(|e| panic!("{name}: run_mining raised {}", e.described()));
     let tape = tape.lock().unwrap();
     assert_eq!(tape.at, tape.calls.len(), "{name}: the run stopped short of Python's calls; next {}", tape.calls.get(tape.at).unwrap_or(&Value::Null));
     for (i, (rust, python)) in tape.inputs.iter().zip(golden["inputs"].as_array().unwrap()).enumerate() {
@@ -460,7 +485,7 @@ fn replay(path: &Path) {
         assert_eq!(rust, python, "{name}: timeline row {i}");
     }
     assert_eq!(timeline.len(), golden["timeline"].as_array().unwrap().len(), "{name}: timeline rows");
-    let rows: Vec<Value> = bsgo::event_log::read(&events).into_iter().map(|mut row| {
+    let rows: Vec<Value> = (if events.exists() { bsgo::event_log::read(&events) } else { Vec::new() }).into_iter().map(|mut row| {
         let mut detail = row.remove("detail").unwrap();
         detail.as_object_mut().unwrap().remove("traceback");
         json!([row["source"], row["kind"], detail])
@@ -469,9 +494,15 @@ fn replay(path: &Path) {
         assert_eq!(rust, python, "{name}: event row {i}");
     }
     assert_eq!(rows.len(), golden["events"].as_array().unwrap().len(), "{name}: event rows");
-    result.remove("run_id");
-    result.remove("complete_diagnostics");
-    assert_eq!(Value::Object(result), golden["result"], "{name}: result");
+    match (result, golden["result"].get("raise")) {
+        (Err(exc), Some(raised)) => assert_eq!(json!(exc.described()), *raised, "{name}: what run_mining raised"),
+        (Ok(mut result), None) => {
+            result.remove("run_id");
+            result.remove("complete_diagnostics");
+            assert_eq!(Value::Object(result), golden["result"], "{name}: result");
+        }
+        (got, _) => panic!("{name}: run_mining gave {:?}, Python {}", got.map_err(|e| e.described()), golden["result"]),
+    }
     let _ = std::fs::remove_dir_all(&scratch);
 }
 
@@ -484,10 +515,15 @@ fn rust_run_mining_replays_python_tapes() {
     paths.sort();
     assert!(!paths.is_empty());
     let only = std::env::var("MINING_SCENARIO").ok();
+    let mut failed = Vec::new();
     for path in paths {
         if only.as_deref().is_some_and(|o| !path.ends_with(format!("{o}.json"))) {
             continue;
         }
-        replay(&path);
+        if std::panic::catch_unwind(|| replay(&path)).is_err() {
+            bsgo::event_log::stop();
+            failed.push(path.file_stem().unwrap().to_string_lossy().into_owned());
+        }
     }
+    assert!(failed.is_empty(), "scenarios that differ from Python: {failed:?}");
 }

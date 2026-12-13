@@ -42,13 +42,13 @@
 //! - `choose(n)` returns the index of the cluster to head for (Python's `random.choice` returned
 //!   the cluster); `turn_edge` takes the marker's x and `gap` the marker's x, y and distance.
 //! - `weapons_state` / `moving_state` are shared `AtomicBool`s (Python's `{"on": ...}` dicts).
-//! - The run's own captures inside the reward log's `switch`, `ensure` and `summary` are offered
-//!   to the log before the call and handed to it (Python's tapped frame offered them from inside
-//!   the call); the second capture `switch` takes after clicking the tab is not offered, since the
-//!   log is busy then (the switch reads that frame itself and starts over after it).
+//! - The reward log's `switch` and `ensure` run a step at a time (`RewardLog::switch_read` and on),
+//!   the run capturing and clicking between the steps, so that its captures offer to the log as
+//!   Python's tapped frame did from inside the call; `summary`'s last look is taken and offered
+//!   before the call and handed to it (the same order).
 //! - `energy()` is not ported: nothing called it.
 
-use crate::combat_log::{Capture, Click, RewardLine, RewardLog};
+use crate::combat_log::{Capture, RewardLine, RewardLog};
 use crate::diagnostics::{self, Deliveries, DiagnosticRun, InputRequests, Settings};
 use crate::event_log;
 use crate::exception::Exception;
@@ -67,7 +67,6 @@ use crate::weapon_slots::SlotState;
 use image::RgbImage;
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -119,10 +118,17 @@ pub trait Rewards: Send {
     fn offer(&mut self, image: Option<&RgbImage>, taken: f64);
     fn see(&mut self, image: &RgbImage);
     fn claim(&mut self, item: &str) -> Option<RewardLine>;
-    fn switch(&mut self, capture: Capture, click: Click);
+    /// RewardLog.switch's steps (combat_log::RewardLog::switch_read and on).
+    fn switch_read(&mut self, first: Result<Option<RgbImage>, String>) -> Option<(i64, i64)>;
+    fn switch_clicked(&mut self, clicked: Result<(), String>) -> bool;
+    /// The wait between the start's click and its capture (the log's own `settle`, on its own clock).
+    fn settle(&mut self);
+    fn switch_done(&mut self, second: Result<Option<RgbImage>, String>);
     /// Whether `ensure` still has a tab to read (the log's kept click).
     fn pending(&self) -> bool;
-    fn ensure(&mut self, capture: Capture, click: Click);
+    /// RewardLog.ensure's steps, called while `pending`.
+    fn ensure_read(&mut self, image: Result<Option<RgbImage>, String>) -> Option<(i64, i64)>;
+    fn ensure_clicked(&mut self, clicked: Result<(), String>);
     fn summary(&mut self, frame: Option<Capture>) -> Value;
 }
 
@@ -136,14 +142,26 @@ impl Rewards for RewardLog {
     fn claim(&mut self, item: &str) -> Option<RewardLine> {
         RewardLog::claim(self, Some(item), 120.0)
     }
-    fn switch(&mut self, capture: Capture, click: Click) {
-        RewardLog::switch(self, capture, click, 0.5)
+    fn switch_read(&mut self, first: Result<Option<RgbImage>, String>) -> Option<(i64, i64)> {
+        RewardLog::switch_read(self, first)
+    }
+    fn switch_clicked(&mut self, clicked: Result<(), String>) -> bool {
+        RewardLog::switch_clicked(self, clicked)
+    }
+    fn settle(&mut self) {
+        std::thread::sleep(std::time::Duration::from_secs_f64(0.5));
+    }
+    fn switch_done(&mut self, second: Result<Option<RgbImage>, String>) {
+        RewardLog::switch_done(self, second)
     }
     fn pending(&self) -> bool {
         self.click
     }
-    fn ensure(&mut self, capture: Capture, click: Click) {
-        RewardLog::ensure(self, capture, click)
+    fn ensure_read(&mut self, image: Result<Option<RgbImage>, String>) -> Option<(i64, i64)> {
+        RewardLog::ensure_read(self, image)
+    }
+    fn ensure_clicked(&mut self, clicked: Result<(), String>) {
+        RewardLog::ensure_clicked(self, clicked)
     }
     fn summary(&mut self, frame: Option<Capture>) -> Value {
         RewardLog::summary(self, frame)
@@ -681,24 +699,6 @@ impl Deliveries for Delivered {
 }
 
 /// The reward log while it is out for its own call (switch): it takes no offers then.
-struct Busy;
-
-impl Rewards for Busy {
-    fn offer(&mut self, _: Option<&RgbImage>, _: f64) {}
-    fn see(&mut self, _: &RgbImage) {}
-    fn claim(&mut self, _: &str) -> Option<RewardLine> {
-        None
-    }
-    fn switch(&mut self, _: Capture, _: Click) {}
-    fn pending(&self) -> bool {
-        false
-    }
-    fn ensure(&mut self, _: Capture, _: Click) {}
-    fn summary(&mut self, _: Option<Capture>) -> Value {
-        Value::Null
-    }
-}
-
 /// Where a turn clicks (`toward`).
 #[derive(Clone, Copy)]
 enum Toward {
@@ -1955,14 +1955,24 @@ impl Mining {
     /// The player's resource toggles as they are now (`resources_now`): live 2026-12-08 Titanium
     /// was unticked mid-run and the run went on firing on Titanium rocks until restarted.
     fn refresh_resources(&mut self) {
+        // `tuple(name for name in RESOURCES if name in (resources_now() or ()))`: the toggles read
+        // again for each name; one that raises leaves none.
         let now: Vec<String> = match &self.resources_now {
-            Some(resources_now) => match resources_now() {
-                Ok(names) => {
-                    let names = names.unwrap_or_default();
-                    RESOURCES.iter().filter(|r| names.iter().any(|n| n == *r)).map(|r| r.to_string()).collect()
+            Some(resources_now) => {
+                let mut now = Vec::new();
+                let mut failed = false;
+                for name in RESOURCES {
+                    match resources_now() {
+                        Ok(names) if names.as_deref().unwrap_or_default().iter().any(|n| n == name) => now.push(name.to_string()),
+                        Ok(_) => {}
+                        Err(_) => {
+                            failed = true;
+                            break;
+                        }
+                    }
                 }
-                Err(_) => Vec::new(),
-            },
+                if failed { Vec::new() } else { now }
+            }
             None => Vec::new(),
         };
         if !now.is_empty() && now != self.resources {
@@ -2716,24 +2726,17 @@ impl Mining {
                 self.press("PageDown")?;
             }
         }
-        // rewards.switch(capture, lambda x, y: click(x, y, "combat_log_tab"))
+        // rewards.switch(capture, lambda x, y: click(x, y, "combat_log_tab")), a step at a time: the
+        // run's captures inside it offer to the log too.
         let first = self.offered_capture();
-        let mut rewards = std::mem::replace(&mut self.rewards, Box::new(Busy));
-        {
-            let cell = RefCell::new(&mut *self);
-            let mut first = Some(first);
-            let mut capture = || -> Result<Option<RgbImage>, String> {
-                match first.take() {
-                    Some(image) => image,
-                    None => cell.borrow_mut().capture().map_err(|e| e.described()),
-                }
-            };
-            let mut click = |x: i64, y: i64| -> Result<(), String> {
-                cell.borrow_mut().click(x, y, "combat_log_tab", "left").map(|_| ()).map_err(|e| e.described())
-            };
-            rewards.switch(&mut capture, &mut click);
+        if let Some((x, y)) = self.rewards.switch_read(first) {
+            let clicked = self.tab_click(x, y);
+            if self.rewards.switch_clicked(clicked) {
+                self.rewards.settle();
+                let second = self.offered_capture();
+                self.rewards.switch_done(second);
+            }
         }
-        self.rewards = rewards;
         Ok(())
     }
 
@@ -2755,23 +2758,16 @@ impl Mining {
         if !self.rewards.pending() {
             return;
         }
-        let first = self.offered_capture();
-        let mut rewards = std::mem::replace(&mut self.rewards, Box::new(Busy));
-        {
-            let cell = RefCell::new(&mut *self);
-            let mut first = Some(first);
-            let mut capture = || -> Result<Option<RgbImage>, String> {
-                match first.take() {
-                    Some(image) => image,
-                    None => cell.borrow_mut().capture().map_err(|e| e.described()),
-                }
-            };
-            let mut click = |x: i64, y: i64| -> Result<(), String> {
-                cell.borrow_mut().click(x, y, "combat_log_tab", "left").map(|_| ()).map_err(|e| e.described())
-            };
-            rewards.ensure(&mut capture, &mut click);
+        let image = self.offered_capture();
+        if let Some((x, y)) = self.rewards.ensure_read(image) {
+            let clicked = self.tab_click(x, y);
+            self.rewards.ensure_clicked(clicked);
         }
-        self.rewards = rewards;
+    }
+
+    /// `lambda x, y: click(x, y, "combat_log_tab")`, its error as the log keeps it.
+    fn tab_click(&mut self, x: i64, y: i64) -> Result<(), String> {
+        self.click(x, y, "combat_log_tab", "left").map(|_| ()).map_err(|e| e.described())
     }
 
     /// The loop: choose, approach, mine; scan, turn, move when nothing is in reach.
