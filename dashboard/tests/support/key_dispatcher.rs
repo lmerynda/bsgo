@@ -16,6 +16,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 pub type OnClick = Arc<dyn Fn((i64, i64)) + Send + Sync>;
+/// Delivered clicks: (point, button).
+pub type Buttons = Arc<Mutex<Vec<((i64, i64), String)>>>;
 
 pub struct KeyDispatcher {
     backend: Arc<RecordingInputBackend>,
@@ -24,6 +26,8 @@ pub struct KeyDispatcher {
     rows: Arc<Mutex<Vec<DeliveryRecord>>>,
     held: Arc<Mutex<BTreeSet<String>>>,
     pub keys: Arc<Mutex<Vec<String>>>,
+    /// Every delivered click: (point, button).
+    pub buttons: Buttons,
     /// A key whose key-down fails like a lost-focus guard: not delivered, and the error set.
     fail_on: Option<String>,
     error: Arc<Mutex<Option<String>>>,
@@ -37,7 +41,7 @@ impl KeyDispatcher {
 
     pub fn failing(backend: Arc<RecordingInputBackend>, on_click: Option<OnClick>, keys: Arc<Mutex<Vec<String>>>,
                    fail_on: Option<&str>) -> Arc<Self> {
-        Arc::new(KeyDispatcher { backend, on_click, stop: Arc::default(), rows: Arc::default(), held: Arc::default(), keys,
+        Arc::new(KeyDispatcher { backend, on_click, stop: Arc::default(), rows: Arc::default(), held: Arc::default(), keys, buttons: Arc::default(),
                                  fail_on: fail_on.map(str::to_string), error: Arc::default(), thread: Mutex::new(None) })
     }
 
@@ -50,7 +54,7 @@ impl Dispatcher for KeyDispatcher {
     fn start(&self) -> Result<(), Exception> {
         let (backend, stop, rows, held, keys, on_click) = (self.backend.clone(), self.stop.clone(), self.rows.clone(),
             self.held.clone(), self.keys.clone(), self.on_click.clone());
-        let (fail_on, error) = (self.fail_on.clone(), self.error.clone());
+        let (fail_on, error, buttons) = (self.fail_on.clone(), self.error.clone(), self.buttons.clone());
         *self.thread.lock().unwrap() = Some(std::thread::spawn(move || {
             while !stop.load(Ordering::SeqCst) {
                 let Ok(Some(record)) = backend.get_action(Some(0.01)) else { continue };
@@ -64,6 +68,8 @@ impl Dispatcher for KeyDispatcher {
                 let outcome = if failed { "skipped_shutdown" } else if permitted { "injected" } else { "skipped_dependency" };
                 if permitted && record.kind == "mouse_click" {
                     keys.lock().unwrap().push("click".into());
+                    let at = (record.x.unwrap_or_default(), record.y.unwrap_or_default());
+                    buttons.lock().unwrap().push((at, record.button.clone().unwrap_or_else(|| "left".into())));
                     if let Some(on_click) = &on_click {
                         on_click((record.x.unwrap_or_default(), record.y.unwrap_or_default()));
                     }

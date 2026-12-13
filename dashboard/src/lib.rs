@@ -87,4 +87,5 @@ pub mod npc_fight;
 pub mod mining;
 pub mod activities;
 pub mod wingman;
+pub mod spectris_farm;
 pub mod station;

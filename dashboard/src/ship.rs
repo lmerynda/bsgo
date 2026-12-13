@@ -243,6 +243,11 @@ impl Ship {
         self.gate.cleanup_keys.lock().unwrap_or_else(|e| e.into_inner()).insert(key.into());
     }
 
+    /// `cleanup_keys.discard(key)`: the key is gated again.
+    pub fn remove_cleanup_key(&self, key: &str) {
+        self.gate.cleanup_keys.lock().unwrap_or_else(|e| e.into_inner()).remove(key);
+    }
+
     pub fn cleanup_keys(&self) -> BTreeSet<String> {
         self.gate.cleanup_keys.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
