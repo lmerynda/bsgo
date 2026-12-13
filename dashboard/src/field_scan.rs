@@ -7,7 +7,9 @@
 //! (visible_scan_vision.dense_heading), PageUp gives full throttle, and the distance is added
 //! up from the HUD speed on each fresh image; PageDown comes `brake_margin` m early for the
 //! coast, then two fresh images must read speed 0 before the next pass. Without a dense spot
-//! the run ends. A hull below half ends the run (it may regenerate while scanning); PageDown
+//! the stopped ship turns: a right-click on empty sky at the view's edge (turn_point), up to
+//! `max_turns` times in a row; then the run ends. After every move or turn the next pass waits
+//! for the view to hold still (live, passes right after a move ended at once on a turning view). A hull below half ends the run (it may regenerate while scanning); PageDown
 //! is always allowed through, also after a stop request. It reads the dashboard's live
 //! observations, like Auto-fight, and one fresh frame per move from `frame` for the heading.
 //!
@@ -61,6 +63,12 @@ pub struct FieldScanOptions {
     pub cycles: Option<i64>,
     pub frame: Option<FrameProvider>,
     pub heading_of: HeadingOf,
+    /// Where to right-click to turn the stopped ship, or None.
+    pub turn_of: HeadingOf,
+    /// Turns in a row without a dense spot before the run ends.
+    pub max_turns: usize,
+    /// Longest wait for the view to change (after a turn) and hold still.
+    pub settle_seconds: f64,
     pub max_distance: f64,
     pub brake_margin: f64,
     pub max_move_seconds: f64,
@@ -78,7 +86,8 @@ impl FieldScanOptions {
     pub fn new(observe: SnapshotProvider, profile: &str, frame_size: (u32, u32), cancel_file: &Path) -> Self {
         FieldScanOptions {
             observe, configuration: json!({}), profile: profile.into(), frame_size, cancel_file: cancel_file.into(),
-            scope: "native".into(), cycles: None, frame: None, heading_of: along_the_belt(), max_distance: 1000.0,
+            scope: "native".into(), cycles: None, frame: None, heading_of: along_the_belt(),
+            turn_of: Box::new(crate::visible_scan_vision::turn_point), max_turns: 4, settle_seconds: 6.0, max_distance: 1000.0,
             brake_margin: 150.0, max_move_seconds: 60.0, stop_timeout: 30.0, turn_seconds: 1.5, delivery_timeout: 1.5,
             moving_state: None, focused: None, focus_wait: 300.0,
         }
@@ -148,6 +157,7 @@ struct Run<'a> {
     legs: Vec<Map<String, Value>>,
     clicks: i64,
     scans: i64,
+    turns: usize,
     decisions: VecDeque<Value>,
 }
 
@@ -272,6 +282,56 @@ impl Run<'_> {
         }
     }
 
+    fn fingerprint(&self) -> Option<Vec<u8>> {
+        let image = (self.o.frame.as_ref()?)().ok().flatten()?;
+        crate::visible_scan_vision::view_fingerprint(&image)
+    }
+
+    /// Wait until three frames in a row show the same view (and, with `before`, a view
+    /// unlike it), at most `settle_seconds`; whether it settled.
+    fn settle(&self, before: Option<&[u8]>) -> bool {
+        let deadline = monotonic() + self.o.settle_seconds;
+        let (mut changed, mut last, mut still) = (before.is_none(), None::<Vec<u8>>, 0);
+        while monotonic() < deadline && !self.canceled() {
+            let current = self.fingerprint();
+            if current.is_none() {
+                return false;
+            }
+            changed = changed || !crate::visible_scan_vision::same_view(before, current.as_deref());
+            still = if last.is_some() && crate::visible_scan_vision::same_view(last.as_deref(), current.as_deref()) { still + 1 } else { 0 };
+            last = current;
+            if changed && still >= 2 {
+                return true;
+            }
+            sleep(0.3);
+        }
+        false
+    }
+
+    /// Turn the stopped ship to a new view: a right-click on empty sky at the edge sets its
+    /// orientation (left clicks barely turn a stopped ship). False with no clear sky to click.
+    fn turn(&mut self) -> Result<bool, Stop> {
+        let Some(image) = (self.o.frame.as_ref().map(|frame| frame()).transpose()?).flatten() else { return Ok(false) };
+        let Some(point) = (self.o.turn_of)(&image) else { return Ok(false) };
+        let before = crate::visible_scan_vision::view_fingerprint(&image);
+        self.turns += 1;
+        self.decide("turn", &[("turns", json!(self.turns))]);
+        self.publish("turning", &[]);
+        self.wait_focus(false)?;
+        let (x, y) = (point["x"].as_i64().unwrap_or_default(), point["y"].as_i64().unwrap_or_default());
+        let click = self.backend.click_mouse(x, y, "right", &context("field_scan_turn")).map_err(input_exception)?;
+        self.delivered(&click, &click, "turn_click")?;
+        self.settle(before.as_deref());
+        if !speed_is_zero(latest(&self.o.observe).as_deref()) {
+            // The click set the ship moving: stop before scanning.
+            let stop_at = self.press("PageDown")?;
+            if !self.stopped_after(stop_at) {
+                return Err(Exception::runtime("stop_not_observed").into());
+            }
+        }
+        Ok(true)
+    }
+
     fn move_once(&mut self) -> Result<(), Stop> {
         let snapshot = latest(&self.o.observe);
         if !speed_is_zero(snapshot.as_deref()) || !hull_ok_now(snapshot.as_deref()) {
@@ -280,8 +340,13 @@ impl Run<'_> {
         // Live: with no heading the ship flew on as it faced, in the middle of a field it had
         // not scanned. No blind moves.
         let Some(heading) = self.heading().filter(truthy_value) else {
+            // Live 2026-12-13: a sparse view ended the run, and a restart saw the same view.
+            if self.turns < self.o.max_turns && self.turn()? {
+                return Ok(());
+            }
             return Err(Stop::NoHeading("no_dense_rocks_to_move_toward".into()));
         };
+        self.turns = 0;
         let mut leg = Map::new();
         leg.insert("heading".into(), heading.clone());
         leg.insert("travelled_m".into(), float(0.0));
@@ -406,7 +471,7 @@ impl Run<'_> {
                 dispatcher.start()?;
             }
             self.move_once()?;
-            sleep(1.0); // let the view settle before the next pass's baseline
+            self.settle(None); // the next pass's baseline needs a still view
         }
         let reason = if self.canceled() { "stopped" } else { "cycle_limit_reached" };
         self.result.insert("state".into(), json!("recorded"));
@@ -464,7 +529,7 @@ pub fn run_field_scan(output: &Path, mut pass_runner: PassRunner, dispatcher_fac
         result.insert(k.into(), v);
     }
     let mut run = Run { o, cancel_path, diagnostic: diagnostic.clone(), backend: backend.clone(), dispatcher: None, result,
-                        legs: Vec::new(), clicks: 0, scans: 0, decisions: VecDeque::new() };
+                        legs: Vec::new(), clicks: 0, scans: 0, turns: 0, decisions: VecDeque::new() };
     let mut error: Option<String> = None;
     match run.body(&mut pass_runner, output, dispatcher_factory) {
         Ok(()) => {}
