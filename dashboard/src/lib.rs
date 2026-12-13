@@ -26,6 +26,7 @@ pub mod recognition;
 pub mod mining_recognition;
 pub mod hud_scale;
 pub mod selected_scan_vision;
+pub mod visible_scan_vision;
 pub mod state;
 
 pub mod difflib;
