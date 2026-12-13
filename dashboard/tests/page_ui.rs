@@ -1,6 +1,6 @@
 //! The served pages' own scripts, run in Node with a fake DOM and fake fetch:
-//! tools/offline-bot/tests/test_dock_ui.py (the side panel, dock.html) and test_modes_ui.py
-//! (observer.html), reproduced with the same check scripts in tests/ui/.
+//! tools/offline-bot/tests/test_dock_ui.py (the side panel, dock.html), test_modes_ui.py and
+//! test_ship_telemetry_ui.py (observer.html), reproduced with the same check scripts in tests/ui/.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -62,22 +62,55 @@ dock_checks! {
     hud_scale_change_is_named_instead_of_no_target => "hud_scale_changed_is_named_not_no_target",
 }
 
-#[test]
-fn selection_never_activates_and_stop_everything_remains_available_during_start() {
+/// observer.html's inline script with its start-up replaced by `hook`, in `harness`, run by node.
+fn observer_harness(harness: &str, hook: &str) -> (Option<i32>, String) {
     let html = std::fs::read_to_string(assets().join("observer.html")).unwrap();
     let start = html.find("<script>").expect("an inline script") + "<script>".len();
     let script = &html[start..start + html[start..].find("</script>").unwrap()];
-    let tail = "  refreshLive();\n  refreshGameState();\n  setInterval(renderLive,250);\n})();";
+    let tail = "  refreshLive();
+  refreshGameState();
+  setInterval(renderLive,250);
+})();";
     assert!(script.contains(tail), "the page's start-up the harness replaces");
-    let script = script.replace(tail, "  globalThis.ui={set:(s,m,a)=>{startup=s;mode=m;actions=a;renderLive();},selectMode,selectAction,requestMode,requestAction,requestStartup,captureAssessment,renderLive};\n})();");
-    let harness = std::fs::read_to_string(ui("modes_ui_harness.js")).unwrap()
-        .replace("SCRIPT", &serde_json::to_string(&script).unwrap());
-    let path = std::env::temp_dir().join(format!("bsgo-modes-ui-{}.js", uuid::Uuid::new_v4().simple()));
+    let script = script.replace(tail, &format!("  {hook}
+}})();"));
+    let harness = std::fs::read_to_string(ui(harness)).unwrap().replace("eval(SCRIPT)", &format!("eval({})", serde_json::to_string(&script).unwrap()));
+    let path = std::env::temp_dir().join(format!("bsgo-observer-ui-{}.js", uuid::Uuid::new_v4().simple()));
     std::fs::write(&path, harness).unwrap();
-    let (code, text) = node(&[path.as_os_str()]);
+    let result = node(&[path.as_os_str()]);
     let _ = std::fs::remove_file(&path);
+    result
+}
+
+#[test]
+fn selection_never_activates_and_stop_everything_remains_available_during_start() {
+    let (code, text) = observer_harness("modes_ui_harness.js",
+        "globalThis.ui={set:(s,m,a)=>{startup=s;mode=m;actions=a;renderLive();},selectMode,selectAction,requestMode,requestAction,requestStartup,captureAssessment,renderLive};");
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains("Modes checks passed"), "{text}");
+}
+
+#[test]
+fn native_display_fallback_freshness_and_numeric_rejection() {
+    let (code, text) = observer_harness("ship_telemetry_ui_harness.js", "globalThis.show=(s,m,a)=>{startup=s;mode=m;actions=a;renderLive();};");
+    assert_eq!(code, Some(0), "{text}");
+    let values: serde_json::Value = serde_json::from_str(text.trim()).unwrap_or_else(|e| panic!("{e}: {text}"));
+    let live = &values["live"];
+    assert_eq!((&live["speed"], &live["hull"], &live["energy"]), (&"25.7 m/s".into(), &"4,684 / 5,005".into(), &"671 / 800".into()));
+    assert_eq!((&live["hp"], &live["startDisabled"], &live["target"]), (&"UNKNOWN".into(), &true.into(), &"No asteroid selected".into()));
+    assert_eq!((&values["targetLive"]["hp"], &values["targetLive"]["startDisabled"]), (&"3,000 / 3,180".into(), &true.into()));
+    for name in ["targetStale", "targetGeometry", "targetWrongFrame", "targetConflict"] {
+        assert_eq!(values[name]["hp"], "UNKNOWN", "{name}");
+    }
+    // Display-only instruments do not hide rejected calibrated fields or unavailable asteroid
+    // identity/health from the field-health count.
+    assert!(live["issues"].as_str().unwrap().contains("7 field issues"), "{}", live["issues"]);
+    for name in ["stale", "wrongFrame", "invalid"] {
+        for field in ["speed", "hull", "energy"] {
+            assert_eq!(values[name][field], "UNKNOWN", "{name} {field}");
+        }
+    }
+    assert_eq!((&values["malformed"]["speed"], &values["malformed"]["energy"]), (&"UNKNOWN".into(), &"UNKNOWN".into()));
 }
 
 #[test]
