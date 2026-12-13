@@ -23,6 +23,10 @@ class ViewChanged(RuntimeError):
     """The view moved between frames (camera move, or a click that steered)."""
 
 
+class ClickWithheld(RuntimeError):
+    """The click's own guard refused the press: nothing was clicked."""
+
+
 def nearby(point, other, radius=55):
     """Within `radius` native px; larger 16:9 frames scale it by the point's `unit`."""
     radius *= point.get('unit', 1.)
@@ -305,6 +309,8 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
             indexed = {d.request_sequence:d for d in dispatcher.deliveries()}
             linked = [indexed.get(r.sequence) for r in requests]
             if all(linked):
+                if len(linked) == 1 and linked[0].kind == 'mouse_click' and linked[0].outcome == 'skipped_dependency':
+                    raise ClickWithheld()
                 if any(d.outcome != 'injected' for d in linked):
                     raise RuntimeError('input_not_delivered')
                 return max(d.at for d in linked)
@@ -355,7 +361,21 @@ def run_visible_scan_pass(output, *, source_factory, recognizer_factory, dispatc
             before, _ = target_reading(snapshot,time.monotonic(),for_scan=True)
             request_at = time.monotonic()
             click = backend.click_mouse(candidate['x'],candidate['y'],reason='visible_rock_candidate')
-            clicked_at = delivered([click],time.monotonic()+2)
+            try:
+                clicked_at = delivered([click],time.monotonic()+2)
+            except ClickWithheld:
+                # The click's guard saw the rock gone or the image stale and withheld the press
+                # (live: recognition at 2 s a frame under CPU load). Read a fresh image and try
+                # the rock again; repeated withholds count as misses so the pass still ends.
+                row['status'] = 'click_withheld'
+                attempted.pop()
+                misses += 1
+                if misses >= give_up_after:
+                    result.update(state='recorded',reason='nothing_selectable')
+                    break
+                publish('selecting')
+                snapshot, scene = next_image(time.monotonic()+3)
+                continue
             progress['clicks_sent'] += 1
             deadline, first, pin = time.monotonic()+4, None, None
             try:

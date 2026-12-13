@@ -136,6 +136,34 @@ class NativeInputTests(unittest.TestCase):
         self.assertEqual([len(batch) for batch in api.sent], [1])
         self.assertFalse(dispatcher.injected_held_buttons)
 
+    def test_contract_refusal_during_pointer_settle_is_a_skip_not_a_partial(self):
+        # Live: the click's image went stale during the settle; reported as a partial
+        # SendInput, the withheld press ended scan_field as input_not_delivered.
+        for kind in ('click', 'wheel'):
+            with self.subTest(kind=kind):
+                backend, api, dispatcher = self.setup_dispatcher(minimum_mouse_settle_seconds=.01)
+                allowed = [True]
+                feedback = []
+                backend.set_delivery_contract(lambda record: allowed[0],
+                                              lambda record, outcome: feedback.append(outcome))
+                original_send = api.send
+                def go_stale(events):
+                    result = original_send(events)
+                    allowed[0] = False
+                    return result
+                api.send = go_stale
+                if kind == 'click':
+                    backend.click_mouse(120, 100)
+                else:
+                    backend.wheel_mouse(120, 100, steps=1)
+                result = self.deliver(backend, dispatcher)
+                self.assertEqual(result.outcome, 'skipped_dependency')
+                self.assertEqual((result.requested_count, result.inserted_count), (3 if kind == 'click' else 2, 1))
+                self.assertEqual([len(batch) for batch in api.sent], [1])
+                self.assertFalse(dispatcher.injected_held_buttons)
+                self.assertEqual(feedback, ['skipped_dependency'])
+                self.assertIsNone(dispatcher.error)
+
     def test_canceled_pointer_settle_never_sends_down(self):
         backend, api, dispatcher = self.setup_dispatcher(minimum_mouse_settle_seconds=.01)
         original_send = api.send

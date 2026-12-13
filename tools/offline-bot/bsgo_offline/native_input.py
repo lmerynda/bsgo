@@ -105,6 +105,14 @@ class NativeDispatchError(RuntimeError):
     pass
 
 
+class _ContractWithheld(Exception):
+    """The delivery contract refused the press after the pointer move was inserted.
+
+    A refusal, not a Windows failure: reported as skipped_dependency. Live, a
+    recognition frame aged past its 2 s limit during the 80 ms pointer settle and
+    the withheld click was reported as a partial SendInput, which ended scan_field."""
+
+
 def input_tag(sequence: int) -> int:
     """Return a 32-bit marker with a 24-bit sequence; zero marks emergency releases.
 
@@ -480,8 +488,10 @@ class NativeInputDispatcher:
                 if self.backend.canceled or self._stop_event.wait(min(remaining, .01)):
                     return moved
             self._guard((self.expected_origin[0]+record.x, self.expected_origin[1]+record.y))
-            if self.backend.canceled or self._stop_event.is_set() or not self.backend.delivery_allowed(record):
+            if self.backend.canceled or self._stop_event.is_set():
                 return moved
+            if not self.backend.delivery_allowed(record):
+                raise _ContractWithheld()
         # A failed native down call has uncertain insertion: own its release.
         self._buttons.add(button)
         inserted = self._api.send(events[1:2] if moved else events[:2])
@@ -532,8 +542,10 @@ class NativeInputDispatcher:
         point = (self.expected_origin[0] + record.x,
                  self.expected_origin[1] + record.y)
         self._guard(point)
-        if self.backend.canceled or self._stop_event.is_set() or not self.backend.delivery_allowed(record):
+        if self.backend.canceled or self._stop_event.is_set():
             return moved
+        if not self.backend.delivery_allowed(record):
+            raise _ContractWithheld()
         inserted = self._api.send(events[1:])
         if type(inserted) is not int or not 0 <= inserted <= 1:
             raise NativeDispatchError("invalid wheel insertion count")
@@ -639,6 +651,9 @@ class NativeInputDispatcher:
                                 if record.kind == "mouse_wheel"
                                 else self._send_mouse_with_hold(events, button, record)
                                 if phased_mouse else self._api.send(events))
+                except _ContractWithheld:
+                    # Only the pointer move went in; no button or key is held.
+                    return self._delivery(record, "skipped_dependency", len(events), 1)
                 except Exception:
                     # A native exception provides no insertion count. Release
                     # any offered downs conservatively and retain uncertainty.

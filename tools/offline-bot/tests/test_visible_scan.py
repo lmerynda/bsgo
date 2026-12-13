@@ -75,10 +75,19 @@ class SceneReader:
 
 class VisibleScanTests(unittest.TestCase):
     def run_pass(self,directory,source,*,cancel_click=False,reader=SceneReader,stop_when=None,confirm=True,
-                 **options):
+                 withhold_clicks=0,**options):
         cancel=directory/'cancel'
         dispatchers=[]
         def dispatcher(backend,journal):
+            # `withhold_clicks`: so many clicks the click guard refuses (live: a stale image).
+            withheld=[withhold_clicks]
+            allowed=backend.delivery_allowed
+            def guarded(record):
+                if record.kind=='mouse_click' and withheld[0]:
+                    withheld[0]-=1
+                    return False
+                return allowed(record)
+            backend.delivery_allowed=guarded
             prior=backend.report_delivery
             def reported(record,outcome):
                 prior(record,outcome)
@@ -183,6 +192,25 @@ class VisibleScanTests(unittest.TestCase):
                 self.assertEqual(result['reason'], reason, result)
                 self.assertEqual(len(result['visible_scan']['rows']), rows)
                 self.assertEqual({row['status'] for row in result['visible_scan']['rows']}, {'selection_unverified'})
+
+    def test_a_click_its_guard_withholds_is_tried_again_and_the_rock_scanned(self):
+        # Live: recognition at 2 s a frame let the image go stale between pointer move and
+        # press; the withheld click ended scan_field as input_not_delivered.
+        with scratch_directory() as directory:
+            result,_=self.run_pass(directory,SceneSource(),withhold_clicks=2)
+            self.assertEqual(result['state'],'recorded',result)
+            rows=result['visible_scan']['rows']
+            self.assertEqual([row['status'] for row in rows],
+                             ['click_withheld','click_withheld','scan_color_observed'])
+            self.assertEqual({tuple(row['point']) for row in rows},{(500,500)})
+            self.assertEqual(result['visible_scan']['scan_inputs_sent'],1)
+
+    def test_clicks_withheld_every_time_end_the_pass_as_nothing_selectable(self):
+        with scratch_directory() as directory:
+            result,_=self.run_pass(directory,SceneSource(),withhold_clicks=99,give_up_after=3)
+            self.assertEqual((result['state'],result['reason']),('recorded','nothing_selectable'),result)
+            self.assertEqual([row['status'] for row in result['visible_scan']['rows']],['click_withheld']*3)
+            self.assertEqual(result['visible_scan']['scan_inputs_sent'],0)
 
     def test_stop_after_click_suppresses_z_and_drains(self):
         with scratch_directory() as directory:
