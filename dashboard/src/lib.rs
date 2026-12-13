@@ -84,3 +84,4 @@ pub mod escalate;
 pub mod program;
 pub mod ship;
 pub mod station;
+pub mod observer_ui;

@@ -301,17 +301,12 @@ fn bind_exclusive(addr: SocketAddr) -> io::Result<TcpListener> {
     TcpListener::bind(addr)
 }
 
-/// `urllib.parse.parse_qs(query)`: blank values dropped, `+` as space, percent-decoded.
+/// `urllib.parse.parse_qs(query)` (3.12): `&`-separated pairs, blank values and pairs
+/// without `=` dropped, `+` as space, then `unquote`.
 pub fn parse_qs(query: &str) -> indexmap::IndexMap<String, Vec<String>> {
     let mut out: indexmap::IndexMap<String, Vec<String>> = indexmap::IndexMap::new();
-    for pair in query.split(['&', ';']) {
-        if pair.is_empty() {
-            continue;
-        }
-        let (name, value) = match pair.split_once('=') {
-            Some((n, v)) => (n, v),
-            None => continue,
-        };
+    for pair in query.split('&') {
+        let Some((name, value)) = pair.split_once('=') else { continue };
         if value.is_empty() {
             continue;
         }
@@ -320,37 +315,153 @@ pub fn parse_qs(query: &str) -> indexmap::IndexMap<String, Vec<String>> {
     out
 }
 
-/// `urllib.parse.unquote_plus` (UTF-8, invalid sequences replaced).
+/// `urllib.parse.unquote_plus`: `+` as space, then `unquote`.
 pub fn unquote_plus(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'+' => out.push(b' '),
-            b'%' if i + 2 < bytes.len() => {
-                let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok());
-                match hex {
-                    Some(b) => {
-                        out.push(b);
-                        i += 3;
-                        continue;
-                    }
-                    None => out.push(b'%'),
-                }
-            }
-            b => out.push(b),
-        }
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
+    unquote(&text.replace('+', " "))
 }
 
-/// `urllib.parse.urlsplit(path)`: (path, query) of a request target.
-pub fn split_target(target: &str) -> (&str, &str) {
-    let without_fragment = target.split_once('#').map_or(target, |(a, _)| a);
-    match without_fragment.split_once('?') {
-        Some((path, query)) => (path, query),
-        None => (without_fragment, ""),
+/// `urllib.parse.unquote(text)`: each run of ASCII characters is percent-decoded (`%`
+/// and two hex digits) and read as UTF-8 with invalid bytes replaced; other characters
+/// are kept as they are.
+pub fn unquote(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut run = String::new();
+    let flush = |run: &mut String, out: &mut String| {
+        let bytes = run.as_bytes();
+        let mut decoded = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'%' && i + 2 < bytes.len() && bytes[i + 1].is_ascii_hexdigit() && bytes[i + 2].is_ascii_hexdigit() {
+                decoded.push(u8::from_str_radix(&run[i + 1..i + 3], 16).unwrap());
+                i += 3;
+            } else {
+                decoded.push(bytes[i]);
+                i += 1;
+            }
+        }
+        out.push_str(&String::from_utf8_lossy(&decoded));
+        run.clear();
+    };
+    for ch in text.chars() {
+        if ch.is_ascii() {
+            run.push(ch);
+        } else {
+            flush(&mut run, &mut out);
+            out.push(ch);
+        }
+    }
+    flush(&mut run, &mut out);
+    out
+}
+
+/// `urllib.parse.urlsplit(target)` (3.12): the (path, query) of a request target. A
+/// `scheme:` prefix and a `//netloc` are taken off; a netloc with unbalanced or invalid
+/// brackets is Python's `ValueError`. Python also NFKC-checks a non-ASCII netloc; that
+/// check is not made here.
+pub fn urlsplit(target: &str) -> Result<(String, String), crate::exception::Exception> {
+    let invalid = |message: &str| Err(crate::exception::Exception::value(message));
+    let mut url: String = target.trim_start_matches(|c: char| c <= ' ').chars()
+        .filter(|c| !matches!(c, '\t' | '\r' | '\n')).collect();
+    if let Some(i) = url.find(':')
+        && i > 0
+        && url.as_bytes()[0].is_ascii_alphabetic()
+        && url[..i].bytes().all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(&b)) {
+        url = url[i + 1..].to_string();
+    }
+    if let Some(rest) = url.strip_prefix("//") {
+        let delim = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        let netloc = &rest[..delim];
+        let (open, close) = (netloc.contains('['), netloc.contains(']'));
+        if open != close {
+            return invalid("Invalid IPv6 URL");
+        }
+        if open {
+            let host_and_port = netloc.rsplit_once('@').map_or(netloc, |(_, h)| h);
+            if let Some((before, bracketed)) = host_and_port.split_once('[') {
+                if !before.is_empty() {
+                    return invalid("Invalid IPv6 URL");
+                }
+                let (hostname, port) = bracketed.split_once(']').unwrap_or((bracketed, ""));
+                if !port.is_empty() && !port.starts_with(':') {
+                    return invalid("Invalid IPv6 URL");
+                }
+                if let Some(future) = hostname.strip_prefix('v') {
+                    let valid = future.split_once('.').is_some_and(|(hex, tail)|
+                        !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()) && !tail.is_empty());
+                    if !valid {
+                        return invalid("IPvFuture address is invalid");
+                    }
+                } else {
+                    let (address, scope) = match hostname.split_once('%') {
+                        Some((a, s)) => (a, Some(s)),
+                        None => (hostname, None),
+                    };
+                    if hostname.parse::<std::net::Ipv4Addr>().is_ok() {
+                        return invalid("An IPv4 address cannot be in brackets");
+                    }
+                    if scope.is_some_and(|s| s.is_empty() || s.contains('%')) || address.parse::<std::net::Ipv6Addr>().is_err() {
+                        return invalid("does not appear to be an IPv4 or IPv6 address");
+                    }
+                }
+            }
+        }
+        url = rest[delim..].to_string();
+    }
+    if let Some((before, _)) = url.split_once('#') {
+        url = before.to_string();
+    }
+    Ok(match url.split_once('?') {
+        Some((path, query)) => (path.to_string(), query.to_string()),
+        None => (url, String::new()),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn qs(query: &str) -> Vec<(String, Vec<String>)> {
+        parse_qs(query).into_iter().collect()
+    }
+
+    fn pairs(rows: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
+        rows.iter().map(|(k, vs)| (k.to_string(), vs.iter().map(|v| v.to_string()).collect())).collect()
+    }
+
+    // Expected values printed by Python 3.12's urllib.parse.
+    #[test]
+    fn parse_qs_matches_python() {
+        assert_eq!(qs("a=1&a=2&b="), pairs(&[("a", &["1", "2"])]));
+        assert_eq!(qs("x=1;y=2"), pairs(&[("x", &["1;y=2"])]));
+        assert_eq!(qs("%+1=%2b+%zz&k=%41%42%4"), pairs(&[("% 1", &["+ %zz"]), ("k", &["AB%4"])]));
+        assert_eq!(qs("n=%C3%A9&m=%C3&o=\u{e9}%41"), pairs(&[("n", &["\u{e9}"]), ("m", &["\u{fffd}"]), ("o", &["\u{e9}A"])]));
+        assert_eq!(qs("=v&k&&k2=v2=v3"), pairs(&[("", &["v"]), ("k2", &["v2=v3"])]));
+        assert_eq!(qs("a=%e9\u{e9}"), pairs(&[("a", &["\u{fffd}\u{e9}"])]));
+        assert_eq!(qs("a=%C3\u{a9}"), pairs(&[("a", &["\u{fffd}\u{a9}"])]));
+        assert_eq!(qs(""), pairs(&[]));
+    }
+
+    #[test]
+    fn urlsplit_matches_python() {
+        let ok = |target: &str, path: &str, query: &str| {
+            assert_eq!(urlsplit(target).unwrap(), (path.to_string(), query.to_string()), "{target:?}");
+        };
+        ok("/a?b#c", "/a", "b");
+        ok("http://h/x?q", "/x", "q");
+        ok("api:x", "x", "");
+        ok("HTTP://h", "", "");
+        ok("//x", "", "");
+        ok("/x#a?b", "/x", "");
+        ok("a1+.-:z", "z", "");
+        ok("1a:z", "1a:z", "");
+        ok("\u{1} /p?q", "/p", "q");
+        ok("/p\t?q", "/p", "q");
+        ok("http://[::1]/x", "/x", "");
+        ok("http://[v1.x]/y", "/y", "");
+        ok("http://u[@[::1]:80/z", "/z", "");
+        ok("http://[fe80::1%eth0]/s", "/s", "");
+        for bad in ["http://[::1:/x", "http://h]/x", "http://[1.2.3.4]/x", "http://[::1]x/", "http://[fe80::1%]/s"] {
+            assert_eq!(urlsplit(bad).unwrap_err().kind, "ValueError", "{bad:?}");
+        }
     }
 }
