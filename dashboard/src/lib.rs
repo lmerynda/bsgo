@@ -2,6 +2,7 @@
 //! `tools/offline-bot/bsgo_offline` (see docs/architecture/rust-runtime-migration.md).
 
 pub mod clock;
+pub mod http;
 pub mod cv;
 pub mod fixtures;
 pub mod pil;

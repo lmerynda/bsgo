@@ -1,0 +1,70 @@
+[
+ {
+  "request": "GET /api/startup HTTP/1.1\r\nHost: 127.0.0.1:8765\r\n\r\n",
+  "response": "HTTP/1.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: 302\r\n\r\n{\"command\": \"GET\", \"path\": \"/api/startup\", \"get\": {\"Host\": \"127.0.0.1:8765\", \"Origin\": null, \"Content-Type\": null, \"X-Forwarded-Host\": null, \"Sec-Fetch-Site\": null}, \"all\": {\"Host\": [\"127.0.0.1:8765\"], \"Origin\": null, \"Content-Type\": null, \"X-Forwarded-Host\": null, \"Sec-Fetch-Site\": null}, \"body\": \"\"}"
+ },
+ {
+  "request": "GET //double//slash?x=1 HTTP/1.1\r\nHost: a\r\n\r\n",
+  "response": "HTTP/1.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: 282\r\n\r\n{\"command\": \"GET\", \"path\": \"/double//slash?x=1\", \"get\": {\"Host\": \"a\", \"Origin\": null, \"Content-Type\": null, \"X-Forwarded-Host\": null, \"Sec-Fetch-Site\": null}, \"all\": {\"Host\": [\"a\"], \"Origin\": null, \"Content-Type\": null, \"X-Forwarded-Host\": null, \"Sec-Fetch-Site\": null}, \"body\": \"\"}"
+ },
+ {
+  "request": "POST /api/dock HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nOrigin: http://127.0.0.1:8765\r\nContent-Type: application/json\r\nContent-Length: 13\r\n\r\n{\"a\": \"b\"}xyz",
+  "response": "HTTP/1.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: 387\r\n\r\n{\"command\": \"POST\", \"path\": \"/api/dock\", \"get\": {\"Host\": \"127.0.0.1:8765\", \"Origin\": \"http://127.0.0.1:8765\", \"Content-Type\": \"application/json\", \"X-Forwarded-Host\": null, \"Sec-Fetch-Site\": null}, \"all\": {\"Host\": [\"127.0.0.1:8765\"], \"Origin\": [\"http://127.0.0.1:8765\"], \"Content-Type\": [\"application/json\"], \"X-Forwarded-Host\": null, \"Sec-Fetch-Site\": null}, \"body\": \"{\\\"a\\\": \\\"b\\\"}xyz\"}"
+ },
+ {
+  "request": "POST /x HTTP/1.1\r\nHost: h\r\nOrigin: a\r\norigin: b\r\nContent-Type:   application/json  \r\nContent-Length: 0\r\n\r\n",
+  "response": "HTTP/1.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: 306\r\n\r\n{\"command\": \"POST\", \"path\": \"/x\", \"get\": {\"Host\": \"h\", \"Origin\": \"a\", \"Content-Type\": \"application/json  \", \"X-Forwarded-Host\": null, \"Sec-Fetch-Site\": null}, \"all\": {\"Host\": [\"h\"], \"Origin\": [\"a\", \"b\"], \"Content-Type\": [\"application/json  \"], \"X-Forwarded-Host\": null, \"Sec-Fetch-Site\": null}, \"body\": \"\"}"
+ },
+ {
+  "request": "GET /folded HTTP/1.1\r\nHost: h\r\nOrigin: first\r\n second\r\n\r\n",
+  "response": "HTTP/1.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: 301\r\n\r\n{\"command\": \"GET\", \"path\": \"/folded\", \"get\": {\"Host\": \"h\", \"Origin\": \"first\\r\\n second\", \"Content-Type\": null, \"X-Forwarded-Host\": null, \"Sec-Fetch-Site\": null}, \"all\": {\"Host\": [\"h\"], \"Origin\": [\"first\\r\\n second\"], \"Content-Type\": null, \"X-Forwarded-Host\": null, \"Sec-Fetch-Site\": null}, \"body\": \"\"}"
+ },
+ {
+  "request": "PUT /x HTTP/1.1\r\nHost: h\r\n\r\n",
+  "response": "HTTP/1.0 501 Unsupported method ('PUT')\r\nConnection: close\r\nContent-Type: text/html;charset=utf-8\r\nContent-Length: 356\r\n\r\n<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 501</p>\n        <p>Message: Unsupported method ('PUT').</p>\n        <p>Error code explanation: 501 - Server does not support this operation.</p>\n    </body>\n</html>\n"
+ },
+ {
+  "request": "HEAD /x HTTP/1.1\r\nHost: h\r\n\r\n",
+  "response": "HTTP/1.0 501 Unsupported method ('HEAD')\r\nConnection: close\r\nContent-Type: text/html;charset=utf-8\r\nContent-Length: 357\r\n\r\n"
+ },
+ {
+  "request": "GET /x HTTP/2.0\r\n\r\n",
+  "response": "<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 505</p>\n        <p>Message: Invalid HTTP version (2.0).</p>\n        <p>Error code explanation: 505 - Cannot fulfill request.</p>\n    </body>\n</html>\n"
+ },
+ {
+  "request": "GET /x HTTX/1.1\r\n\r\n",
+  "response": "<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 400</p>\n        <p>Message: Bad request version ('HTTX/1.1').</p>\n        <p>Error code explanation: 400 - Bad request syntax or unsupported method.</p>\n    </body>\n</html>\n"
+ },
+ {
+  "request": "GET /x HTTP/1.1 extra\r\n\r\n",
+  "response": "<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 400</p>\n        <p>Message: Bad request version ('extra').</p>\n        <p>Error code explanation: 400 - Bad request syntax or unsupported method.</p>\n    </body>\n</html>\n"
+ },
+ {
+  "request": "GET\r\n\r\n",
+  "response": "<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 400</p>\n        <p>Message: Bad request syntax ('GET').</p>\n        <p>Error code explanation: 400 - Bad request syntax or unsupported method.</p>\n    </body>\n</html>\n"
+ },
+ {
+  "request": "GET /nine\r\n",
+  "response": "{\"command\": \"GET\", \"path\": \"/nine\", \"get\": {\"Host\": null, \"Origin\": null, \"Content-Type\": null, \"X-Forwarded-Host\": null, \"Sec-Fetch-Site\": null}, \"all\": {\"Host\": null, \"Origin\": null, \"Content-Type\": null, \"X-Forwarded-Host\": null, \"Sec-Fetch-Site\": null}, \"body\": \"\"}"
+ },
+ {
+  "request": "POST /nine\r\n",
+  "response": "<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 400</p>\n        <p>Message: Bad HTTP/0.9 request type ('POST').</p>\n        <p>Error code explanation: 400 - Bad request syntax or unsupported method.</p>\n    </body>\n</html>\n"
+ },
+ {
+  "request": "GET /x HTTP/1.a\r\n\r\n",
+  "response": "<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 400</p>\n        <p>Message: Bad request version ('HTTP/1.a').</p>\n        <p>Error code explanation: 400 - Bad request syntax or unsupported method.</p>\n    </body>\n</html>\n"
+ },
+ {
+  "request": "GET /x HTTP/1.1\r\nX-0: v\r\nX-1: v\r\nX-2: v\r\nX-3: v\r\nX-4: v\r\nX-5: v\r\nX-6: v\r\nX-7: v\r\nX-8: v\r\nX-9: v\r\nX-10: v\r\nX-11: v\r\nX-12: v\r\nX-13: v\r\nX-14: v\r\nX-15: v\r\nX-16: v\r\nX-17: v\r\nX-18: v\r\nX-19: v\r\nX-20: v\r\nX-21: v\r\nX-22: v\r\nX-23: v\r\nX-24: v\r\nX-25: v\r\nX-26: v\r\nX-27: v\r\nX-28: v\r\nX-29: v\r\nX-30: v\r\nX-31: v\r\nX-32: v\r\nX-33: v\r\nX-34: v\r\nX-35: v\r\nX-36: v\r\nX-37: v\r\nX-38: v\r\nX-39: v\r\nX-40: v\r\nX-41: v\r\nX-42: v\r\nX-43: v\r\nX-44: v\r\nX-45: v\r\nX-46: v\r\nX-47: v\r\nX-48: v\r\nX-49: v\r\nX-50: v\r\nX-51: v\r\nX-52: v\r\nX-53: v\r\nX-54: v\r\nX-55: v\r\nX-56: v\r\nX-57: v\r\nX-58: v\r\nX-59: v\r\nX-60: v\r\nX-61: v\r\nX-62: v\r\nX-63: v\r\nX-64: v\r\nX-65: v\r\nX-66: v\r\nX-67: v\r\nX-68: v\r\nX-69: v\r\nX-70: v\r\nX-71: v\r\nX-72: v\r\nX-73: v\r\nX-74: v\r\nX-75: v\r\nX-76: v\r\nX-77: v\r\nX-78: v\r\nX-79: v\r\nX-80: v\r\nX-81: v\r\nX-82: v\r\nX-83: v\r\nX-84: v\r\nX-85: v\r\nX-86: v\r\nX-87: v\r\nX-88: v\r\nX-89: v\r\nX-90: v\r\nX-91: v\r\nX-92: v\r\nX-93: v\r\nX-94: v\r\nX-95: v\r\nX-96: v\r\nX-97: v\r\nX-98: v\r\nX-99: v\r\nX-100: v\r\n\r\n",
+  "response": "HTTP/1.0 431 Too many headers\r\nConnection: close\r\nContent-Type: text/html;charset=utf-8\r\nContent-Length: 333\r\n\r\n<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 431</p>\n        <p>Message: Too many headers.</p>\n        <p>Error code explanation: 431 - got more than 100 headers.</p>\n    </body>\n</html>\n"
+ },
+ {
+  "request": "GET /<script> HTTP/1.1\r\nHost: h\r\n\r\n",
+  "response": "HTTP/1.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: 273\r\n\r\n{\"command\": \"GET\", \"path\": \"/<script>\", \"get\": {\"Host\": \"h\", \"Origin\": null, \"Content-Type\": null, \"X-Forwarded-Host\": null, \"Sec-Fetch-Site\": null}, \"all\": {\"Host\": [\"h\"], \"Origin\": null, \"Content-Type\": null, \"X-Forwarded-Host\": null, \"Sec-Fetch-Site\": null}, \"body\": \"\"}"
+ },
+ {
+  "request": "\r\n",
+  "response": ""
+ }
+]
