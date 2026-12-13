@@ -256,16 +256,18 @@ impl World for Live {}
 
 /// One scan pass's request (`pass_runner(directory, colour_within=, skip=, scan_within=,
 /// stop_when=, on_image=)`).
-pub struct PassRequest<'a> {
+/// The hooks are owned and thread-safe: the visible scan pass keeps `stop_when` and hands
+/// `on_image` to its recognizer.
+pub struct PassRequest {
     pub directory: PathBuf,
     pub colour_within: f64,
     pub skip: Vec<Value>,
     pub scan_within: f64,
-    pub stop_when: &'a dyn Fn(&Value) -> bool,
-    pub on_image: &'a mut dyn FnMut(Option<&RgbImage>, f64),
+    pub stop_when: Box<dyn Fn(&Value) -> bool + Send>,
+    pub on_image: Arc<dyn Fn(Option<&RgbImage>, f64) + Send + Sync>,
 }
 
-pub type PassRunner = Box<dyn FnMut(PassRequest<'_>) -> Result<Value, Exception> + Send>;
+pub type PassRunner = Box<dyn FnMut(PassRequest) -> Result<Value, Exception> + Send>;
 /// The panel's resource toggles now (`resources_now()`), None for none given.
 pub type ResourcesNow = Arc<dyn Fn() -> Result<Option<Vec<String>>, Exception> + Send + Sync>;
 pub type Choose = Box<dyn FnMut(usize) -> usize + Send>;
@@ -777,7 +779,7 @@ struct Mining {
     diagnostic: Arc<DiagnosticRun>,
     backend: Arc<RecordingInputBackend>,
     dispatcher: Option<Arc<dyn Dispatcher>>,
-    rewards: Box<dyn Rewards>,
+    rewards: Arc<Mutex<Box<dyn Rewards>>>,
     gate: Arc<Gate>,
     weapons_state: Arc<AtomicBool>,
     moving_state: Arc<AtomicBool>,
@@ -879,7 +881,7 @@ impl Mining {
         };
         let taken = self.monotonic();
         let image = frame()?;
-        self.rewards.offer(image.as_ref(), taken);
+        self.rewards().offer(image.as_ref(), taken);
         Ok(image)
     }
 
@@ -2182,7 +2184,7 @@ impl Mining {
                             && row.get("resource").and_then(Value::as_str).is_some_and(|r| resources.iter().any(|n| n == r))
                             && distance_or_far(row) <= fire_from
                     };
-                    let outcome = self.scan_pass(&stop_when, taken)?;
+                    let outcome = self.scan_pass(Box::new(stop_when), taken)?;
                     self.learn(&outcome);
                     if let Some((view, image)) = self.slot_view()? {
                         let mut idle = Vec::new();
@@ -2430,17 +2432,19 @@ impl Mining {
     }
 
     /// One visible scan pass from here; `stop_when(row)` ends it on a rock to mine now.
-    fn scan_pass(&mut self, stop_when: &dyn Fn(&Value) -> bool, skip: Vec<Value>) -> R<Value> {
+    fn scan_pass(&mut self, stop_when: Box<dyn Fn(&Value) -> bool + Send>, skip: Vec<Value>) -> R<Value> {
         self.wait_focus(false)?;
         self.dialog_wait()?;
         let scans = self.result["scans"].as_i64().unwrap_or(0);
         let mut all_skip = self.spot.skip.clone();
         all_skip.extend(skip);
-        let rewards = &mut self.rewards;
-        let mut on_image = |image: Option<&RgbImage>, taken: f64| rewards.offer(image, taken);
+        let rewards = self.rewards.clone();
+        let on_image = Arc::new(move |image: Option<&RgbImage>, taken: f64| {
+            rewards.lock().unwrap_or_else(|e| e.into_inner()).offer(image, taken)
+        });
         let outcome = (self.pass_runner)(PassRequest {
             directory: self.output.join(format!("scan-{:03}", scans + 1)), colour_within: self.l.fire_from, skip: all_skip,
-            scan_within: self.l.scan_reach, stop_when, on_image: &mut on_image,
+            scan_within: self.l.scan_reach, stop_when, on_image,
         })?;
         self.result.insert("scans".into(), json!(scans + 1));
         Ok(outcome)
@@ -2655,10 +2659,11 @@ impl Mining {
             }
         };
         if let Some(image) = image {
-            self.rewards.see(image);
+            self.rewards().see(image);
         }
         let key = resource_key(resource);
-        let Some(line) = self.rewards.claim(&key) else {
+        let claimed = self.rewards().claim(&key);
+        let Some(line) = claimed else {
             decrement(&mut self.mined, &key);
             *self.skipped.entry("no_reward".into()).or_insert(0) += 1;
             self.entries[entry].insert("outcome".into(), json!("no_reward"));
@@ -2729,15 +2734,23 @@ impl Mining {
         // rewards.switch(capture, lambda x, y: click(x, y, "combat_log_tab")), a step at a time: the
         // run's captures inside it offer to the log too.
         let first = self.offered_capture();
-        if let Some((x, y)) = self.rewards.switch_read(first) {
+        // Each step locks the log on its own: the clicks and captures between them offer to it.
+        let read = self.rewards().switch_read(first);
+        if let Some((x, y)) = read {
             let clicked = self.tab_click(x, y);
-            if self.rewards.switch_clicked(clicked) {
-                self.rewards.settle();
+            let went = self.rewards().switch_clicked(clicked);
+            if went {
+                self.rewards().settle();
                 let second = self.offered_capture();
-                self.rewards.switch_done(second);
+                self.rewards().switch_done(second);
             }
         }
         Ok(())
+    }
+
+    /// The reward log, shared with a scan pass's `on_image`.
+    fn rewards(&self) -> std::sync::MutexGuard<'_, Box<dyn Rewards>> {
+        self.rewards.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// The run's capture (offered to the reward log) for the log's own call to read.
@@ -2755,13 +2768,15 @@ impl Mining {
 
     /// rewards.ensure(capture): the tab clicked once it reads, when it did not at the start.
     fn ensure_tab(&mut self) {
-        if !self.rewards.pending() {
+        let pending = self.rewards().pending();
+        if !pending {
             return;
         }
         let image = self.offered_capture();
-        if let Some((x, y)) = self.rewards.ensure_read(image) {
+        let read = self.rewards().ensure_read(image);
+        if let Some((x, y)) = read {
             let clicked = self.tab_click(x, y);
-            self.rewards.ensure_clicked(clicked);
+            self.rewards().ensure_clicked(clicked);
         }
     }
 
@@ -2914,7 +2929,7 @@ impl Mining {
                 row.get("resource").and_then(Value::as_str).is_some_and(|r| resources.iter().any(|n| n == r))
                     && distance_or_far(row) <= fire_from
             };
-            let outcome = self.scan_pass(&stop_when, Vec::new())?;
+            let outcome = self.scan_pass(Box::new(stop_when), Vec::new())?;
             let reason = outcome.get("reason").cloned().unwrap_or(Value::Null);
             if crate::pyjson::py_str(&reason).contains("not foreground") && !self.canceled() {
                 self.decide("scan_again", vec![("reason", json!("game_not_in_front"))]);
@@ -3102,7 +3117,7 @@ pub fn run_mining(output: &Path, mut options: MiningOptions) -> Result<Map<Strin
     }
     let cancel_path = crate::ship::resolve(&options.cancel_file);
     let world = options.world.clone();
-    let rewards = world.rewards(output);
+    let rewards = Arc::new(Mutex::new(world.rewards(output)));
     let mut configuration = options.configuration.clone();
     for (key, value) in [("resources", json!(resources)), ("fire_from", float(o.fire_from)), ("fire_on", float(o.fire_on)),
                          ("stop_at", float(o.stop_at)), ("max_target_distance", float(o.max_target_distance)),
@@ -3234,12 +3249,12 @@ pub fn run_mining(output: &Path, mut options: MiningOptions) -> Result<Map<Strin
         let taken = run.monotonic();
         let image = run.raw_frame.clone().unwrap()().map_err(|e| e.described());
         if let Ok(image) = &image {
-            run.rewards.offer(image.as_ref(), taken);
+            run.rewards().offer(image.as_ref(), taken);
         }
         let mut image = Some(image);
-        run.rewards.summary(Some(&mut || image.take().unwrap_or(Ok(None))))
+        run.rewards().summary(Some(&mut || image.take().unwrap_or(Ok(None))))
     } else {
-        run.rewards.summary(None)
+        run.rewards().summary(None)
     };
     run.result.insert("rewards".into(), summary);
     run.result.insert("yield".into(), counter(&run.yields));

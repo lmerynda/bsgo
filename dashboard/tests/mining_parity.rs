@@ -376,7 +376,7 @@ fn options(golden: &Value, tape: &Shared, scratch: &Path) -> MiningOptions {
         }
     });
     let pass_tape = tape.clone();
-    let pass_runner: bsgo::mining::PassRunner = Box::new(move |request: PassRequest<'_>| {
+    let pass_runner: bsgo::mining::PassRunner = Box::new(move |request: PassRequest| {
         let answer = pass_tape.lock().unwrap().next("pass", json!([
             request.directory.file_name().unwrap().to_str().unwrap(), request.colour_within, request.skip, request.scan_within]));
         for row in answer["stops"].as_array().unwrap() {
