@@ -428,7 +428,7 @@ pub fn rammed(image: &RgbImage, scale: Option<f64>) -> bool {
 }
 
 pub type Capture<'a> = &'a mut dyn FnMut() -> Result<Option<RgbImage>, String>;
-pub type Click = Box<dyn FnMut(i64, i64) -> Result<(), String> + Send>;
+pub type Click<'a> = &'a mut dyn FnMut(i64, i64) -> Result<(), String>;
 
 /// The kind of an error string "<Kind>: <message>" (Python's `type(exc).__name__`).
 fn kind(error: &str) -> &str {
@@ -448,7 +448,8 @@ pub struct RewardLog {
     pub unclaimed: Vec<RewardLine>,
     pub lines: usize,
     pub status: Map<String, Value>,
-    pub click: Option<Click>, // switch()'s click, kept while the tab has not read yet (ensure())
+    /// switch()'s click is due while the tab has not read yet: ensure() is handed it again.
+    pub click: bool,
     pub kept: usize,
     pub mismatches: usize,
     pub measured: f64,
@@ -468,7 +469,7 @@ impl RewardLog {
         status.insert("tab_left".into(), json!(0));
         status.insert("hud_scale".into(), Value::Null);
         RewardLog { directory: directory.into(), every, previous: None, looked: 0., newest: None, totals: Vec::new(),
-                    unclaimed: Vec::new(), lines: 0, status, click: None, kept: 0, mismatches: 0, measured: 0.,
+                    unclaimed: Vec::new(), lines: 0, status, click: false, kept: 0, mismatches: 0, measured: 0.,
                     clock: Box::new(crate::clock::monotonic), detect: Box::new(|image| detect_scale(image).0),
                     remeasure: REMEASURE, words: &KNOWN_WORDS }
     }
@@ -653,7 +654,7 @@ impl RewardLog {
     /// At a run's start: the Combat Log tab, clicked only on a tab row that reads. Nothing here
     /// ends a run: a reading must not, and a dispatcher or capture that really failed says so at
     /// the run's next step (a refused click may be a stop just come in).
-    pub fn switch(&mut self, capture: Capture, mut click: Click, settle: f64) {
+    pub fn switch(&mut self, capture: Capture, click: Click, settle: f64) {
         let mut keep = None; // whether the click waits for ensure(), once the start tab was read
         let attempt = (|| -> Result<Option<RgbImage>, String> {
             let mut image = capture()?;
@@ -681,8 +682,7 @@ impl RewardLog {
             }
         };
         match keep {
-            Some(true) => self.click = Some(click),
-            Some(false) => self.click = None,
+            Some(keep) => self.click = keep,
             None => {}
         }
         let mut row = vec![("note", json!("start"))];
@@ -698,8 +698,8 @@ impl RewardLog {
     /// 2026-12-08, right after the game window was fitted, the start frame read no tab, the run
     /// never switched, and the Squadron tab hid every reward line: each rock was skipped as
     /// no_reward. Once the tab reads (Combat Log, or another one clicked away) this does nothing.
-    pub fn ensure(&mut self, capture: Capture) {
-        if self.click.is_none() {
+    pub fn ensure(&mut self, capture: Capture, click: Click) {
+        if !self.click {
             return;
         }
         let attempt = (|| -> Result<(), String> {
@@ -707,7 +707,7 @@ impl RewardLog {
             let Some(image) = image else { return Ok(()) };
             let scale = self.scale(&image);
             let Some(tab) = active_tab(&image, scale) else { return Ok(()) };
-            let mut click = self.click.take().unwrap();
+            self.click = false;
             if tab != "combat_log" {
                 let (x, y) = combat_log_tab_point(&image, self.hud_scale());
                 click(x, y)?;

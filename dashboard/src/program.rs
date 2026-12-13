@@ -362,10 +362,8 @@ pub fn run_program(program: &mut dyn Program, output: &Path, options: RunOptions
         {
             let mut capture = || ship.capture(30.0).map(Some).map_err(|e| e.described());
             let clicker = ship.clone();
-            let click: crate::combat_log::Click = Box::new(move |x, y| {
-                clicker.click(x, y, "combat_log_tab", "left").map(|_| ()).map_err(|e| e.described())
-            });
-            rewards.lock().unwrap_or_else(|e| e.into_inner()).switch(&mut capture, click, 0.5);
+            let mut click = move |x, y| clicker.click(x, y, "combat_log_tab", "left").map(|_| ()).map_err(|e| e.described());
+            rewards.lock().unwrap_or_else(|e| e.into_inner()).switch(&mut capture, &mut click, 0.5);
         }
         let mut state = Some(program.initial().to_string());
         while let Some(current) = state.clone() {
