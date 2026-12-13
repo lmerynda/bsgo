@@ -2,6 +2,7 @@
 //! `tools/offline-bot/bsgo_offline` (see docs/architecture/rust-runtime-migration.md).
 
 pub mod clock;
+pub mod http;
 pub mod cv;
 pub mod fixtures;
 pub mod pil;
@@ -12,7 +13,32 @@ pub mod event_log;
 pub mod events;
 pub mod hud_regions;
 pub mod state;
+
+pub mod difflib;
+pub mod galaxy_map;
+
+pub mod ammo_plates;
+pub mod ammo_restock;
+pub mod auto_repair;
+pub mod loadout;
+pub mod log_retention;
+pub mod run_timing;
+pub mod weapon_slots;
+pub mod day_stats;
+pub mod npc_stats;
+pub mod stats;
+pub mod execution;
+pub mod execution_status;
+pub mod npc_farm;
+pub mod npc_farm_demo;
+pub mod policy;
+pub mod readiness;
+pub mod scan_catalog;
+pub mod tracking;
+pub mod trace;
+pub mod replay;
 pub mod sync;
+pub mod diagnostics;
 
 pub mod input;
 pub mod native_input;
