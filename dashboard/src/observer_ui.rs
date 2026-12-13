@@ -152,14 +152,14 @@ fn py_int(text: &str) -> Option<i128> {
 /// `json.loads(data)` for bytes: Python's encoding detection, then the JSON text.
 pub fn py_loads(data: &[u8]) -> Option<Value> {
     let utf16 = |bytes: &[u8], big: bool| -> Option<String> {
-        if bytes.len() % 2 != 0 {
+        if !bytes.len().is_multiple_of(2) {
             return None;
         }
         let units = bytes.chunks(2).map(|c| if big { u16::from_be_bytes([c[0], c[1]]) } else { u16::from_le_bytes([c[0], c[1]]) });
         char::decode_utf16(units).collect::<Result<String, _>>().ok()
     };
     let utf32 = |bytes: &[u8], big: bool| -> Option<String> {
-        if bytes.len() % 4 != 0 {
+        if !bytes.len().is_multiple_of(4) {
             return None;
         }
         bytes.chunks(4).map(|c| {
