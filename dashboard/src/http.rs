@@ -83,6 +83,14 @@ pub struct Responder {
     head: bool,
 }
 
+/// socketserver's `shutdown_request`: the write side is shut before the socket closes, so the
+/// client reads the whole response and an end of stream, never a reset.
+impl Drop for Responder {
+    fn drop(&mut self) {
+        let _ = self.stream.shutdown(std::net::Shutdown::Write);
+    }
+}
+
 impl Responder {
     /// `send_response(code)` + the given headers + `end_headers()` + body.
     pub fn send(&mut self, code: u16, headers: &[(&str, String)], body: &[u8]) -> io::Result<()> {
@@ -261,13 +269,17 @@ fn bind_exclusive(addr: SocketAddr) -> io::Result<TcpListener> {
     use std::os::windows::io::FromRawSocket;
     use windows::Win32::Networking::WinSock::{
         AF_INET, INVALID_SOCKET, IPPROTO_TCP, SO_EXCLUSIVEADDRUSE, SOCK_STREAM, SOCKADDR, SOCKADDR_IN, SOL_SOCKET,
-        WSAGetLastError, bind, closesocket, listen, setsockopt, socket, SOMAXCONN, IN_ADDR, IN_ADDR_0,
+        WSAGetLastError, WSASocketW, WSA_FLAG_NO_HANDLE_INHERIT, WSA_FLAG_OVERLAPPED, bind, closesocket, listen, setsockopt,
+        SOMAXCONN, IN_ADDR, IN_ADDR_0,
     };
     // Make sure WinSock is initialised (std does it on first use).
     drop(std::net::UdpSocket::bind("127.0.0.1:0"));
     let SocketAddr::V4(v4) = addr else { return Err(io::Error::other("ipv4 only")) };
     unsafe {
-        let sock = socket(AF_INET.0 as i32, SOCK_STREAM, IPPROTO_TCP.0)?;
+        // Not inheritable, as std and Python sockets are: a child process (the side panel, node)
+        // holding a copy of the listener resets connections it never serves.
+        let sock = WSASocketW(AF_INET.0 as i32, SOCK_STREAM.0, IPPROTO_TCP.0, None, 0,
+                              WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT)?;
         if sock == INVALID_SOCKET {
             return Err(io::Error::from_raw_os_error(WSAGetLastError().0));
         }
