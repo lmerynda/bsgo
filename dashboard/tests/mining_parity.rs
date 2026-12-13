@@ -297,6 +297,9 @@ struct TapeDispatcher {
     thread: ThreadId,
     held: Mutex<BTreeSet<String>>,
     records: Mutex<Vec<DeliveryRecord>>,
+    /// The scenario's `stop_raises` and `dispatcher_error_at`.
+    stop_raises: bool,
+    error_at: Option<f64>,
 }
 
 impl Dispatcher for TapeDispatcher {
@@ -304,6 +307,9 @@ impl Dispatcher for TapeDispatcher {
         Ok(())
     }
     fn stop(&self, _timeout: f64) -> Result<bool, Exception> {
+        if self.stop_raises {
+            return Err(Exception::runtime("dispatcher_stop_failed"));
+        }
         Ok(true)
     }
     fn deliveries(&self) -> Vec<DeliveryRecord> {
@@ -334,7 +340,8 @@ impl Dispatcher for TapeDispatcher {
         self.records.lock().unwrap().clone()
     }
     fn error(&self) -> Option<String> {
-        None
+        let now = self.tape.lock().unwrap().now;
+        self.error_at.filter(|at| now >= *at).map(|_| "receiver_failed".to_string())
     }
 }
 
@@ -381,9 +388,11 @@ fn options(golden: &Value, tape: &Shared, scratch: &Path) -> MiningOptions {
         Ok(answer["outcome"].clone())
     });
     let factory_tape = tape.clone();
+    let stop_raises = cfg.get("stop_raises").and_then(Value::as_bool) == Some(true);
+    let error_at = cfg.get("dispatcher_error_at").and_then(Value::as_f64);
     let factory: bsgo::program::DispatcherFactory = Box::new(move |backend, _diagnostic| {
         Ok(Arc::new(TapeDispatcher { tape: factory_tape, backend, thread: std::thread::current().id(),
-            held: Mutex::default(), records: Mutex::default() }) as Arc<dyn Dispatcher>)
+            held: Mutex::default(), records: Mutex::default(), stop_raises, error_at }) as Arc<dyn Dispatcher>)
     });
     let resources = cfg.get("resources").and_then(Value::as_array)
         .map_or(vec!["Tylium".into(), "Water".into(), "Titanium".into()],
@@ -451,6 +460,7 @@ fn options(golden: &Value, tape: &Shared, scratch: &Path) -> MiningOptions {
             "hull_drop" => options.hull_drop = f(),
             "move_on_distance" => options.move_on_distance = f(),
             "jump_seconds" => options.jump_seconds = f(),
+            "stop_timeout" => options.stop_timeout = f(),
             "turn_clicks" => options.turn_clicks = i(),
             "scope" => options.scope = value.as_str().unwrap().into(),
             other => panic!("option {other} not mapped"),

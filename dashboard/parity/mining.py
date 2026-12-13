@@ -132,6 +132,8 @@ class Scene:
                 self.hull = float(event["hull"])
             if event.get("ram"):
                 self.rammed_until = now + 2.
+            if event.get("deselect"):
+                self.selected = None
         if self.hull < self.hull_max and not self.docked():
             self.hull = min(self.hull_max, self.hull + self.cfg.get("regen", 20.) * dt)
         top = self.cfg.get("top_speed", 30.)
@@ -193,7 +195,7 @@ class Scene:
         self.advance()
         now = self.clock.now
         if within(self.cfg.get("blind", ()), now):
-            return self.call("observe", [], None), None
+            return self.call("observe", [], None)
         fields = {}
         if not self.docked():
             if not within(self.cfg.get("hull_unread", ()), now):
@@ -254,7 +256,8 @@ class Scene:
             "rocks": [dict(rock) for rock in self.visible() if rock["scanned"]],
             "selected": dict(selected) if selected and selected["alive"] else None,
             "lasers": dict(self.lasers), "view": view, "spot": self.spot,
-            "enemies": [dict(e) for e in self.cfg.get("enemies", ())
+            "enemies": [{**e, "distance": int(e["distance"] - e.get("closing", 0) * (now - e["from"]))}
+                        for e in self.cfg.get("enemies", ())
                         if e["from"] <= now < e.get("to", 1e12) and self.turned_away < e.get("turns", 99)
                         and e.get("spot", self.spot) == self.spot],
         }
@@ -283,7 +286,7 @@ class Scene:
                     self.map_open = self.card_open = False
                 elif not self.map_open and self.cfg.get("map", True):
                     self.map_open = True
-            elif key == "Escape":
+            elif key == "Escape" and not self.cfg.get("escape_fails"):
                 self.map_open = self.card_open = False
             elif key.isdigit():
                 slot = int(key)
@@ -303,6 +306,8 @@ class Scene:
             hit = self.at(point)
             if hit:
                 self.heading = ("rock", hit)
+            if self.cfg.get("face_drops"):
+                self.selected = None
         elif reason == "mining_turn":
             if not self.view_cfg().get("stuck"):
                 self.turning = ((self.view + 1) % len(self.views()), now + 1.)
@@ -333,7 +338,11 @@ class Scene:
         def read_sector(image, font=None):
             if image is None:
                 raise AttributeError("no image")
-            return reader("read_sector", [fid(image)], scene.cfg.get("sector", "HATIR"))
+            sector = scene.cfg.get("sector", "HATIR")
+            if sector == "raise":
+                reader("read_sector", [fid(image)], {"raise": "RuntimeError: unreadable"})
+                raise RuntimeError("unreadable")
+            return reader("read_sector", [fid(image)], sector)
 
         def read_selected_marker(image, *, selected_asteroid_verified=False, hud_scale=None):
             if image is None:
@@ -588,7 +597,7 @@ class Dispatcher:
     """Delivers what the run's gate allows, on the run's own thread (the status sampler only reads)."""
 
     def __init__(self, scene, backend):
-        self.scene, self.backend, self.error = scene, backend, None
+        self.scene, self.backend = scene, backend
         self.thread = threading.get_ident()
         self.held, self.records = set(), []
 
@@ -596,7 +605,14 @@ class Dispatcher:
         pass
 
     def stop(self, timeout):
+        if self.scene.cfg.get("stop_raises"):
+            raise RuntimeError("dispatcher_stop_failed")
         return True
+
+    @property
+    def error(self):
+        at = self.scene.cfg.get("dispatcher_error_at")
+        return "receiver_failed" if at is not None and self.scene.clock.now >= at else None
 
     def deliveries(self):
         if threading.get_ident() == self.thread:
@@ -819,6 +835,102 @@ SCENARIOS = {
     "stop_unseen": {
         "speed": 20, "speed_unread": [[1000, 2000]],
         "spots": [{"views": [{}]}],
+    },
+    # A dialog shows when the pass would start, and goes; later one stays: dialog_left_open ends the
+    # run blocked, and the cleanup's stop of the dispatcher fails too.
+    "dialog": {
+        "dialog": [[1001, 1007], [1030, 2000]], "stop_raises": True, "options": {"dialog_seconds": 10.},
+        "spots": [{"views": [{"passes": [{"rows": []}]}, {"passes": [{"reason": "dialog_open"}]}]}],
+    },
+    # The start reads a moving ship, then its speed goes unread: the stop shows by the selected
+    # rock's distance holding.
+    "stop_by_distance": {
+        "speed": 20, "selected": "a", "speed_unread": [[1000.3, 1200]], "options": {"targets": 1},
+        "spots": [{"views": [{"rocks": [rock("a", "Water", 900, (1000, 600), hp=400, still=True)]}]}],
+    },
+    # The start reads a moving ship, then nothing shows its stop: stop_not_observed (kept frame),
+    # and the cleanup's stop fails the same way.
+    "stop_not_observed": {
+        "speed": 20, "speed_unread": [[1000.3, 2000]], "options": {"stop_timeout": 6.},
+        "spots": [{"views": [{}]}],
+    },
+    # Dry fields: moves on toward dense rocks, mines there (the count starts over), dry again, the
+    # moves run out; the sector does not read.
+    "field_dry": {
+        "sector": "raise", "options": {"dry_seconds": 12., "beacon_jumps": 0, "move_ons": 1, "turn_views": 1,
+                                       "move_on_distance": 700.},
+        "spots": [{"views": [{"headings": [{"x": 1000, "y": 600}], "roam_to": 1, "passes": [{"rows": []}]}]},
+                  {"views": [{"rocks": [rock("m", "Tylium", 900, (1100, 600), hp=300)],
+                              "headings": [{"x": 900, "y": 500}], "roam_to": 2, "passes": [{"rows": []}]}]},
+                  {"views": [{"headings": [{"x": 900, "y": 500}], "roam_to": 0, "passes": [{"rows": []}]}]}],
+    },
+    # Lasers: a rock no laser reaches (out of arcs), one that does not break (rock_seconds), the
+    # idle lasers' rocks: one reading another resource, one none reaches; a stop between presses.
+    "lasers_edges": {
+        "options": {**PRODUCTION, "rock_seconds": 25., "scan_while_mining": False},
+        "cancel_at": 1075.,
+        "spots": [{"views": [
+            {"rocks": [rock("noarc", "Water", 900, (1000, 600), reach=[]),
+                       rock("hard", "Tylium", 1000, (1400, 700), reach=[2, 3], dps_scale=0.),
+                       rock("cob", "Water", 950, (700, 800), reach=[4], reads_as="Cobalt"),
+                       rock("none", "Titanium", 1100, (1700, 500), reach=[]),
+                       rock("soft", "Water", 1150, (500, 400), reach=[5, 6, 7], hp=6000)]}]}],
+    },
+    # G mode approaches: the face click drops the selection (reselected), a rock passed by (in
+    # range all the same), one lost from the HUD, readings lost, the approach time out.
+    "approach_edges": {
+        "face_drops": True, "blind": [[1062, 1066]],
+        "hull_events": [{"at": 1033, "deselect": True}],
+        "options": {"approach_seconds": 40., "targets": 5},
+        "spots": [{"views": [
+            {"rocks": [rock("pass", "Water", 1290, (1000, 600), still=True, hp=300),
+                       rock("lose", "Tylium", 1500, (1400, 650)),
+                       rock("blind", "Titanium", 1600, (700, 800)),
+                       rock("slow", "Water", 1950, (1800, 500), still=True)]}]}],
+    },
+    # Hull falls the HUD does not flag as an attack (hull_drop high): under half mid-approach ends
+    # the run blocked.
+    "hull_lost_approach": {
+        "hull_events": [{"at": 1012, "hull": 2000}], "options": {"hull_drop": 5000, "hull_drain": 5000},
+        "spots": [{"views": [{"rocks": [rock("a", "Water", 1800, (1000, 600))]}]}],
+    },
+    # A blue player closing on a stopped ship (50 m nearer each look) ends the run; the dispatcher
+    # fails before.
+    "closing_player": {
+        "enemies": [{"from": 1004, "x": 600, "y": 400, "distance": 2900, "colour": "blue", "closing": 40}],
+        "spots": [{"views": [{"rocks": [rock("a", "Water", 900, (1000, 600), hp=9000, dps_scale=.02)]}]}],
+    },
+    # The dispatcher reports an error: the next input ends the run blocked.
+    "dispatcher_error": {
+        "dispatcher_error_at": 1006., "options": {"targets": 3},
+        "spots": [{"views": [{"rocks": [rock("a", "Water", 900, (1000, 600), hp=600),
+                                        rock("b", "Water", 950, (1300, 600), hp=600)]}]}],
+    },
+    # Captures fail longer than clear_wait: the run ends blocked.
+    "capture_lost": {
+        "frame_fail": [[1000, 2000]], "options": {"clear_wait": 4.},
+        "spots": [{"views": [{"rocks": [rock("a", "Water", 900, (1000, 600), hp=9000, dps_scale=.02)]}]}],
+    },
+    # The game stays out of front past focus_wait: game_window_not_in_front.
+    "focus_lost": {
+        "unfocused": [[1000, 2000]], "options": {"focus_wait": 6.},
+        "spots": [{"views": [{"rocks": [rock("a", "Water", 900, (1000, 600), hp=9000, dps_scale=.02)]}]}],
+    },
+    # The beacon row does not read; then Escape does not close the map either.
+    "beacon_row_missing": {
+        "beacon_row": False, "map_sticks": True, "escape_fails": True,
+        "options": {"turn_views": 1, "roam_moves": 0},
+        "spots": [{"views": [{"passes": [{"rows": []}]}]}],
+    },
+    # Destroyed as the retreat turns away: the retreat returns at once.
+    "destroyed_turning": {
+        "hull_events": [{"at": 1020, "hull": 4500}], "docked_at": 1022.5,
+        "spots": [{"views": [{"rocks": [rock("a", "Water", 900, (1000, 600), hp=9000, dps_scale=.02)]}]}],
+    },
+    # Stopped while mining in G mode.
+    "stopped_mining": {
+        "cancel_at": 1012.,
+        "spots": [{"views": [{"rocks": [rock("a", "Water", 900, (1000, 600), hp=9000, dps_scale=.02)]}]}],
     },
 }
 
