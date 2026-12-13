@@ -44,6 +44,7 @@ use crate::exception::Exception;
 use crate::execution_status::Update;
 use crate::input::{BackendOptions, Context, Journal, RecordingInputBackend};
 use crate::npc_stats::RunRecorder;
+use crate::program::DispatcherFactory;
 use crate::pyjson::{float, round_int, round_to};
 use crate::ship::{Dispatcher, Frame, HudWatch, Observe, Ship, input_error, resolve};
 use crate::state::Snapshot;
@@ -64,9 +65,6 @@ pub const ROTATE_AFTER: [&str; 3] = ["no_damage", "unreadable", "out_of_range"];
 /// The run's frame source: an image, None when there is none to read.
 pub type FrameFn = Arc<dyn Fn() -> Result<Option<RgbImage>, Exception> + Send + Sync>;
 pub type SlotStatesFn = Arc<dyn Fn(&RgbImage, f64) -> BTreeMap<u8, SlotState> + Send + Sync>;
-/// `dispatcher_factory(backend, journal)`.
-pub type DispatcherFactory =
-    Box<dyn FnOnce(Arc<RecordingInputBackend>, Arc<dyn Journal>) -> Result<Arc<dyn Dispatcher>, Exception> + Send>;
 pub type Check = Arc<dyn Fn() -> bool + Send + Sync>;
 
 fn monotonic() -> f64 {
@@ -225,7 +223,7 @@ struct Delivered(Arc<dyn Dispatcher>);
 
 impl Deliveries for Delivered {
     fn deliveries(&self) -> Result<Vec<Value>, String> {
-        Ok(self.0.deliveries().iter().map(|r| r.to_value()).collect())
+        self.0.delivery_values()
     }
 }
 
@@ -783,11 +781,11 @@ impl Fight {
         }
     }
 
-    fn body(self: &Arc<Self>, factory: DispatcherFactory, journal: Arc<dyn Journal>, rewards: &Arc<Mutex<RewardLog>>,
+    fn body(self: &Arc<Self>, factory: DispatcherFactory, rewards: &Arc<Mutex<RewardLog>>,
             plain_frame: Option<FrameFn>) -> Result<(), Exception> {
         self.diagnostic.attach(None, None, None, Some(Arc::new(Requests(self.backend.clone()))), None)
             .map_err(|e| raised(e, "RuntimeError"))?;
-        let dispatcher = factory(self.backend.clone(), journal)?;
+        let dispatcher = factory(self.backend.clone(), self.diagnostic.clone())?;
         let _ = self.dispatcher.set(dispatcher.clone());
         self.diagnostic.attach_dispatcher(Arc::new(Delivered(dispatcher.clone())));
         dispatcher.start()?;
@@ -967,7 +965,7 @@ pub fn run_npc_fight(output: &Path, options: NpcFightOptions) -> Result<Map<Stri
     let journal: Arc<dyn Journal> = Arc::new(TraceSink(diagnostic.clone()));
     let backend = Arc::new(RecordingInputBackend::new(BackendOptions {
         session_id: format!("npc-{run_id}"), layout_id: options.profile.clone(), width: options.frame_size.0 as i64,
-        height: options.frame_size.1 as i64, journal: Some(journal.clone()), ..BackendOptions::default()
+        height: options.frame_size.1 as i64, journal: Some(journal), ..BackendOptions::default()
     }).map_err(|e| Exception::value(e.0))?);
     let recorder = options.stats_directory.as_ref().map(|directory| RunRecorder::new(directory, &run_id, None, 2.0));
     let started = monotonic();
@@ -997,7 +995,7 @@ pub fn run_npc_fight(output: &Path, options: NpcFightOptions) -> Result<Map<Stri
     });
 
     let mut error: Option<String> = None;
-    if let Err(exc) = fight.body(options.dispatcher_factory, journal, &rewards, plain_frame.clone()) {
+    if let Err(exc) = fight.body(options.dispatcher_factory, &rewards, plain_frame.clone()) {
         let described = exc.described();
         {
             let mut result = lock(&fight.result);

@@ -36,6 +36,7 @@ pub type Observe = Arc<dyn Fn() -> Result<Option<Arc<Snapshot>>, Exception> + Se
 pub type Frame = Arc<dyn Fn() -> Result<RgbImage, Exception> + Send + Sync>;
 pub type Guard = Arc<dyn Fn(&ActionRecord) -> bool + Send + Sync>;
 pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;
+pub type OnWait = Arc<dyn Fn(&str) + Send + Sync>;
 
 fn monotonic() -> f64 {
     crate::clock::monotonic()
@@ -51,6 +52,10 @@ pub trait Dispatcher: Send + Sync {
     fn stop(&self, timeout: f64) -> Result<bool, Exception>;
     fn deliveries(&self) -> Vec<DeliveryRecord>;
     fn error(&self) -> Option<String>;
+    /// The deliveries as plain records, for the diagnostic run.
+    fn delivery_values(&self) -> Result<Vec<Value>, String> {
+        Ok(self.deliveries().iter().map(DeliveryRecord::to_value).collect())
+    }
 }
 
 impl Dispatcher for Arc<crate::native_input::NativeInputDispatcher> {
@@ -117,7 +122,7 @@ pub struct ShipOptions {
     pub focused: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     pub focus_wait: f64,
     pub delivery_timeout: f64,
-    pub on_wait: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+    pub on_wait: Option<OnWait>,
     pub guard: Option<Guard>,
     pub hull_wait: f64,
     pub hull_floor: f64,
@@ -194,9 +199,9 @@ pub struct Ship {
     pub focused: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     pub focus_wait: f64,
     pub delivery_timeout: f64,
-    pub on_wait: Arc<dyn Fn(&str) + Send + Sync>,
-    pub dispatcher: Option<Arc<dyn Dispatcher>>,
-    pub hud: HudWatch,
+    pub on_wait: OnWait,
+    dispatcher: Mutex<Option<Arc<dyn Dispatcher>>>,
+    pub hud: Mutex<HudWatch>,
     gate: Arc<Gate>,
 }
 
@@ -220,9 +225,17 @@ impl Ship {
         Ok(Ship {
             backend, observe: options.observe, frame: options.frame, hull_wait: options.hull_wait, hull_floor: options.hull_floor,
             cancel_path, focused: options.focused, focus_wait: options.focus_wait, delivery_timeout: options.delivery_timeout,
-            on_wait: options.on_wait.unwrap_or_else(|| Arc::new(|_reason: &str| {})), dispatcher: None,
-            hud: HudWatch::new(None, None), gate,
+            on_wait: options.on_wait.unwrap_or_else(|| Arc::new(|_reason: &str| {})), dispatcher: Mutex::new(None),
+            hud: Mutex::new(HudWatch::new(None, None)), gate,
         })
+    }
+
+    pub fn set_dispatcher(&self, dispatcher: Option<Arc<dyn Dispatcher>>) {
+        *self.dispatcher.lock().unwrap_or_else(|e| e.into_inner()) = dispatcher;
+    }
+
+    pub fn dispatcher(&self) -> Option<Arc<dyn Dispatcher>> {
+        self.dispatcher.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Keys that pass the gate even after a stop or a hull loss.
@@ -244,10 +257,10 @@ impl Ship {
     }
 
     /// Why the game is gone (HudWatch: "game_disconnected: ...", "hud_lost: ..."), or None.
-    pub fn game_lost(&mut self) -> Option<String> {
+    pub fn game_lost(&self) -> Option<String> {
         let snapshot = (self.observe)().ok().flatten();
         let frame = self.frame.clone();
-        self.hud.check(snapshot.as_deref(), Some(&frame))
+        self.hud.lock().unwrap_or_else(|e| e.into_inner()).check(snapshot.as_deref(), Some(&frame))
     }
 
     pub fn latest(&self) -> Option<Arc<Snapshot>> {
@@ -366,7 +379,7 @@ impl Ship {
     }
 
     fn delivered(&self, first: &ActionRecord, last: &ActionRecord, label: &str) -> Result<f64, Exception> {
-        let Some(dispatcher) = &self.dispatcher else {
+        let Some(dispatcher) = self.dispatcher() else {
             return Err(Exception::new("AttributeError", "'NoneType' object has no attribute 'deliveries'"));
         };
         let deadline = monotonic() + self.delivery_timeout;

@@ -309,10 +309,12 @@ mod tests {
         failure("auto_mine", "ValueError: assessed_native_stopped_view_required", "auto")
     }
 
+    type Calls = Arc<Mutex<Vec<(Vec<String>, PathBuf)>>>;
+
     struct Hand {
         hand: Escalation,
         now: Arc<Mutex<f64>>,
-        calls: Arc<Mutex<Vec<(Vec<String>, PathBuf)>>>,
+        calls: Calls,
         _scratch: Scratch,
     }
 

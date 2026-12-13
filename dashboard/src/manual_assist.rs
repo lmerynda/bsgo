@@ -281,13 +281,16 @@ pub type TrackProvider = Arc<dyn Fn(&Snapshot) -> Result<Option<SelectionTrack>,
 pub type RunEnd = Arc<dyn Fn(Value) + Send + Sync>;
 
 /// The keyword arguments Python's controller passed its runner.
+/// Called with each delivery of a run and its outcome.
+pub type OnDelivery = Arc<dyn Fn(Option<&DeliveryRecord>, &str) + Send + Sync>;
+
 pub struct RunArgs {
     pub output: PathBuf,
     pub cancel_file: PathBuf,
     pub expected_target: Option<Reading>,
     pub assessment: Value,
     pub on_progress: Arc<dyn Fn(&Path) + Send + Sync>,
-    pub on_delivery: Arc<dyn Fn(Option<&DeliveryRecord>, &str) + Send + Sync>,
+    pub on_delivery: OnDelivery,
     pub may_deliver: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
@@ -838,6 +841,7 @@ impl ManualAssistController {
         reply(false, reason, self.actions_snapshot())
     }
 
+    #[allow(clippy::too_many_arguments)] // one per Python ManualJob field set at its start
     fn new_job(&self, name: &str, runner_name: Option<&str>, pin: Option<Reading>, assessment: Value, deadline: f64,
                focus_requested: bool, toggle_request_id: Option<String>, request: Option<Value>) -> Arc<Job> {
         let id = format!("manual-assist-{}", uuid::Uuid::new_v4().simple());
@@ -1115,8 +1119,10 @@ impl ManualAssistController {
                     return Err(Exception::runtime(reason));
                 }
                 let distance = |r: Option<&Reading>| r.and_then(|r| number(get_or_null(r, "distance"))).unwrap_or(f64::NAN);
-                if !same_target(job.pin.as_ref(), current.reading.as_ref())
-                    || !((distance(current.reading.as_ref()) - distance(job.pin.as_ref())).abs() <= 5.0) {
+                // NaN (a distance unread) is a change, as Python's `not (... <= 5)`.
+                #[allow(clippy::neg_cmp_op_on_partial_ord)]
+                let moved = !((distance(current.reading.as_ref()) - distance(job.pin.as_ref())).abs() <= 5.0);
+                if !same_target(job.pin.as_ref(), current.reading.as_ref()) || moved {
                     return Err(Exception::runtime("requested_target_or_context_changed"));
                 }
             }
@@ -1152,7 +1158,7 @@ impl ManualAssistController {
             progress_job.live().status_path = Some(path.join("status.json").display().to_string());
         });
         let delivery_job = job.clone();
-        let on_delivery: Arc<dyn Fn(Option<&DeliveryRecord>, &str) + Send + Sync> = Arc::new(move |_record, outcome: &str| {
+        let on_delivery: OnDelivery = Arc::new(move |_record, outcome: &str| {
             if outcome == "injected" || outcome == "partial" {
                 delivery_job.live().input_acknowledged = true;
             }
@@ -1501,7 +1507,7 @@ impl ManualAssistController {
             self.stop_action(&job.name, false, None, Some(&cause));
             join_within(&job.thread, timeout);
         }
-        let deadline = Instant::now() + Duration::from_secs_f64(timeout.min(2.0).max(0.0));
+        let deadline = Instant::now() + Duration::from_secs_f64(timeout.clamp(0.0, 2.0));
         while self.toggle_thread_alive() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(5));
         }

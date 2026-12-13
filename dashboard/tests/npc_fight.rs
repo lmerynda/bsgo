@@ -201,7 +201,7 @@ fn run_squad(directory: &Scratch, scene: &Shared, run: Run, adjust: impl FnOnce(
     let (factory_scene, factory_made, fail_on) = (scene.clone(), made.clone(), run.fail_on);
     let factory = Box::new(move |backend, _journal| {
         let clicked = factory_scene.clone();
-        let dispatcher = KeyDispatcher::new(backend, fail_on, Some(Arc::new(move |at| lock(&clicked).click(at))));
+        let dispatcher = KeyDispatcher::failing(backend, Some(Arc::new(move |at| lock(&clicked).click(at))), Arc::default(), fail_on);
         lock(&factory_scene).keys = Some(dispatcher.keys.clone());
         *factory_made.lock().unwrap() = Some(dispatcher.clone());
         Ok(dispatcher as Arc<dyn Dispatcher>)
@@ -469,7 +469,7 @@ fn a_stop_while_waiting_for_a_fresh_image_ends_the_run_as_stopped() {
         std::fs::write(&stop_file, "done").unwrap();
         Ok(None)
     });
-    let factory = Box::new(|backend, _journal| Ok(KeyDispatcher::new(backend, None, None) as Arc<dyn Dispatcher>));
+    let factory = Box::new(|backend, _journal| Ok(KeyDispatcher::new(backend, None, Arc::default()) as Arc<dyn Dispatcher>));
     let mut options = NpcFightOptions::new(factory, Map::new(), "p", (2560, 1440), &stop, Some(observe));
     options.scope = "synthetic".into();
     let result = run_npc_fight(&directory.0.join("run"), options).unwrap();
@@ -495,7 +495,7 @@ fn result_report_and_status_are_written_as_python_writes_them() {
         }
         Ok(None)
     });
-    let factory = Box::new(|backend, _journal| Ok(KeyDispatcher::new(backend, None, None) as Arc<dyn Dispatcher>));
+    let factory = Box::new(|backend, _journal| Ok(KeyDispatcher::new(backend, None, Arc::default()) as Arc<dyn Dispatcher>));
     let mut configuration = Map::new();
     configuration.insert("a".into(), json!(1));
     let mut options = NpcFightOptions::new(factory, configuration, "p", (2560, 1440), &stop, Some(observe));

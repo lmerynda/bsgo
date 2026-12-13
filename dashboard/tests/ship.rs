@@ -70,10 +70,10 @@ fn ship_rig(change: impl FnOnce(&mut ShipOptions)) -> Rig {
     let mut options = ShipOptions::new(hull_scene(hull.clone()), black(), scratch.0.join("cancel"));
     options.hull_wait = 0.3;
     change(&mut options);
-    let mut ship = Ship::new(backend.clone(), options).unwrap();
+    let ship = Ship::new(backend.clone(), options).unwrap();
     let dispatcher = FakeDispatcher::new(backend);
     bsgo::ship::Dispatcher::start(dispatcher.as_ref()).unwrap();
-    ship.dispatcher = Some(dispatcher.clone());
+    ship.set_dispatcher(Some(dispatcher.clone()));
     Rig { scratch, hull, ship, dispatcher }
 }
 
@@ -148,10 +148,10 @@ fn no_dispatcher_answer_is_a_delivery_timeout() {
     let backend = Arc::new(RecordingInputBackend::new(BackendOptions::default()).unwrap());
     let mut options = ShipOptions::new(hull_scene(Arc::new(Mutex::new(Some(5005)))), black(), scratch.0.join("cancel"));
     options.delivery_timeout = 0.1;
-    let mut ship = Ship::new(backend.clone(), options).unwrap();
+    let ship = Ship::new(backend.clone(), options).unwrap();
     assert_eq!(ship.press("G", None).unwrap_err().kind, "AttributeError");
     let silent = FakeDispatcher::new(backend);
-    ship.dispatcher = Some(silent);
+    ship.set_dispatcher(Some(silent));
     assert_eq!(ship.press("G", None).unwrap_err().described(), "RuntimeError: G_delivery_timeout");
 }
 
