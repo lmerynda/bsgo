@@ -13,6 +13,7 @@
 //! never breaks or slows a run. While a routine runs (`RunGuard`), events without their
 //! own run_id are filed under it.
 
+use crate::exception::Exception;
 use crate::{clock, pyjson};
 use serde_json::{Map, Value, json};
 use std::io::Write;
@@ -65,22 +66,14 @@ pub fn emit(source: &str, kind: &str, run_id: Option<&str>, detail: Value) {
     }
 }
 
-/// An error with its cause chain in place of Python's traceback.
-pub fn error(source: &str, kind: &str, error: &dyn std::error::Error, run_id: Option<&str>, detail: Value) {
-    let mut chain = String::new();
-    let mut cause = error.source();
-    while let Some(c) = cause {
-        chain.push_str(&format!("caused by: {c}\n"));
-        cause = c.source();
-    }
-    let mut map = match detail {
-        Value::Object(map) => map,
-        _ => Map::new(),
-    };
+/// An exception as Python logs it: `error` is `"Kind: message"`. Rust errors carry no traceback, so it is null.
+pub fn error(source: &str, kind: &str, error: &Exception, run_id: Option<&str>, detail: Value) {
     let mut full = Map::new();
-    full.insert("error".into(), Value::String(error.to_string()));
-    full.insert("traceback".into(), if chain.is_empty() { Value::Null } else { Value::String(chain) });
-    full.append(&mut map);
+    full.insert("error".into(), Value::String(error.described()));
+    full.insert("traceback".into(), Value::Null);
+    if let Value::Object(mut map) = detail {
+        full.append(&mut map);
+    }
     emit(source, kind, run_id, Value::Object(full));
 }
 
@@ -184,4 +177,29 @@ pub fn why(rows: &[Map<String, Value>], before: usize) -> Vec<Map<String, Value>
         }
     }
     window
+}
+
+/// `f"{text:<width}"`: padded with spaces to `width` characters.
+fn padded(text: &str, width: usize) -> String {
+    format!("{text:<width$}")
+}
+
+/// One event as a terminal line: local time, source, kind, run, detail.
+pub fn line(row: &Map<String, Value>) -> String {
+    let at = row.get("utc").and_then(Value::as_str)
+        .and_then(|utc| chrono::DateTime::parse_from_rfc3339(&utc.replace('Z', "+00:00")).ok())
+        .map_or_else(|| "?".to_string(), |at| at.with_timezone(&chrono::Local).format("%H:%M:%S%.3f").to_string());
+    let mut detail = row.get("detail").and_then(Value::as_object).cloned().unwrap_or_default();
+    let trace = detail.shift_remove("traceback").filter(|t| !t.is_null());
+    let text_of = |key: &str| row.get(key).map_or_else(|| "?".to_string(), pyjson::py_str);
+    let run_id = row.get("run_id").and_then(Value::as_str).unwrap_or("");
+    let tail: String = run_id.chars().rev().take(8).collect::<Vec<_>>().into_iter().rev().collect();
+    let pairs: Vec<String> = detail.iter()
+        .map(|(key, value)| format!("{key}={}", pyjson::dumps(value, pyjson::DEFAULT).unwrap_or_default())).collect();
+    let mut text = format!("{at} {} {} {} ", padded(&text_of("source"), 14), padded(&text_of("kind"), 24), padded(&tail, 8))
+        + &pairs.join(" ");
+    if let Some(trace) = trace {
+        text += &format!("\n    {}", pyjson::py_str(&trace).trim_end().replace('\n', "\n    "));
+    }
+    text.trim_end().to_string()
 }

@@ -177,7 +177,7 @@ fn hull_ok(snapshot: Option<&Snapshot>, floor: f64) -> bool {
     }
 }
 
-fn input_error(error: InputError) -> Exception {
+pub(crate) fn input_error(error: InputError) -> Exception {
     match error {
         InputError::Rejected(message) => Exception::new("InputRejected", message),
         InputError::Overflow(message) => Exception::new("InputOverflow", message),
@@ -241,6 +241,11 @@ impl Ship {
     /// Keys that pass the gate even after a stop or a hull loss.
     pub fn add_cleanup_key(&self, key: &str) {
         self.gate.cleanup_keys.lock().unwrap_or_else(|e| e.into_inner()).insert(key.into());
+    }
+
+    /// `cleanup_keys.discard(key)`: the key is gated again.
+    pub fn remove_cleanup_key(&self, key: &str) {
+        self.gate.cleanup_keys.lock().unwrap_or_else(|e| e.into_inner()).remove(key);
     }
 
     pub fn cleanup_keys(&self) -> BTreeSet<String> {
