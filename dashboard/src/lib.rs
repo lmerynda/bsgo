@@ -86,3 +86,4 @@ pub mod station;
 pub mod scan_probe;
 pub mod throttle_probe;
 pub mod approach_probe;
+pub mod visible_scan_probe;
