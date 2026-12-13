@@ -302,7 +302,7 @@ fn bring_game_forward_does_nothing_outside_the_native_scope_or_without_a_window(
 mod desktop {
     use super::*;
     use bsgo::manual_routines::{FORWARD_SPOTS, forward_spot};
-    use owned_window::{OwnedWindow, SCREEN};
+    use owned_window::{OwnedWindow, screen};
     use windows::Win32::Foundation::POINT;
     use windows::Win32::Graphics::Gdi::ClientToScreen;
     use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
@@ -326,7 +326,7 @@ mod desktop {
 
     #[test]
     fn the_click_spot_is_the_first_one_where_the_game_itself_is_under_the_cursor() {
-        let _screen = lock(&SCREEN);
+        let _screen = screen();
         let game = OwnedWindow::open("bsgo-forward-game", (60, 60), (500, 360));
         assert_eq!(forward_spot(game.hwnd), Some((FORWARD_SPOTS[0], spot(&game, 0))));
         // A popup over the top middle: that spot would click the popup, so the next one is used.
@@ -339,7 +339,7 @@ mod desktop {
 
     #[test]
     fn a_set_stop_ends_bring_game_forward_before_any_input() {
-        let _screen = lock(&SCREEN);
+        let _screen = screen();
         let game = OwnedWindow::open("bsgo-forward-stopped", (60, 60), (400, 300));
         let (factory, _) = factory(None);
         let mut options = RoutinesOptions::<Blank>::new(factory, PROFILE, &format!("{}:{}", game.pid, game.hwnd), (400, 300));
@@ -366,10 +366,11 @@ mod desktop {
     }
 
     #[test]
+    #[ignore = "desktop suite: taps Alt and clicks on the real desktop, which reaches whatever app has focus (the game, if it runs); run with --ignored only while BSGO is closed and nobody uses the PC"]
     fn a_game_that_stays_behind_is_clicked_on_itself_never_on_a_popup() {
         // The owned window never activates (WS_EX_NOACTIVATE): neither the Alt +
         // SetForegroundWindow step nor a click brings it in front, so each try ends in a click.
-        let _screen = lock(&SCREEN);
+        let _screen = screen();
         let game = OwnedWindow::open("bsgo-forward-behind", (60, 60), (500, 360));
         let (forward, rows) = clicks(&game, 2.5);
         assert!(!forward);
