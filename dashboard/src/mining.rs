@@ -1,7 +1,10 @@
 //! Auto-mine (`mining.py`): the module's constants, its threat error and the geometry it steers by.
 //!
-//! `run_mining` itself is not here yet: it stands on `program` (`stopped_by`), which this crate
-//! does not have at this commit.
+//! `run_mining` itself is not ported yet. Everything it calls is in the crate (program::stopped_by,
+//! the visible_scan_vision readers, factions, combat_log::rammed, galaxy_map, station, dialogs);
+//! its scan passes come from the caller (`pass_runner`, manual_routines' scan_view). What is
+//! missing is a way to check a port: Python has no tests of it (the simulated mining tests were
+//! removed 2026-11-28; live rocks per hour is the test), and these runs may not drive the game.
 //!
 //! Deviations: a marker is passed as its numbers (`turn_edge` takes its x, `gap` its x, y and
 //! distance) where Python passed the label's dict.
