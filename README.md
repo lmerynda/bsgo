@@ -42,10 +42,10 @@ does not validate VM graphics, capture, input, or behavior after disconnecting
 the VM console. The live capture and input backends do not support Linux.
 
 Source, calibration files and packed test fixtures are included in Git. Game
-installation files, credentials, Python environments and runtime logs are not.
+installation files, credentials and runtime logs are not.
 Tests restore their own image fixtures automatically. To update a clean checkout,
-run `git pull --ff-only`, then repeat the requirements installation and setup
-check above. Restart the dashboard to load updated Python code.
+run `git pull --ff-only`, then repeat the build and setup check above.
+Restart the dashboard (`tools/offline-bot/restart-dashboard.ps1`) to load the new build.
 
 ## Project documentation
 
@@ -62,6 +62,6 @@ check above. Restart the dashboard to load updated Python code.
 - [276 Exrun safe zone](docs/navigation/276-exrun-safe-zone.md): ring/sector operating boundary, updated October 1, 2026.
 - Future scenarios such as combat can have their own skill.
 
-Test images live packed in [tools/test-fixtures](tools/test-fixtures/restore.py): one sprite sheet plus an index. Test modules that need them import `fixture_data`, which restores them to their original (git-ignored) paths. The repository keeps no other images or captured data; runtime output goes to `logs/`.
+Test images live packed in [tools/test-fixtures](tools/test-fixtures/index.json): one sprite sheet plus an index. Tests that need them call `bsgo::fixtures::image`, which restores them to their original (git-ignored) paths. The repository keeps no other images or captured data; runtime output goes to `logs/`.
 
 Use both skills for mining navigation. The current game UI and the user's corrections govern equipment and controls.

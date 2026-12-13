@@ -111,7 +111,7 @@ pub type BoxHud = (i64, i64, i64, i64);
 
 /// tabs.png, install.png, uninstall.png at HUD factor 1.
 pub fn crops() -> PathBuf {
-    crate::repo::root().join("tools").join("offline-bot").join("bsgo_offline").join("data").join("gear")
+    crate::repo::root().join("dashboard").join("assets").join("data").join("gear")
 }
 
 /// A box as grey at HUD factor 1, so a crop learnt at one size matches at another.

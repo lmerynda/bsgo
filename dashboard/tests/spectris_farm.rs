@@ -79,7 +79,7 @@ impl T {
 }
 
 fn data(name: &str) -> RgbImage {
-    let path = bsgo::fixtures::repo_root().join("tools/offline-bot/bsgo_offline/data/combat-log").join(name);
+    let path = bsgo::fixtures::repo_root().join("dashboard/assets/data/combat-log").join(name);
     image::open(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())).to_rgb8()
 }
 

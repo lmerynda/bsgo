@@ -60,7 +60,7 @@ pub fn slots() -> Vec<Point> {
 }
 
 fn data() -> PathBuf {
-    crate::repo::root().join("tools").join("offline-bot").join("bsgo_offline").join("data")
+    crate::repo::root().join("dashboard").join("assets").join("data")
 }
 
 /// `<ship>.png`: a name crop at HUD factor 1.

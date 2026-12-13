@@ -6,7 +6,7 @@
 //! and compared with references cut from real frames (ammo-plate-digits.json) on a shared
 //! grid. All rocket slots share one pool.
 //!
-//! The reference bank is compiled in from `tools/offline-bot/bsgo_offline/ammo-plate-digits.json`.
+//! The reference bank is compiled in from `dashboard/assets/ammo-plate-digits.json`.
 
 use crate::cv::np_mean;
 use crate::pil::{self, Filter, Plane};
@@ -19,7 +19,7 @@ use std::sync::OnceLock;
 pub const BOX: [f64; 4] = [-22.0, -7.0, 24.0, 13.0];
 pub const WHITE: u8 = 170;
 pub const GRID: (usize, usize) = (6, 9);
-const BANK: &str = include_str!("../../tools/offline-bot/bsgo_offline/ammo-plate-digits.json");
+const BANK: &str = include_str!("../assets/ammo-plate-digits.json");
 
 /// A boolean mask, row-major.
 #[derive(Clone, Debug, PartialEq, Eq)]

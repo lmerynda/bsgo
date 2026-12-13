@@ -29,7 +29,7 @@ compose.desktop {
     application {
         mainClass = "com.lmerynda.wingman.MainKt"
         // createDistributable writes build/compose/binaries/main/app/Wingman/Wingman.exe, the one path
-        // the dashboard starts (dock_window.py).
+        // the dashboard starts (dashboard/src/dock_window.rs).
         nativeDistributions {
             targetFormats(TargetFormat.Msi)
             packageName = "Wingman"

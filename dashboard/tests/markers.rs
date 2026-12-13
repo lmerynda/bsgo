@@ -63,7 +63,7 @@ fn the_live_3915_label_with_a_rock_on_its_5_is_not_read_as_391() {
 
 #[test]
 fn a_label_spoiled_by_scenery_against_a_digit_is_dropped_not_cut_short() {
-    let path = bsgo::fixtures::repo_root().join("tools/offline-bot/bsgo_offline/scaled-hud-font.json");
+    let path = bsgo::fixtures::repo_root().join("dashboard/assets/scaled-hud-font.json");
     let font_data: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let glyphs = font_data["sets"].as_array().unwrap().iter()
         .find(|s| s["name"].as_str().unwrap().starts_with("marker-label")).unwrap()["glyphs"].clone();

@@ -2,42 +2,27 @@
 
 > Historical record: the logs, captures and corpora named below were deleted in the October 12, 2026 cleanup and are no longer in the repository or its history. New runtime output goes to `logs/`.
 
-This Python harness tests the mining application's observation and control boundaries without opening or controlling BSGO. It supports real OCR on saved screenshots, a synthetic receiver that consumes recorded mouse/keyboard requests, and an opt-in native Windows test against its own receiver window. Python remains the current implementation choice. Memory retains recent telemetry, while a separate disk journal records events beyond those recent windows. The synthetic receiver's motion is an invented test model, not measured game physics.
+This harness tests the mining application's observation and control boundaries without opening or controlling BSGO. It supports real OCR on saved screenshots, a synthetic receiver that consumes recorded mouse/keyboard requests, and an opt-in native Windows test against its own receiver window. The runtime is Rust (`dashboard/`, `bsgo-dashboard.exe`); the Python package was removed on 2026-12-13. Memory retains recent telemetry, while a separate disk journal records events beyond those recent windows. The synthetic receiver's motion is an invented test model, not measured game physics.
 
 The new `simulate-mining` mode executes one complete cycle with a preselected synthetic asteroid. It uses semantic input intents, local selection tracking, retained gameplay events, pure routines, and bounded stop/pause handling. The original `simulate` mode remains the approach-only compatibility experiment. [Implementation results and limits](../../docs/architecture/mining-runtime-offline-results.md).
 
 ## Run
 
-From the repository root, use Python 3.12 with NumPy and Pillow. The existing experiment environment is ready:
+The tests are the harness now. From `dashboard/`:
 
 ```powershell
-$env:PYTHONPATH = (Resolve-Path 'tools/offline-bot').Path
-$offlinePython = 'tools/model-runtimes/fastvlm-venv/Scripts/python.exe'
-& $offlinePython -m bsgo_offline replay --output logs/offline-bot/saved-frames
-& $offlinePython -m bsgo_offline simulate --output logs/offline-bot/nominal
-& $offlinePython -m unittest discover -s tools/offline-bot/tests -v
+cargo test
 ```
 
-The simulation uses the Python standard library. Screenshot replay additionally needs the packages in [requirements.txt](requirements.txt); Torch, Ollama, and model weights are not needed. To use an ordinary Python installation instead of the existing experiment environment:
-
-```powershell
-python -m venv tools/offline-bot/.venv
-& 'tools/offline-bot/.venv/Scripts/python.exe' -m pip install -r tools/offline-bot/requirements.txt
-$offlinePython = 'tools/offline-bot/.venv/Scripts/python.exe'
-```
-
-This code uses repository files and Python APIs only. Codex does not need to remain running after a command is launched in your terminal.
+The Python-only commands below (the `replay`, `simulate`, `simulate-mining` and native-test modes,
+the probes' command lines, `diagnose`, `calibrate`, `acceptance.py`, `run_tests.py`, the history
+soak, the cockpit preview, the map-contact extractor, the reward-notice evaluator, the passive
+observer and the standalone observer) were removed with the Python package on 2026-12-13. Their
+sections stay as a record; what the dashboard uses of them is in `dashboard/src` and its tests.
 
 ## Complete synthetic mining cycle
 
-After setting `$env:PYTHONPATH` and `$offlinePython` as above:
-
-```powershell
-& $offlinePython -m bsgo_offline simulate-mining --no-planner --output logs/offline-bot/mining-demo
-& $offlinePython -m bsgo_offline simulate-mining --reward-missing --output logs/offline-bot/mining-no-reward
-& $offlinePython tools/offline-bot/acceptance.py --output logs/offline-bot/mining-acceptance
-& $offlinePython tools/offline-bot/run_tests.py --output logs/offline-bot/mining-tests.txt
-```
+(A Python-only command, removed with the Python package on 2026-12-13.)
 
 Use new output directories for repeated experiments. Additional fault options are `--scan-missing`, `--ineligible`, `--mining-ignored`, `--inventory-conflict`, `--ignore-brake`, `--stall-after` and `--fault-after`. `--planner-delay` delays fake observation advice in real seconds; `--no-planner` runs deterministic control alone. All input remains recording-only. Synthetic scan/mining bindings are rejected on other surfaces.
 
@@ -49,7 +34,6 @@ The new runtime observes stopping after a fault using speed alone, independently
 
 A limited offline resource-notification reader and its manually labeled native
 crops were measured on a v3 corpus that has since been deleted; its tests use the packed fixtures.
-Run `evaluate_reward_notices.py` to verify and score them without game access.
 This reader reports visible notice text only; it is not enabled in the default
 runtime and cannot produce inventory deltas, attributed rewards or mission success.
 
@@ -73,17 +57,15 @@ Recent memory defaults are 64,000 entries each for input requests, native delive
 
 `input.jsonl` is a recent-history export. Its `input.jsonl.stats.json` sidecar states `scope: recent_record_history` and `complete_lifetime_trace: false`, with lifetime and eviction statistics. Reports and HTML views also use recent windows; they should not be presented as complete long-running traces.
 
-For events beyond those windows, the simulation and native harnesses configure [TraceJournal](bsgo_offline/trace.py) under the output directory's `trace` folder. The active package holds up to 64,000 events in JSONL segments, with an 8 MiB segment-size threshold. A full package becomes `trace-UUID-package-NNNNNN.zip`, containing its segments and a manifest with event counts, sequence bounds, and sizes. The writer closes and verifies the ZIP's entries, sizes, manifest, and CRCs, publishes it, then removes only its verified raw files. Recording continues in a fresh package. Partial packages stay as raw JSONL on shutdown; archives and earlier runs are retained. An archive failure preserves the raw files and exposes a journal error. Each request, disposition, delivery, coordinator event, or receiver effect counts as one package event.
+For events beyond those windows, the simulation and native harnesses configure [TraceJournal](../../dashboard/src/trace.rs) under the output directory's `trace` folder. The active package holds up to 64,000 events in JSONL segments, with an 8 MiB segment-size threshold. A full package becomes `trace-UUID-package-NNNNNN.zip`, containing its segments and a manifest with event counts, sequence bounds, and sizes. The writer closes and verifies the ZIP's entries, sizes, manifest, and CRCs, publishes it, then removes only its verified raw files. Recording continues in a fresh package. Partial packages stay as raw JSONL on shutdown; archives and earlier runs are retained. An archive failure preserves the raw files and exposes a journal error. Each request, disposition, delivery, coordinator event, or receiver effect counts as one package event.
 
 The writer has a bounded 64,000-event backlog and performs disk I/O and compression on its own thread. `submit` does not perform filesystem calls. Full backlogs and write failures are recorded in journal statistics, with component counters for submissions lost before reaching the journal. These telemetry failures do not stop input or change routine outcomes. Shutdown waits a bounded time for logging; inspect `write_complete`, `dropped`, `pending`, `error`, and component drop counters before considering a disk trace complete. A `trace-UUID-summary.json` accompanies a finished journal when summary writing succeeds.
 
-Reports expose `complete_event_trace` (simulation) or `complete_backend_trace` (native test), combining writer completion, producer shutdown, and component gap counters. Journal statistics retain only the latest 128 segment and archive names plus lifetime counts. `archive_count`, `archived_events`, and `active_package_events` describe package progress. Use `bsgo_offline.trace.iter_trace_events(directory, run_id)` to stream the complete history across ZIPs and active JSONL, including deduplication if raw cleanup failed after ZIP publication. A single event envelope may exceed the segment-size threshold. `unwritten` counts accepted events not written; successful output is flushed normally without a crash-durability guarantee.
+Reports expose `complete_event_trace` (simulation) or `complete_backend_trace` (native test), combining writer completion, producer shutdown, and component gap counters. Journal statistics retain only the latest 128 segment and archive names plus lifetime counts. `archive_count`, `archived_events`, and `active_package_events` describe package progress. Use `trace::iter_trace_events` to stream the complete history across ZIPs and active JSONL, including deduplication if raw cleanup failed after ZIP publication. A single event envelope may exceed the segment-size threshold. `unwritten` counts accepted events not written; successful output is flushed normally without a crash-durability guarantee.
 
 The reproducible no-desktop retention soak uses a real disk journal with mocked native input:
 
-```powershell
-& $offlinePython tools/offline-bot/tests/test_history_integration.py --output logs/offline-bot/history-64000 --cycles 24000
-```
+(A Python-only command, removed with the Python package on 2026-12-13.)
 
 It processes 72,000 ordinary requests, retains 64,000 requests and deliveries in memory, then checks hold release and the cleanup stop pair. See the saved result (`logs/offline-bot/history-64000/soak-report.json`) and [history validation](../../docs/architecture/offline-bot-experiments.md).
 
@@ -91,9 +73,7 @@ The browser receiver's 256-event cap and native receiver fixture's 1,024-event c
 
 ## Native Windows receiver test
 
-```powershell
-& $offlinePython -m bsgo_offline.native_test --output logs/offline-bot/native --focus-timeout 120
-```
+(A Python-only command, removed with the Python package on 2026-12-13.)
 
 This opt-in test opens its own native receiver and uses real Windows capture and `SendInput`. Leave that test window focused until it closes; if Windows refuses its initial activation, click it manually. The test verifies received click/key messages separately from stream insertion, observes pixel changes on the independent recognition thread, releases a held key on cancellation, and rejects a window resize. It uses no game window and no Codex runtime API. All ordinary replay/simulation commands remain recording-only. [Native experiment details and limits](../../docs/architecture/native-backend-experiments.md).
 
@@ -103,11 +83,7 @@ The retained approach policy still uses a two-second decision cadence, while fre
 
 ## Fault experiments
 
-```powershell
-& $offlinePython -m bsgo_offline simulate --ignore-brake --output logs/offline-bot/ignored-brake
-& $offlinePython -m bsgo_offline simulate --stall-after 8 --output logs/offline-bot/stale-state
-& $offlinePython -m bsgo_offline simulate --fault-after 8 --output logs/offline-bot/capture-fault
-```
+(A Python-only command, removed with the Python package on 2026-12-13.)
 
 An ignored brake must not produce a completed stop. Stalled publication ages out even if the latest snapshot is still marked healthy. A source failure publishes unhealthy unknown state. These faults cancel ordinary queued requests and request a bounded cleanup stop; they explicitly report that stopping was not observed.
 
@@ -126,10 +102,7 @@ These diagnostics do not override the existing execution guards.
 
 The read-only live experiment uses the application capture and recognizer:
 
-```powershell
-$env:PYTHONPATH = (Resolve-Path 'tools/offline-bot').Path
-& $offlinePython -m bsgo_offline.diagnose --hwnd <current-game-window-handle> --pid <current-game-pid> --profile restart-20261001 --seconds 6 --frames 6 --output logs/mining/<new-run>
-```
+(A Python-only command, removed with the Python package on 2026-12-13.)
 
 Select the current game window and profile before running. The command refuses
 an existing nonempty output folder. `manifest.json` is written at startup with
@@ -143,7 +116,7 @@ SHA-256 hashes. A missing frame, queue overflow or writer failure is explicit;
 a routine frame past `max_frames` is skipped by choice and the run stays complete
 (a scan pass keeps 1: they kept their first 640, 53 GB of PNGs in three days).
 **Rolling images.** Each dashboard start prunes the images (`*.png`) of older runs
-(`log_retention.py`): only the newest 10 runs keep theirs, within 5 GB in all, the
+(`log_retention.rs`): only the newest 10 runs keep theirs, within 5 GB in all, the
 newest always. Run JSON, sidecars, `threat.png` and `logs/wingman.sqlite` are never
 touched. `bsgo-dashboard.exe log-retention --dry-run` shows what a prune frees.
 Every rejected image read is queued into `failed-recognition/` instead of the
@@ -178,9 +151,7 @@ and each worker's shutdown result when a scenario fails.
 For a repeatable startup check, run the calibration command with the current
 window handle and process ID:
 
-```powershell
-& $offlinePython -m bsgo_offline.startup_diagnostics --hwnd <current-game-window-handle> --pid <current-game-pid> --profile restart-20261001 --source-size 3840x2160 --seconds 8 --frames 6 --output logs/mining/<new-startup-run>
-```
+(A Python-only command, removed with the Python package on 2026-12-13.)
 
 It writes `startup-calibration.json` alongside the diagnostic run package.
 The report counts valid and rejected readings across the captured frame sequence,
@@ -202,9 +173,7 @@ capabilities remain unvalidated and are not granted by selecting this profile.
 Recheck a saved startup package entirely offline, including the current hashes
 of its retained frames:
 
-```powershell
-& $offlinePython -m bsgo_offline.startup_diagnostics --reassess logs/mining/<saved-startup-run>
-```
+(A Python-only command, removed with the Python package on 2026-12-13.)
 
 This reads the recorded manifest, observations and frame files without opening
 the game. It reports a changed or missing frame as an evidence failure and
@@ -212,9 +181,7 @@ leaves the original `startup-calibration.json` untouched.
 
 The active command-response probe is a separate, supervised command:
 
-```powershell
-& $offlinePython -m bsgo_offline.calibrate --hwnd <current-game-window-handle> --pid <current-game-pid> --profile restart-20261001 --source-size 3840x2160 --clear-heading-assessed --output logs/mining/<new-control-run>
-```
+(A Python-only command, removed with the Python package on 2026-12-13.)
 
 First inspect the live game, establish a clear heading and a stopped ship, and
 keep other controllers idle. This probe reads two stopped images, sends PageUp,
@@ -244,9 +211,7 @@ acceptance, despite passing its narrow speed-feedback checks.
 
 For one supervised stationary asteroid selection click, run:
 
-```powershell
-& $offlinePython -m bsgo_offline.selection_probe --hwnd <current-game-window-handle> --pid <current-game-pid> --profile largehud-20261003 --x <asteroid-frame-x> --y <asteroid-frame-y> --safe-scene-assessed --output logs/mining/<new-selection-run>
-```
+(A Python-only command, removed with the Python package on 2026-12-13.)
 
 The supervisor must inspect a fresh stopped, safe scene and choose the visible
 asteroid point in 2560×1440 client coordinates. The probe pins the native
@@ -267,9 +232,7 @@ post-click observation with a blocked result. The marker stays on disk.
 
 The next narrow experiment records a stationary asteroid scan:
 
-```powershell
-& $offlinePython -m bsgo_offline.scan_probe --hwnd <current-game-window-handle> --pid <current-game-pid> --profile restart-20261001 --safe-scene-assessed --output logs/mining/<new-scan-run>
-```
+(A Python-only command, removed with the Python package on 2026-12-13.)
 
 Inspect the current scene, hull and combat indicators, confirm a stopped ship
 with a selected asteroid, and keep other controllers idle before invoking it.
@@ -298,9 +261,7 @@ does not remove the marker.
 The supervised approach experiment uses the same independent capture and input
 workers, plus the existing pure `ApproachPolicy`:
 
-```powershell
-& $offlinePython -m bsgo_offline.approach_probe --hwnd <current-game-window-handle> --pid <current-game-pid> --profile largehud-20261003 --clear-corridor-assessed --aligned-heading-assessed --safe-stopped-scene-assessed --output logs/mining/<new-approach-run>
-```
+(A Python-only command, removed with the Python package on 2026-12-13.)
 
 For continuous supervised runs, add `--cancel-file logs/mining/live-20261003/continuous-stop.request`.
 Creating that marker blocks launch if it already exists; while thrust is active,
@@ -381,9 +342,7 @@ the one-notch-from-idle trial does not establish its moving transition.
 To measure incremental thrust before choosing distance-based speed regimes,
 use the supervised one-notch calibration probe:
 
-```powershell
-& $offlinePython -m bsgo_offline.throttle_probe --hwnd <current-game-window-handle> --pid <current-game-pid> --profile largehud-20261003 --wheel-x <fresh-flight-area-x> --wheel-y <fresh-flight-area-y> --wheel-steps 1 --clear-corridor-assessed --aligned-heading-assessed --safe-stopped-scene-assessed --flight-point-assessed --cancel-file logs/mining/live-20261003/continuous-stop.request --output logs/mining/<new-throttle-run>
-```
+(A Python-only command, removed with the Python package on 2026-12-13.)
 
 Start stopped with full hull, one selected wanted asteroid and an independently
 assessed clear heading. The wheel point must be a fresh flight-area coordinate,
@@ -416,9 +375,7 @@ setting, not a validated obstacle clearance or firing policy.
 For a single supervised mining-gun feedback experiment on an already scanned
 Water or Tylium asteroid, run:
 
-```powershell
-& $offlinePython -m bsgo_offline.firing_probe --hwnd <current-game-window-handle> --pid <current-game-pid> --safe-stopped-scene-assessed --wanted-resource-assessed Tylium --no-preexisting-firing-assessed --output logs/mining/<new-firing-run>
-```
+(A Python-only command, removed with the Python package on 2026-12-13.)
 
 The supervisor must verify the resource independently, a stopped safe scene,
 and no preexisting fire or HP loss. Stay with the game after the command:
@@ -533,7 +490,7 @@ footer says **moved by you**); close and reopen it to dock it beside the game ag
 Pass `--dashboard` to also open the full dashboard; the panel's **Full dashboard ›**
 link opens it too. Running the launcher again reopens a closed panel.
 
-Global hotkeys are registered while the launcher runs ([hotkeys.py](bsgo_offline/hotkeys.py)):
+Global hotkeys are registered while the launcher runs ([hotkeys.rs](../../dashboard/src/hotkeys.rs)):
 
 | Key | Effect |
 | --- | --- |
@@ -561,7 +518,7 @@ Platforms/Drones toggles, its switch and its loop graph. It clicks a yellow dist
 label's marker icon: above the label, or, for a near object drawn in a gold bracket
 (live, platforms at 1.7 km and a drone at 2.1 km), up and left of the label in the
 bracket's corner; a bracket with the red hull bar is the selected target and is
-skipped (`spectris_vision.py`). Nearby players do not interrupt the farm. The
+skipped (`spectris_vision.rs`). Nearby players do not interrupt the farm. The
 selected prey colour, range, target card, and weapons arc guide what it fires at.
 With Platforms and Drones enabled, Wingman checks for platforms across the
 visible in-range markers before starting a drone engagement. It gives
@@ -595,7 +552,7 @@ during a run with that limit comes up in it.
 **Switch activity** (the card under the mode tabs; CLI `wingman switch <activity>`, design in
 docs/architecture/activity-switcher.md) stops what runs, changes to the activity's ship at this
 sector's outpost, then starts the activity or says to fly to the farm spot and press F9. The
-ship change is its own routine (`wingman start ship_change --ship Hel|Jormung`, ship_change.py):
+ship change is its own routine (`wingman start ship_change --ship Hel|Jormung`, ship_change.rs):
 beside the outpost it clicks the long red name labels until DOCK shows; otherwise it first jumps to
 the own sector's beacon (galaxy map, 0 Tylium) and does that there; DOCK; Hangar (only while shut:
 it is a toggle); each thumbnail until the name atop its description matches the learnt crop
@@ -603,14 +560,14 @@ it is a toggle); each thumbnail until the name atop its description matches the 
 ends it as an auto stop with its cause (beacon_jump_failed, dock_not_offered, hangar_not_opened,
 ship_not_in_hangar, undock_failed, ...) and keeps every step's frame in the run's frames/ folder.
 In another sector the switch then runs `travel` (alone: `wingman jump hatir`, any unique part of
-a name, or the panel's Jump; travel.py): galaxy map, the destination's card; out of range (no jump
+a name, or the panel's Jump; travel.rs): galaxy map, the destination's card; out of range (no jump
 rows), sectors within ~12 LY that are nearer the destination are tried (Colonial-held ones last)
 and the first in range is jumped to (Sector row); the destination itself on its Beacon row. All 47
 named sectors of the map are measured (galaxy_map.SECTORS, in map-height units: 30.2 LY each); each jump waited out until the top bar names another sector and the hull reads. A ship
 already flown (its hull maximum: Hel 5005, Jormung 7147) is not docked for.
 `wingman start ship_change` with no `--ship` only docks (the beacon jump if needed) and stays docked.
 
-**Gear changes** (gear.py, routine `gear_change`, part of Switch): docked, in the Item Shop (not
+**Gear changes** (gear.rs, routine `gear_change`, part of Switch): docked, in the Item Shop (not
 Ship Customization: that is paint, decals and the name). Install = drag a hold row onto a slot,
 then INSTALL in its dialog; uninstall = drag a slot onto the hold list, then UNINSTALL; a dialog's
 button is clicked only while that dialog is recognised. Ops (`wingman start gear_change --ship
@@ -632,7 +589,7 @@ flight before the first lands. G goes on when the hull drops more than 20 within
 8 s and the volley has had time to land (range / 85 m/s), and off when that target
 dies or the run ends. While the hull is dropping the farm keeps fighting; it rests
 below 80% only when nothing is hitting it (live, it rested while a 580-HP Elite
-Viper at 430 m shot it to half hull). Auto-repair (`auto_repair.py`, shared by every farm, Auto-fight included): with
+Viper at 430 m shot it to half hull). Auto-repair (`auto_repair.rs`, shared by every farm, Auto-fight included): with
 the hull 1000 or more below full it clicks the hull repair (it heals over time: live, about 1900 in 40 s) (the ability with a use count, third in the row under
 the weapon slots; (3408, 2016) at 4K, anchored to the bottom-right corner), at most
 once a minute, and notes `repair_no_effect` when the hull did not rise. One
@@ -643,7 +600,7 @@ In NPC farm F9 toggles **Auto-fight** (`npc_fight`), an experimental live loop.
 The game no longer selects the next enemy on X, so targets come from the squad:
 a squadmate with a target shows a red crosshair button right of their squad card,
 and clicking it selects that same target. Each frame's `squad_targets` field
-(`bsgo_offline/squad_targets.py`) lists those buttons for the large HUD: two
+(`squad_targets.rs`) lists those buttons for the large HUD: two
 columns of five card rows, own ship first, so up to nine squadmates, matched
 against the measured button shape (real buttons score 0.8 or more, empty slots
 0.3 or less on 90 native frames from 2026-10-12). The right column's first
@@ -743,7 +700,7 @@ recognition supplies its kind; other names remain unknown while readable numbers
 remain available. Missing or unreadable cards report unknown, never a fabricated
 no-selection state. Readings expire with their source image and grant no input.
 `hud_layout` says whether the in-game HUD still sits where the native 2560 × 1440
-profile reads it (`bsgo_offline/hud_layout.py`). A frame matches when the own-ship
+profile reads it (`hud_layout.rs`). A frame matches when the own-ship
 hull or energy ratio reads, or when the red hull bar's top edge is within 5 rows
 of `hull_box` top + 6. Three consecutive fresh frames with that bar elsewhere and
 no readable ratio report `status: "mismatch"`, `reason: "hud_layout_mismatch"`.
@@ -782,7 +739,7 @@ dashboard URL from `logs/mining/dashboard-launcher/listener.json`.
 
 Every dashboard start appends one JSON line per event to
 `logs/mining/dashboard-launcher/events/<UTC start>-<launcher id>.jsonl`
-([event_log.py](bsgo_offline/event_log.py)):
+([event_log.rs](../../dashboard/src/event_log.rs)):
 
 ```json
 {"utc": "2026-11-24T08:49:45.327Z", "mono": 83998.093, "source": "controller", "kind": "run_ended",
@@ -822,7 +779,7 @@ game input unless `-Force` is given; a forced kill can leave G or F toggled on.
 ### Hand-over to Claude Code when a run fails
 
 When Wingman ends a run by itself, the dashboard hands the run to Claude Code
-([escalate.py](bsgo_offline/escalate.py)). The run's `run_ended` starts a named
+([escalate.rs](../../dashboard/src/escalate.rs)). The run's `run_ended` starts a named
 background session: `claude --bg --name "Wingman: <routine> <cause>" --permission-mode auto`,
 in the repo, on the signed-in user's subscription. That session reads the event log
 (`wingman log --why --run <id>`), the run folder and a fresh shot. It fixes Wingman with a test
@@ -963,10 +920,7 @@ describe the checks and remaining live verification.
 
 The earlier read-only cockpit study remains available separately:
 
-```powershell
-$env:PYTHONPATH = 'tools/offline-bot'
-& 'tools/model-runtimes/fastvlm-venv/Scripts/python.exe' tools/offline-bot/preview-cockpit.py
-```
+(A Python-only command, removed with the Python package on 2026-12-13.)
 
 Open `http://127.0.0.1:8874/`. This preview uses the desktop width, puts the
 latest native game capture above ship systems and keeps the main controls
@@ -1036,7 +990,7 @@ At other client sizes or HUD settings the HUD is the native large HUD scaled:
 the own ship card, squad panel and target card from the client's top-left
 corner, the speed readout from its bottom centre; at 3840 × 2160 on 2026-10-25
 by 1.2975. When the dashboard connects, the startup calibration
-(`bsgo_offline/hud_scale.py`) measures that factor: the HP (red) and energy
+(`hud_scale.rs`) measures that factor: the HP (red) and energy
 (teal) bars start at fixed native points, the own card's bars give a rough
 factor and every other card's bar edges refine it (solo about 0.6%, with
 squadmates or a target about 0.1%). It is confirmed once three detections agree,
@@ -1175,10 +1129,7 @@ needs current image readings and its own safety assessment.
 For an observer-only historical view without a connected action controller,
 use this advanced command in a separate terminal:
 
-```powershell
-$env:PYTHONPATH = 'tools/offline-bot'
-& 'tools/model-runtimes/fastvlm-venv/Scripts/python.exe' -m bsgo_offline.observer_ui --runs-root logs/mining/live-20261003 --port 8765
-```
+(A Python-only command, removed with the Python package on 2026-12-13.)
 
 Open `http://127.0.0.1:8765/`. The cockpit refreshes current controller data every
 second; its instrument panel stays UNKNOWN without an attached live controller.
@@ -1237,7 +1188,7 @@ hull maximum.
 
 **Scan run** (`scan_field`, panel button, no hotkey yet) repeats: scan this
 view, move at most 1 km toward the next dense spot, scan the new view
-(`field_scan.py`). Scanned rocks are coloured and never proposed, so the densest
+(`field_scan.rs`). Scanned rocks are coloured and never proposed, so the densest
 cluster of rock proposals marks unscanned or out-of-range rocks
 (`visible_scan_vision.dense_heading`). A left click on dark empty space inside it
 steers the ship there (a click on a rock would select it), then PageUp gives full
@@ -1260,7 +1211,7 @@ where the field ends, so watch it.
 
 **Auto-mine** (`auto_mine`, panel button under the Mine: Tylium / Water /
 Titanium toggles; CLI `start auto_mine`) mines scanned asteroids of the chosen
-resources (`mining.py`). The choice is one state the dashboard keeps
+resources (`mining.rs`). The choice is one state the dashboard keeps
 (`mining-resources.json` in the runs folder, across restarts): the panel's toggles
 show and set it, `wingman resources` shows it and `wingman resources Water
 Titanium` sets it, `wingman status` lists it, and a start without resources takes
@@ -1293,7 +1244,7 @@ fit (lasers in slots 2-7, 1595 m reach, `loadout.MINE_*`), which sets the distan
   damage to you" (`combat_log.rammed`) is a collision, not an attack: the flight
   under way stops and mining goes on.
 - **Yield.** After a kill the yield is read off the chat's Combat Log tab (switch
-  the chat to it): "+ 7873 X Tylium (Faction bonus: +715)" (`combat_log.py`).
+  the chat to it): "+ 7873 X Tylium (Faction bonus: +715)" (`combat_log.rs`).
 - **Nothing in reach.** It runs a scan pass: every rock the scanner reaches (4 km) gets Z
   (again when no result shows within 1.2 km); wanted rocks it scanned only past the 2 km
   pick range are flown to right after that pass, before any turn: the one with the most
@@ -1327,7 +1278,7 @@ fit (lasers in slots 2-7, 1595 m reach, `loadout.MINE_*`), which sets the distan
   closes it while Wingman is idle.
 - **Safety.** Half the hull or less, a hull drop of 200 in 4 s or of 400 in 30 s (live, a Phantom Maul's 12-40 per hit never made 200 in 4 s), or an enemy's
   distance label in range ends the run, the ship stopped and the lasers off.
-  Enemies go by marker colour (`factions.py`): we are Cylon, drawn red, so red
+  Enemies go by marker colour (`factions.rs`): we are Cylon, drawn red, so red
   labels are allies and never stop a run; blue (Colonial players) and yellow (NPC
   enemies) are enemies. A label against a HUD panel or the radar and throttle controls
   is not read: its digits may run on underneath (a "4392" read as "392"); so is one at
@@ -1363,9 +1314,9 @@ fit (lasers in slots 2-7, 1595 m reach, `loadout.MINE_*`), which sets the distan
   keeps. When the game is not in front it waits for it, up to 5 minutes.
 - **Timing and history.** `bsgo-dashboard.exe run-timing <run folder>` sums a
   run's steps and scan passes, worst first. Each finished run is loaded into
-  `logs/wingman.sqlite` (`stats.py`): `stats daily`, `stats runs` (rocks per 12
+  `logs/wingman.sqlite` (`stats.rs`): `stats daily`, `stats runs` (rocks per 12
   minutes per run), `stats sectors` (the sector read off the top bar,
-  `sector.py`) and `stats periods --hours 4` (rocks, yield per resource and minutes
+  `sector.rs`) and `stats periods --hours 4` (rocks, yield per resource and minutes
   mined per window of local time, by when each rock broke). Spectris farm runs count
   their kills (the report's `counts`) and journal every decision to the run's
   `timeline.jsonl`: `stats farm` gives runs, minutes, drones, platforms and drones per
@@ -1418,7 +1369,7 @@ flies. Enabling it requires a fresh stopped-scene assessment, once; it can be
 enabled before an asteroid is selected when a fresh healthy image verifies no
 selected asteroid, zero speed and full hull. After that, speed and hull are not
 read at all: each asteroid the player selects within 4 km gets one Z
-(`flying_scan.py`), delivered only while the same asteroid is still selected in
+(`flying_scan.rs`), delivered only while the same asteroid is still selected in
 range, and the marker is then watched for 6 s for the scan colour. A selection
 off screen is scanned but its colour cannot be read. At a measured HUD scale the
 launcher keeps the selected-target token, so F11 also works at 4K; Approach is
@@ -1442,9 +1393,7 @@ For nearby acquisition research, a read-only system-map contact extractor now
 proposes native 2560 × 1440 marker locations. It verifies map controls, rejects
 unsupported or crowded glyphs, and writes source-hashed JSON plus an overlay:
 
-```powershell
-& tools/model-runtimes/fastvlm-venv/Scripts/python.exe tools/offline-bot/discover_map_contacts.py --image SAVED_MAP.png --output logs/offline-bot/map-discovery-NEW-RUN
-```
+(A Python-only command, removed with the Python package on 2026-12-13.)
 
 Use a new output directory. These contacts have unknown object type, distance,
 scan state and resource; this command sends no game input. The chosen autoscan
@@ -1459,8 +1408,7 @@ current scene and flight point, and then launch a Manual-assist session with its
 own cancellation marker:
 
 ```powershell
-$env:PYTHONPATH = 'tools/offline-bot'
-& 'tools/model-runtimes/fastvlm-venv/Scripts/python.exe' -m bsgo_offline.manual_assist_session --hwnd CURRENT_HWND --pid CURRENT_PID --profile largehud-20261003 --output logs/mining/live-20261003/manual-assist-session-001 --runs-root logs/mining/live-20261003 --cancel-file logs/mining/live-20261003/manual-assist-session-stop.request --wheel-x ASSESSED_X --wheel-y ASSESSED_Y --flight-point-assessed --port 8765
+& dashboard\target\release\bsgo-dashboard.exe manual-assist-session --hwnd CURRENT_HWND --pid CURRENT_PID --profile largehud-20261003 --output logs/mining/live-20261003/manual-assist-session-001 --runs-root logs/mining/live-20261003 --cancel-file logs/mining/live-20261003/manual-assist-session-stop.request --wheel-x ASSESSED_X --wheel-y ASSESSED_Y --flight-point-assessed --port 8765
 ```
 
 Use `--flight-point-assessed` only after checking that the supplied native
@@ -1477,10 +1425,7 @@ For live manual play, start the input-free passive reader in a separate terminal
 with the current game window handle and PID (refresh these after a client
 restart):
 
-```powershell
-$env:PYTHONPATH = 'tools/offline-bot'
-& 'tools/model-runtimes/fastvlm-venv/Scripts/python.exe' -m bsgo_offline.passive_observer --hwnd CURRENT_HWND --pid CURRENT_PID --profile largehud-20261003 --interval 1 --output logs/mining/live-20261003/passive-observer-001 --cancel-file logs/mining/live-20261003/passive-observer-stop.request --routine-frames 64
-```
+(A Python-only command, removed with the Python package on 2026-12-13.)
 
 It reads visible game pixels without foreground activation, input dispatch, or
 mining decisions. Its `native_passive_observer` package appears in the observer

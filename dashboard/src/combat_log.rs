@@ -59,7 +59,7 @@ pub const REMEASURE: f64 = 60.; // seconds between measures of the HUD factor
 pub const MATCH: f64 = 0.18; // mean absolute difference to the nearest digit template
 
 fn data_dir() -> PathBuf {
-    crate::repo::root().join("tools").join("offline-bot").join("bsgo_offline").join("data").join("combat-log")
+    crate::repo::root().join("dashboard").join("assets").join("data").join("combat-log")
 }
 
 /// A float32 raster, row-major: `np.asarray(..., dtype=np.float32) / 255`.

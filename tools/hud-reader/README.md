@@ -1,5 +1,12 @@
 # BSGO visible HUD reader
 
+> The Python reader (`hud_reader.rs`, `large_hud_reader.rs`, its tests and its worker) was
+> ported to `dashboard/src/hud_reader.rs` and `large_hud_reader.rs` and removed on 2026-12-13.
+> Its tests run as recorded calls in `dashboard/tests/hud_reader_parity.rs`
+> (`goldens/hud_reader.json`, `large_hud_reader.json`). The calibrations in this folder
+> (`templates.json`, `restart-calibration.json`, `largehud-calibration.json`) stay: the dashboard
+> loads them. The commands below are a record.
+
 The local reader now reads selected-target distance and ship speed from visible
 screenshots. The supported capture loop produced readings every **2.002–2.007
 seconds**, without a model call between frames. It is read-only and issues no
@@ -221,9 +228,7 @@ historical raw capture/cycle/control timings are retained separately in the audi
 
 Run the measured contamination regressions with:
 
-```powershell
-& $hudPython tools\hud-reader\test_observed_background.py
-```
+(A Python-only command, removed with the Python reader on 2026-12-13.)
 
 The saved-image accuracy audit, its corpus and results were deleted in the
 October 12, 2026 cleanup; the figures above are a historical record.
@@ -261,7 +266,7 @@ the calibrated fonts they produced remain in the calibration JSON files.
 
 ## Recognition and rejection
 
-`hud_reader.py` uses calibrated digit templates for the tiny distance font and
+`hud_reader.rs` uses calibrated digit templates for the tiny distance font and
 seven-segment recognition for speed. It processes three small visible HUD
 regions and does not inspect the game process, assets, code or network.
 
@@ -292,13 +297,7 @@ actual input latency and moving-frame accuracy remain separate work.
 
 From `C:\Projects\bsgo`, using bundled Python:
 
-```powershell
-$hudPython = 'C:\Users\lmery\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe'
-& $hudPython tools\hud-reader\hud_reader.py tools\hud-reader\fixtures\live\live-01.png
-& $hudPython tools\hud-reader\validate.py
-# Replay three passes at two-second cadence; offline, not live capture.
-& $hudPython tools\hud-reader\validate.py --rounds 3 --interval 2
-```
+(A Python-only command, removed with the Python reader on 2026-12-13.)
 
 `--calibrate` rebuilds distance templates from the annotated original reference.
 The separate HP-font bank also uses manually labeled **current-HP** crops in
@@ -313,36 +312,14 @@ calibration on a small development set, not a population accuracy estimate.
 
 ## Run supported live capture
 
-Use an already selected, freshly verified stationary BSGO window in Computer
-Use Node REPL. Read the computer-use skill first. Start the read-only worker
-with normal command execution, using a **fresh directory**:
-
-```powershell
-& tools\hud-reader\start-worker.ps1 -RunName new-trial
-```
-
-Then in supported Node REPL, with `sky` imported and `bsgoWindow` selected from
-returned window objects:
-
-```javascript
-globalThis.hudLoop = await import('file:///C:/Projects/bsgo/tools/hud-reader/capture-loop.mjs');
-globalThis.hudResult = await hudLoop.runCaptureLoop({
-  sky, window: bsgoWindow, count: 10, intervalMs: 2000,
-  outputDirectory: 'C:/Projects/bsgo/logs/hud-reader/new-trial'
-});
-nodeRepl.write(JSON.stringify(hudResult.rows));
-```
-
-The loop uses only `sky.get_window_state`, then exchanges image paths and JSON
-through local files with persistent Python. Starting a child process inside
-Node REPL was unavailable (`spawn EPERM`), so the worker starts through the
-command tool. OCR requests time out after 1.5 seconds; capture is sequential.
-If a cycle exceeds two seconds, it records a miss and starts the next without
-catch-up bursts. A stop marker ends the worker on completion/failure;
-`--max-seconds` bounds it even after capture-tool interruption. No worker from
-the measured trial remains running.
+The worker-driven Node capture loop (`start-worker.ps1`, `capture-loop.mjs`,
+`approach-controller.mjs` and their tests) was removed with the Python reader on 2026-12-13:
+it exchanged image paths with the Python worker. The Wingman dashboard reads the HUD natively.
 
 ## Mining approach integration
+
+> A record of the removed Node approach controller (see above); the dashboard's Approach and
+> Auto-mine routines replaced it.
 
 ### Retained OCR inputs
 
@@ -513,10 +490,7 @@ Abrupt termination of the tool/runtime can bypass JavaScript cleanup.
 Controller event histories were tested against mocked Sky controls (no live
 inputs), including failure cleanup and exact OCR request/response correlation:
 
-```powershell
-$hudNode = 'C:\Users\lmery\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe'
-& $hudNode --test --test-isolation=none tools\hud-reader\controller.test.mjs
-```
+(The controller tests were removed with the controller.)
 
 `--test-isolation=none` avoids child spawning unavailable in this sandbox.
 All 22 controller checks pass, including ignored braking, delayed legitimate
@@ -527,10 +501,7 @@ different real target HP, non-asteroid type, occluded/missing/noisy maximum HP,
 six malformed separator cases and current-HP decrease. The controller regression
 also verifies changed HP, portrait and type remain rejected. Run them with:
 
-```powershell
-& $hudPython tools\hud-reader\test_identity.py
-& $hudPython tools\hud-reader\test_speed.py
-```
+(A Python-only command, removed with the Python reader on 2026-12-13.)
 
 Ten speed test groups cover all five actual moving frames, all ten fraction
 digits and narrow 1 variants, modest brightness/background noise, clipped or

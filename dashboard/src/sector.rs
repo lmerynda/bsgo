@@ -20,7 +20,7 @@ use std::sync::LazyLock;
 pub const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-'";
 
 pub fn font_path() -> PathBuf {
-    crate::repo::root().join("tools").join("offline-bot").join("bsgo_offline").join("sector-font.json")
+    crate::repo::root().join("dashboard").join("assets").join("sector-font.json")
 }
 
 static FONT: LazyLock<Option<ScaledFont>> = LazyLock::new(|| {

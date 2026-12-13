@@ -64,7 +64,13 @@ Waves follow the Python import layers (computed from the import graph from
    `wingman`).
 4. **Top**: `observer_ui` (HTTP), `manual_routines`, `manual_assist_session`,
    `easy_launcher` → `main.rs`. Switch the launcher scripts.
-5. **Remove Python runtime** in its own commit; keep goldens.
+5. **Remove Python runtime** in its own commit; keep goldens. Done: every `.py` file, the
+   parity scripts, `requirements.txt`, the OCR worker (`start-worker.ps1`) and the Node capture
+   loop that talked to it are gone. The pages, calibrations and `data/` moved from
+   `tools/offline-bot/bsgo_offline` to `dashboard/assets`. The Python-only test files with no
+   golden (`test_dock_ui`, `test_modes_ui`, `test_display_bars`, `test_ship_telemetry_ui`) were
+   ported first (`tests/page_ui.rs`, `tests/display_bars.rs`). No Python worker remains: OCR is
+   pure Rust.
 
 Progress and decisions taken during the run are logged in
 `docs/architecture/rust-runtime-migration-log.tsv`.

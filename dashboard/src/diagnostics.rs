@@ -210,8 +210,8 @@ pub fn source_manifest() -> Result<Value, String> {
     for name in names {
         sources.insert(format!("dashboard/src/{name}"), json!(hash(&src.join(&name))?));
     }
-    sources.insert("bsgo_offline/ship-telemetry-calibration.json".into(),
-                   json!(hash(&root.join("tools/offline-bot/bsgo_offline/ship-telemetry-calibration.json"))?));
+    sources.insert("dashboard/assets/ship-telemetry-calibration.json".into(),
+                   json!(hash(&root.join("dashboard/assets/ship-telemetry-calibration.json"))?));
     for name in ["templates.json", "restart-calibration.json", "largehud-calibration.json"] {
         sources.insert(format!("hud-reader/{name}"), json!(hash(&root.join("tools/hud-reader").join(name))?));
     }

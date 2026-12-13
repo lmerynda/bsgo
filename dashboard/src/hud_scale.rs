@@ -411,7 +411,7 @@ pub struct ScaledFont {
 }
 
 pub fn font_path() -> PathBuf {
-    crate::repo::root().join("tools").join("offline-bot").join("bsgo_offline").join("scaled-hud-font.json")
+    crate::repo::root().join("dashboard").join("assets").join("scaled-hud-font.json")
 }
 
 impl ScaledFont {

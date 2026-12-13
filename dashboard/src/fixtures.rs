@@ -1,7 +1,7 @@
 //! Test images, rebuilt from the packed sheets in `tools/test-fixtures`.
 //!
-//! The Rust port of `tools/test-fixtures/restore.py`: the same index, the same output
-//! paths and the same `.restored` stamp, so Python and Rust tests share one restore.
+//! `tools/test-fixtures/index.json` names each image's sheet, box and output path; a
+//! `.restored` stamp keeps one restore per index.
 
 use image::{ImageReader, RgbImage};
 use serde_json::Value;

@@ -123,8 +123,10 @@ fn a_diagnostic_session_leaves_what_python_does() {
     for name in ["schema_version", "mode", "synthetic", "configuration", "retention", "time_domains", "lifecycle", "source_identity"] {
         same(&manifest[name], &want["manifest"][name], name);
     }
-    for name in ["bsgo_offline/ship-telemetry-calibration.json", "hud-reader/templates.json", "hud-reader/restart-calibration.json",
-                 "hud-reader/largehud-calibration.json"] {
+    // The same calibration bytes; Python's key named its old place.
+    assert_eq!(manifest["source_sha256"]["dashboard/assets/ship-telemetry-calibration.json"],
+               want["manifest"]["source_sha256"]["bsgo_offline/ship-telemetry-calibration.json"]);
+    for name in ["hud-reader/templates.json", "hud-reader/restart-calibration.json", "hud-reader/largehud-calibration.json"] {
         assert_eq!(manifest["source_sha256"][name], want["manifest"]["source_sha256"][name], "{name}");
     }
     assert!(manifest["source_sha256"]["dashboard/src/diagnostics.rs"].as_str().is_some_and(|h| h.len() == 64));

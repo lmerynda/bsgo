@@ -1,5 +1,5 @@
-//! The BSGO Wingman dashboard and runtime. One module per former Python module of
-//! `tools/offline-bot/bsgo_offline` (see docs/architecture/rust-runtime-migration.md).
+//! The BSGO Wingman dashboard and runtime. One module per module of the
+//! former Python runtime (see docs/architecture/rust-runtime-migration.md).
 
 pub mod clock;
 pub mod exception;

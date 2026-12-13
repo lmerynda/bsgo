@@ -22,7 +22,7 @@ import java.util.prefs.Preferences
 
 /**
  * The PC side panel: the phone app's screens in a window titled "BSGO Wingman", which the dashboard's
- * dock follower (dock_window.py) finds by that title and keeps beside the game. The dashboard starts
+ * dock follower (dock_window.rs) finds by that title and keeps beside the game. The dashboard starts
  * it with its own address as the one argument.
  */
 fun main(args: Array<String>) {

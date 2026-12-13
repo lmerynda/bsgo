@@ -15,8 +15,8 @@
 //!   (`invalid_mode_request`) where Python would accept them: `NaN`/`Infinity`, numbers beyond
 //!   the float range, integers beyond 64 bits (these become floats), lone surrogate escapes
 //!   and nesting deeper than 128. Run files with such values read as unreadable (`None`).
-//! - Static pages are read on every request from `tools/offline-bot/bsgo_offline`, where
-//!   Python serves them, in the checkout found at run time (`repo::root`).
+//! - Static pages are read on every request from `dashboard/assets` in the checkout found at
+//!   run time (`repo::root`), so a page edit shows on the next load.
 
 use crate::activities::{ActivitySwitch, Client};
 use crate::ammo_restock::{self, RestockSetting};
@@ -54,7 +54,7 @@ const CSP: &str = "default-src 'self'; img-src 'self'; style-src 'self' 'unsafe-
 
 /// The folder Python serves the pages from.
 pub fn asset_dir() -> PathBuf {
-    crate::repo::root().join("tools").join("offline-bot").join("bsgo_offline")
+    crate::repo::root().join("dashboard").join("assets")
 }
 
 /// `observer.html`.

@@ -4,7 +4,7 @@ One Kotlin + Compose app in two shells, both speaking the dashboard's own HTTP A
 
 - `app/`: the Android app (Jetpack Compose), over the tailnet.
 - `desktop/`: the PC side panel (Compose Multiplatform for desktop), on loopback. The dashboard starts
-  it (`tools/offline-bot/bsgo_offline/dock_window.py`, `open_panel`) with its address as the one
+  it (`dashboard/src/dock_window.rs`, `open_panel`) with its address as the one
   argument, and its dock follower keeps the window titled "BSGO Wingman" on the right edge beside the
   game. It replaced the Edge window that showed `dock.html`; that page still serves the browser.
 - `shared/`: everything else, compiled into both: the screens (`WingmanUi.kt`), the panel model

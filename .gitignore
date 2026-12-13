@@ -34,14 +34,14 @@ node_modules/
 
 # No images or captured data in the repository. The app's own runtime images
 # and the packed test fixtures are the only exceptions; tests restore their
-# images from tools/test-fixtures (see restore.py) into these ignored paths.
+# images from tools/test-fixtures (dashboard/src/fixtures.rs) into these ignored paths.
 *.png
 *.jpg
 *.jpeg
 *.bmp
 *.webp
 *.gif
-!/tools/offline-bot/bsgo_offline/data/**
+!/dashboard/assets/data/**
 !/tools/test-fixtures/sheets/*.png
 /test-data/
 /tools/hud-reader/runs/
