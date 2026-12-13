@@ -1,0 +1,217 @@
+//! The outpost: docked or in space, the DOCK button, the hangar, COMMAND and UNDOCK (`station.py`).
+//!
+//! Measured live in 51 Bonamist (2026-11-24, 2560 x 1440 fullscreen, HUD factor 0.865):
+//! - In flight, within ~700 m of the outpost, a DOCK button sits at the top centre.
+//! - Docked, a bar of five red buttons (Hangar, Ship Customization, Item Shop, Ship Repair,
+//!   Dradis Contact) runs along the bottom middle and UNDOCK sits at the top centre. In flight
+//!   the bottom middle is the radar and space: the bar's red share reads 0.68-0.87 docked and
+//!   under 0.06 on 58 flight frames. The galaxy map is red everywhere, so it is ruled out first.
+//! - The hangar panel: ship thumbnails in two rows, the chosen ship's name under its picture,
+//!   COMMAND under that, then "Do you really want to command this ship? Ok / Cancel".
+//! - After a ship change UNDOCK counts down ~29 s; arrival shows "Perform any action to enter
+//!   the sector (will enter sector in 10 seconds)".
+//!
+//! Places are HUD units (pixels / the HUD factor): `CENTRE` from the screen's centre, `TOP` from
+//! its top centre, `BOTTOM` from its bottom centre.
+//!
+//! Not yet ported: `friendly_names` (needs spectris_vision's `_red`, a later wave).
+//! Deviation: anchors are the `Anchor` enum (Python: the strings "CENTRE", "TOP", "BOTTOM").
+
+use crate::galaxy_map::map_shown;
+use crate::np::pairwise_sum_f32;
+use crate::pil::{self, Filter, Plane};
+use crate::pyjson::round_int;
+use image::RgbImage;
+use std::path::{Path, PathBuf};
+
+pub type Point = (i64, i64);
+pub type BoxHud = (i64, i64, i64, i64);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Anchor {
+    Centre,
+    Top,
+    Bottom,
+}
+
+pub const BAR: BoxHud = (-462, -140, 462, -28); // BOTTOM: the station's button bar
+pub const BAR_RED: f64 = 0.5;
+pub const UNDOCK: Point = (0, 91); // TOP
+pub const DOCK: Point = (0, 105); // TOP: the in-flight DOCK button
+pub const DOCK_BOX: BoxHud = (-40, 60, 40, 160); // TOP: the DOCK button's icon and word
+pub const HANGAR: Point = (-630, -89); // BOTTOM
+pub const COMMAND: Point = (-240, 465); // CENTRE
+pub const OK: Point = (-81, 143); // CENTRE: the confirm dialog's Ok
+/// CENTRE: the chosen ship's name atop its description (a hover tooltip covers the one under the picture).
+pub const NAME_BOX: BoxHud = (-988, -541, -555, -506);
+pub const NAME_MATCH: f64 = 0.92; // live: the same name 1.0; "Advanced Spectre" against the Hel 0.77
+/// CENTRE: the two thin red rails of the hangar description's scrollbar, its positive proof (live
+/// 2026-11-29: 0.67-0.73 red on every hangar frame, whichever ship is chosen; 0.0 on the Item Shop,
+/// an upgrade window and the station lobby).
+pub const RAILS: [BoxHud; 2] = [(-476, -486, -472, 440), (-450, -486, -446, 440)];
+pub const RAIL_RED: f64 = 0.5;
+pub const COMMAND_BOX: BoxHud = (-367, 444, -113, 486); // CENTRE: around the COMMAND button
+pub const COMMAND_MATCH: f64 = 0.9; // live: 1.0 when it shows; 0.28 at most for the ship flown now (DONE instead)
+
+/// The hangar's thumbnails, row by row, CENTRE (live: 9 then 6).
+pub fn slots() -> Vec<Point> {
+    let at = |x: f64, y: i64| (round_int((x * 1.7582 - 1280.0) / 0.865), y);
+    [547., 612., 680., 746., 808., 872., 950., 1028., 1112.].iter().map(|&x| at(x, -487))
+        .chain([557., 648., 748., 848., 938., 1042.].iter().map(|&x| at(x, -369))).collect()
+}
+
+fn data() -> PathBuf {
+    crate::fixtures::repo_root().join("tools").join("offline-bot").join("bsgo_offline").join("data")
+}
+
+/// `<ship>.png`: a name crop at HUD factor 1.
+pub fn names() -> PathBuf {
+    data().join("ship-names")
+}
+
+pub fn command_crop() -> PathBuf {
+    data().join("station").join("command.png")
+}
+
+/// A learnt crop (`Image.open(path).convert("L")`), or None when there is none.
+pub fn learnt(path: &Path) -> Option<Plane> {
+    let opened = image::open(path).ok()?;
+    Some(match opened {
+        image::DynamicImage::ImageLuma8(grey) => Plane::from_gray(&grey),
+        other => pil::convert_l(&other.to_rgb8()),
+    })
+}
+
+/// The Pearson correlation of two equal grey crops as numpy forms it in float32; None when the
+/// norm is zero.
+pub fn correlation(known: &Plane, seen: &Plane) -> Option<f64> {
+    let centred = |plane: &Plane| {
+        let values: Vec<f32> = plane.data.iter().map(|&v| v as f32).collect();
+        let mean = pairwise_sum_f32(&values) / values.len() as f32;
+        values.iter().map(|v| v - mean).collect::<Vec<f32>>()
+    };
+    let (a, b) = (centred(known), centred(seen));
+    let square = |v: &[f32]| pairwise_sum_f32(&v.iter().map(|x| x * x).collect::<Vec<f32>>());
+    let norm = (square(&a) * square(&b)).sqrt();
+    if norm == 0.0 {
+        return None;
+    }
+    let cross = pairwise_sum_f32(&a.iter().zip(&b).map(|(x, y)| x * y).collect::<Vec<f32>>());
+    Some((cross / norm) as f64)
+}
+
+/// Whether the chosen hangar ship offers COMMAND (not the ship flown now, which shows DONE).
+pub fn command_offered(image: Option<&RgbImage>, scale: Option<f64>) -> bool {
+    let (Some(image), Some(known)) = (image, learnt(&command_crop())) else { return false };
+    let seen = grey_resized(image, COMMAND_BOX, Anchor::Centre, scale, known.width, known.height);
+    correlation(&known, &seen).is_some_and(|score| score >= COMMAND_MATCH)
+}
+
+pub fn scale_of(image: &RgbImage, scale: Option<f64>) -> f64 {
+    scale.filter(|s| *s != 0.0).unwrap_or(image.height() as f64 / 1665.0)
+}
+
+/// `place` (HUD units from `anchor`) as a pixel.
+pub fn point(image: &RgbImage, place: Point, anchor: Anchor, scale: Option<f64>) -> Point {
+    let s = scale_of(image, scale);
+    let (width, height) = (image.width() as f64, image.height() as f64);
+    let base = match anchor {
+        Anchor::Centre => (width / 2.0, height / 2.0),
+        Anchor::Top => (width / 2.0, 0.0),
+        Anchor::Bottom => (width / 2.0, height),
+    };
+    (round_int(base.0 + place.0 as f64 * s), round_int(base.1 + place.1 as f64 * s))
+}
+
+pub fn crop(image: &RgbImage, area: BoxHud, anchor: Anchor, scale: Option<f64>) -> RgbImage {
+    let (left, top) = point(image, (area.0, area.1), anchor, scale);
+    let (right, bottom) = point(image, (area.2, area.3), anchor, scale);
+    pil::crop(image, left, top, right, bottom)
+}
+
+/// `rgb.mean(axis=2).astype(np.uint8)`: each pixel's channel mean, truncated.
+pub fn channel_mean(rgb: &RgbImage) -> Plane {
+    Plane { width: rgb.width() as usize, height: rgb.height() as usize,
+            data: rgb.pixels().map(|p| ((p[0] as f64 + p[1] as f64 + p[2] as f64) / 3.0) as u8).collect() }
+}
+
+/// A box as grey (channel mean), resized (BICUBIC) to `width` x `height`.
+pub fn grey_resized(image: &RgbImage, area: BoxHud, anchor: Anchor, scale: Option<f64>, width: usize, height: usize) -> Plane {
+    pil::resize(&channel_mean(&crop(image, area, anchor, scale)), width, height, Filter::Bicubic)
+}
+
+pub fn red_share(rgb: &RgbImage) -> f64 {
+    let total = rgb.width() as usize * rgb.height() as usize;
+    if total == 0 {
+        return 0.0;
+    }
+    let red = rgb.pixels().filter(|p| {
+        let (r, g, b) = (p[0] as i16, p[1] as i16, p[2] as i16);
+        r > 90 && r > g + 45 && r > b + 45
+    }).count();
+    red as f64 / total as f64
+}
+
+/// Whether the station's button bar shows (and not the all-red galaxy map).
+pub fn docked(image: Option<&RgbImage>, scale: Option<f64>) -> bool {
+    image.is_some_and(|image| !map_shown(Some(image)) && red_share(&crop(image, BAR, Anchor::Bottom, scale)) >= BAR_RED)
+}
+
+/// Whether the in-flight DOCK button shows at the top centre: its white icon and word (live:
+/// 0.148 of the box white; 0.0 on every flight and map frame without it). White, not only
+/// bright: live 2026-12-02 Hatir's yellow nebula behind the box read 0.07-0.09 over 170 grey,
+/// so a dock was clicked with no button there and the dock failed.
+pub fn dock_offered(image: Option<&RgbImage>, scale: Option<f64>) -> bool {
+    let Some(image) = image else { return false };
+    if docked(Some(image), scale) || map_shown(Some(image)) {
+        return false;
+    }
+    let area = crop(image, DOCK_BOX, Anchor::Top, scale);
+    let total = area.width() as usize * area.height() as usize;
+    let white = area.pixels().filter(|p| {
+        let (high, low) = (p[0].max(p[1]).max(p[2]), p[0].min(p[1]).min(p[2]));
+        (p[0] as f64 + p[1] as f64 + p[2] as f64) / 3.0 > 170.0 && high - low < 40
+    }).count();
+    total > 0 && white as f64 / total as f64 >= 0.04
+}
+
+/// The chosen ship's name, grey, resized to HUD factor 1.
+pub fn name_crop(image: &RgbImage, scale: Option<f64>) -> Plane {
+    grey_resized(image, NAME_BOX, Anchor::Centre, scale, (NAME_BOX.2 - NAME_BOX.0) as usize, (NAME_BOX.3 - NAME_BOX.1) as usize)
+}
+
+/// The share of a grey plane over `level`.
+pub fn share_over(plane: &Plane, level: u8) -> f64 {
+    if plane.data.is_empty() {
+        return f64::NAN;
+    }
+    plane.data.iter().filter(|&&v| v > level).count() as f64 / plane.data.len() as f64
+}
+
+/// Whether the hangar panel shows: a ship's name atop its description (live: 0.019-0.095 of
+/// the box over 180 grey open, 0.0 closed). The Hangar button toggles it: click only when shut.
+/// The Item Shop also lights that box (live 2026-11-29: the ship change took it for the hangar and
+/// clicked the thumbnails' places on it, one an UPGRADE button), so it must be shut, and the
+/// hangar's own scrollbar rails must show.
+pub fn hangar_open(image: Option<&RgbImage>, scale: Option<f64>) -> bool {
+    let Some(image) = image else { return false };
+    if crate::gear::shop_open(Some(image), scale, &crate::gear::crops()) || share_over(&name_crop(image, scale), 180) < 0.01 {
+        return false;
+    }
+    RAILS.iter().all(|rail| red_share(&crop(image, *rail, Anchor::Centre, scale)) >= RAIL_RED)
+}
+
+/// How well the chosen ship's name matches `ship`'s learnt crop (-1..1); None unlearnt.
+pub fn name_score(image: &RgbImage, ship: &str, scale: Option<f64>, names: &Path) -> Option<f64> {
+    let known = learnt(&names.join(format!("{}.png", ship.to_lowercase())))?;
+    let seen = name_crop(image, scale);
+    if (known.width, known.height) != (seen.width, seen.height) {
+        return None;
+    }
+    Some(correlation(&known, &seen).unwrap_or(0.0))
+}
+
+pub fn learn_name(image: &RgbImage, ship: &str, scale: Option<f64>, names: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(names)?;
+    name_crop(image, scale).to_gray().save(names.join(format!("{}.png", ship.to_lowercase()))).map_err(std::io::Error::other)
+}

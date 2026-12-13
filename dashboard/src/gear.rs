@@ -17,11 +17,21 @@
 //!
 //! Places are HUD units (station.point): CENTRE from the screen centre, BOTTOM from its bottom centre.
 //!
-//! Deviation: Python's dict constants are ordered slices of pairs; `parse_ops` treats a slot or
+//! Not yet ported: the steps that click (open_hold_weapons, choose_type, clear_slots, fill_slots,
+//! install, uninstall, GearChange): they run on program.run_program, which needs combat_log and
+//! sector (a later wave).
+//!
+//! Deviation: Python's dict constants are ordered slices of pairs; an unknown ship or slot in
+//! slot_point/slot_filled/slot_icon is None (Python: KeyError); `parse_ops` treats a slot or
 //! type that is not a string as unknown (Python raised TypeError for a list or dict there).
 
 use crate::exception::Exception;
+use crate::pil::{self, Filter, Plane};
+use crate::pyjson::round_int;
+use crate::station::{self, Anchor};
+use image::RgbImage;
 use serde_json::Value;
+use std::path::{Path, PathBuf};
 
 pub type Point = (i64, i64);
 
@@ -49,6 +59,172 @@ pub const SLOTS: &[(&str, &[(&str, Point)])] = &[
 /// `SLOTS[ship]`.
 pub fn slots(ship: &str) -> Option<&'static [(&'static str, Point)]> {
     SLOTS.iter().find(|(name, _)| *name == ship).map(|(_, slots)| *slots)
+}
+
+pub const ITEM_SHOP: Point = (0, -127); // BOTTOM: the station bar's Item Shop
+pub const TABS: &[(&str, Point)] = &[("store", (-761, -530)), ("hold", (-525, -530)), ("locker", (-301, -530))]; // CENTRE
+pub const WEAPONS: Point = (-990, -149); // CENTRE: the category column's Weapons icon
+pub const FIRST_ROW: Point = (-880, -428); // CENTRE: the first hold row's item icon
+pub const ROW_PITCH: i64 = 188; // HUD units between rows
+pub const HOLD_DROP: Point = (-555, 35); // CENTRE: an empty part of the hold list (a slot dragged here uninstalls)
+pub const OFF_MENU: Point = (-324, 324); // CENTRE: an empty part of the list, clear of the Weapons submenu
+pub const REST: Point = (-1364, -659); // CENTRE: outside the shop panel, where no tooltip shows
+pub const APPROACH: Point = (-98, -32); // HUD units from a button: where the mouse comes in from
+pub const CONFIRM: Point = (-110, 287); // CENTRE: INSTALL / UNINSTALL in their dialogs
+pub const CANCEL: Point = (110, 287); // CENTRE
+/// The shop is told by words that never change: the STORE and LOCKER tab words and the SELL ALL
+/// JUNK ITEMS button. Live 2026-11-29 the whole tab bar did not do: HOLD (181/200) went onto one
+/// line, the shop passed for shut, and the ship change clicked its hangar thumbnails on it.
+pub const SHOP_WORDS: &[(&str, BoxHud)] = &[("store", (-824, -545, -697, -515)), ("locker", (-372, -545, -229, -515)),
+                                            ("junk", (-902, 457, -555, 526))];
+pub const TITLE_BOX: BoxHud = (-208, -381, 208, -341); // CENTRE: a dialog's title line
+pub const TYPE_LINE: BoxHud = (-110, -9, 110, 9); // around a submenu line: its word (live 0.08-0.25 shown, 0.0 not)
+pub const SLOT_LABEL: BoxHud = (-69, 52, 69, 81); // from a slot: the UPGRADE label a filled slot has under it
+pub const ROW_NAME: BoxHud = (46, -40, 671, -23); // from a row's icon: its name line
+pub const ICON: i64 = 28; // HUD units: half an item icon (slot hex or hold row)
+pub const ICON_SEARCH: i64 = 46; // HUD units: half the area an icon is looked for in
+pub const ICON_MATCH: f64 = 0.8; // live: the same item 0.88-0.97 slot against row, another 0.36 at most
+pub const BRIGHT: f64 = 0.03; // live: a label or name 0.095-0.21 of its box over 170, an empty one 0.0
+pub const MATCH: f64 = 0.9;
+
+/// What each ship carries where, by weapon type, in fill order: the setup a gear move restores.
+pub const LOADOUTS: &[(&str, &[(&str, &[&str])])] = &[
+    ("Hel", &[("Mining", &["W1", "W2", "W3", "W4", "W5", "W8", "W6", "W7"])]),
+    ("Nidhogg", &[("Missile launchers", &["W1", "W2", "W3"]), ("Cannons", &["W4", "W5", "W6", "W7", "W8"])]),
+    // The user, 2026-11-29: three launchers all on the left side (flight HUD slots 1-3).
+    ("Jormung", &[("Missile launchers", &["W7", "W4", "W2"]), ("Cannons", &["W1", "W3", "W5", "W6", "W8"])]),
+];
+
+/// Diagram slot -> flight HUD slot. The Jormung's, live 2026-11-29: launchers fitted in W1-W3 came up
+/// in HUD 3, 4, 6 and guns in W4-W8 in 1, 2, 5, 7, 8; which of each pair is left (W2 3 / W3 6, W4 2 /
+/// W5 7) follows the left view, and W7 1 / W8 8 is inferred from it, not yet seen on its own.
+pub const HUD_SLOTS: &[(&str, &[(&str, i64)])] = &[
+    ("Jormung", &[("W1", 4), ("W2", 3), ("W3", 6), ("W4", 2), ("W5", 7), ("W6", 5), ("W7", 1), ("W8", 8)]),
+];
+
+pub type BoxHud = (i64, i64, i64, i64);
+
+/// tabs.png, install.png, uninstall.png at HUD factor 1.
+pub fn crops() -> PathBuf {
+    crate::fixtures::repo_root().join("tools").join("offline-bot").join("bsgo_offline").join("data").join("gear")
+}
+
+/// A box as grey at HUD factor 1, so a crop learnt at one size matches at another.
+fn grey(image: &RgbImage, area: BoxHud, scale: Option<f64>) -> Plane {
+    station::grey_resized(image, area, Anchor::Centre, scale, (area.2 - area.0) as usize, (area.3 - area.1) as usize)
+}
+
+fn score(image: Option<&RgbImage>, area: BoxHud, name: &str, scale: Option<f64>, crops: &Path) -> Option<f64> {
+    let image = image?;
+    let known = station::learnt(&crops.join(format!("{name}.png")))?;
+    let seen = grey(image, area, scale);
+    if (known.width, known.height) != (seen.width, seen.height) {
+        return None;
+    }
+    Some(station::correlation(&known, &seen).unwrap_or(0.0))
+}
+
+/// Keep `name`'s crop (a SHOP_WORDS name, install, uninstall) from a frame that shows it.
+pub fn learn(image: &RgbImage, name: &str, scale: Option<f64>, crops: &Path) -> std::io::Result<()> {
+    let area = SHOP_WORDS.iter().find(|(word, _)| *word == name).map_or(TITLE_BOX, |(_, area)| *area);
+    std::fs::create_dir_all(crops)?;
+    grey(image, area, scale).to_gray().save(crops.join(format!("{name}.png"))).map_err(std::io::Error::other)
+}
+
+/// Whether the Item Shop shows: two of its three fixed words (a tooltip may cover one).
+pub fn shop_open(image: Option<&RgbImage>, scale: Option<f64>, crops: &Path) -> bool {
+    SHOP_WORDS.iter().filter(|(name, area)| score(image, *area, name, scale, crops).is_some_and(|s| s >= MATCH)).count() >= 2
+}
+
+/// "install", "uninstall" or None: which confirm dialog shows.
+pub fn dialog(image: Option<&RgbImage>, scale: Option<f64>, crops: &Path) -> Option<&'static str> {
+    let scores = ["install", "uninstall"].map(|name| (name, score(image, TITLE_BOX, name, scale, crops)));
+    // Python's max(): the first of equal keys.
+    let mut best = scores[0];
+    if scores[1].1.unwrap_or(-2.0) > best.1.unwrap_or(-2.0) {
+        best = scores[1];
+    }
+    best.1.filter(|s| *s >= MATCH).map(|_| best.0)
+}
+
+pub fn row_point(image: &RgbImage, row: i64, scale: Option<f64>) -> Point {
+    station::point(image, (FIRST_ROW.0, FIRST_ROW.1 + row * ROW_PITCH), Anchor::Centre, scale)
+}
+
+/// None for a ship or slot with no diagram measured (Python: KeyError).
+pub fn slot_point(image: &RgbImage, ship: &str, slot: &str, scale: Option<f64>) -> Option<Point> {
+    let place = slots(ship)?.iter().find(|(name, _)| *name == slot)?.1;
+    Some(station::point(image, place, Anchor::Centre, scale))
+}
+
+/// The share of `area` (HUD units from the pixel `centre`) whose darkest channel is over 170.
+pub fn bright(image: &RgbImage, centre: Point, area: BoxHud) -> f64 {
+    let s = station::scale_of(image, None);
+    let at = |base: i64, offset: i64| round_int(base as f64 + offset as f64 * s);
+    let rgb = pil::crop(image, at(centre.0, area.0), at(centre.1, area.1), at(centre.0, area.2), at(centre.1, area.3));
+    let total = rgb.width() as usize * rgb.height() as usize;
+    if total == 0 {
+        return 0.0;
+    }
+    rgb.pixels().filter(|p| p[0].min(p[1]).min(p[2]) > 170).count() as f64 / total as f64
+}
+
+/// Whether `slot` holds an item (its UPGRADE label shows under it).
+pub fn slot_filled(image: &RgbImage, ship_name: &str, slot: &str) -> Option<bool> {
+    Some(bright(image, slot_point(image, ship_name, slot, None)?, SLOT_LABEL) >= BRIGHT)
+}
+
+/// Whether the hold list has an item on `row` (its name line).
+pub fn row_present(image: &RgbImage, row: i64) -> bool {
+    bright(image, row_point(image, row, None), ROW_NAME) >= BRIGHT
+}
+
+fn patch(image: &RgbImage, centre: Point, half: i64) -> RgbImage {
+    let r = round_int(half as f64 * station::scale_of(image, None));
+    pil::crop(image, centre.0 - r, centre.1 - r, centre.0 + r, centre.1 + r)
+}
+
+/// The item icon in `slot`, as an image at HUD factor 1 (to be found again in the hold).
+pub fn slot_icon(image: &RgbImage, ship_name: &str, slot: &str) -> Option<RgbImage> {
+    let size = (2 * ICON) as usize;
+    Some(pil::resize_rgb(&patch(image, slot_point(image, ship_name, slot, None)?, ICON), size, size, Filter::Bicubic))
+}
+
+/// How well hold row `row`'s icon matches `icon` (slot_icon): the best aligned colour match.
+pub fn icon_score(image: &RgbImage, row: i64, icon: &RgbImage) -> f64 {
+    let s = station::scale_of(image, None);
+    let side = round_int(2.0 * ICON as f64 * s).max(1) as usize;
+    let template = pil::resize_rgb(icon, side, side, Filter::Bicubic);
+    let area = patch(image, row_point(image, row, None), ICON_SEARCH);
+    let (width, height) = (area.width() as usize, area.height() as usize);
+    if width < side || height < side {
+        return -1.0;
+    }
+    let floats = |image: &RgbImage| image.as_raw().iter().map(|&v| v as f32).collect::<Vec<f32>>();
+    crate::cv::match_template_ccoeff_normed(&floats(&area), width, height, &floats(&template), side, side, 3)
+        .into_iter().fold(f64::NEG_INFINITY, f64::max)
+}
+
+/// (row, icon file) of the best match between the hold's rows and the carried icons, or None.
+pub fn carried_row(image: &RgbImage, carried: &Path) -> Option<(i64, PathBuf)> {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(carried).ok()?.filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "png")).collect();
+    paths.sort();
+    let mut best: Option<(f64, i64, PathBuf)> = None;
+    for path in paths {
+        let Ok(opened) = image::open(&path) else { continue };
+        let icon = opened.to_rgb8();
+        for row in 0..5 {
+            if !row_present(image, row) {
+                break;
+            }
+            let score = icon_score(image, row, &icon);
+            if score >= ICON_MATCH && best.as_ref().is_none_or(|b| score > b.0) {
+                best = Some((score, row, path.clone()));
+            }
+        }
+    }
+    best.map(|(_, row, path)| (row, path))
 }
 
 fn has_slot(ship: &str, slot: Option<&Value>) -> bool {
