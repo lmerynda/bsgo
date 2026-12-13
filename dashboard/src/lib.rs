@@ -35,3 +35,5 @@ pub mod readiness;
 pub mod scan_catalog;
 pub mod tracking;
 pub mod trace;
+pub mod replay;
+pub mod sync;

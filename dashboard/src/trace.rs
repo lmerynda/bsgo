@@ -107,8 +107,7 @@ impl TraceJournal {
             }
         }
         fs::create_dir_all(directory).map_err(os_error)?;
-        let directory = fs::canonicalize(directory).map_err(os_error)?;
-        let directory = strip_verbatim(directory);
+        let directory = resolved(directory).map_err(os_error)?;
         let config = Config { directory: directory.clone(), run_id: random_hex_id(), queue_capacity, package_capacity, max_file_bytes };
         let shared = Arc::new(Shared { state: Mutex::new(State::default()), wake: Condvar::new(), done: Condvar::new() });
         let thread = {
@@ -187,8 +186,13 @@ impl Drop for TraceJournal {
     }
 }
 
-/// `Path.resolve()` spelling: no `\\?\` prefix.
+/// `Path.resolve()` of an existing path, spelled as Python does.
+pub(crate) fn resolved(path: &Path) -> std::io::Result<PathBuf> {
+    fs::canonicalize(path).map(strip_verbatim)
+}
+
 fn strip_verbatim(path: PathBuf) -> PathBuf {
+    // `Path.resolve()` never shows the verbatim prefix canonicalize adds.
     let text = path.to_string_lossy();
     if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
         PathBuf::from(format!(r"\\{rest}"))
