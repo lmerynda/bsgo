@@ -286,14 +286,11 @@ fn close_map_presses_n_only_while_the_galaxy_map_shows() {
 }
 
 #[test]
-fn only_ported_routines_are_offered() {
+fn visible_scans_need_a_16_by_9_client_of_at_least_2560_and_five_second_checks() {
     let (factory, _) = key_dispatchers();
     let runner = routines(factory.clone(), blank(), Map::new());
     assert!(runner.supports("visible_scan"));
-    for name in ["npc_fight", "ship_change", "travel", "ui_probe", "gear_change", "auto_mine", "spectris_farm"] {
-        assert!(!runner.supports(name), "{name}");
-    }
-    assert!(!runner.has("bring_game_forward"));
+    assert!(!runner.supports("find_rocks"));
     let mut small = RoutinesOptions::<StillSource>::new(factory.clone(), PROFILE, "42:17", (1920, 1200));
     small.scope = "synthetic".into();
     assert!(!GuardedManualRoutines::new(small).unwrap().supports("visible_scan"), "not 16:9");
@@ -306,16 +303,16 @@ fn only_ported_routines_are_offered() {
 }
 
 #[test]
-fn an_unported_routine_is_refused_and_its_stop_recorded() {
+fn auto_mine_is_refused_until_mining_is_ported_and_its_stop_recorded() {
     let directory = scratch();
     let (factory, made) = key_dispatchers();
     let runner = routines(factory, blank(), Map::new());
     let s = session(&directory.0, None, json!({}));
-    let refused = runner.run("npc_fight", s.args).unwrap_err();
-    assert_eq!(refused.described(), "NotImplementedError: routine_not_ported: npc_fight");
+    let refused = runner.run("auto_mine", s.args).unwrap_err();
+    assert_eq!(refused.described(), "NotImplementedError: routine_not_ported: auto_mine");
     assert!(made.lock().unwrap().is_empty(), "no dispatcher, no input");
     assert_eq!(stop_json(&directory.0), json!({"stop": "auto", "stopped_by": null,
-        "cause": "NotImplementedError: routine_not_ported: npc_fight", "reason": "NotImplementedError: routine_not_ported: npc_fight"}));
+        "cause": "NotImplementedError: routine_not_ported: auto_mine", "reason": "NotImplementedError: routine_not_ported: auto_mine"}));
 }
 
 #[test]

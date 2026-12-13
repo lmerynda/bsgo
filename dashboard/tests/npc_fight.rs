@@ -1,8 +1,8 @@
 //! test_npc_fight.py: the squad fight loop with a fake dispatcher; no native window or game calls.
 //!
 //! Targets come from squadmates' target buttons; G and F stay on while a target lives, read
-//! back off the weapon slots' outline (faked by `Scene::slot_states`). Not here:
-//! test_a_stop_after_guns_on_still_delivers_the_off_press (needs manual_routines, wave 4); the
+//! back off the weapon slots' outline (faked by `Scene::slot_states`). Elsewhere:
+//! test_a_stop_after_guns_on_still_delivers_the_off_press is in tests/manual_routines_programs.rs; the
 //! two controller cases are in tests/manual_assist.rs.
 
 #[path = "support/key_dispatcher.rs"]
