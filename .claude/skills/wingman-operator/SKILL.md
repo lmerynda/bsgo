@@ -16,7 +16,7 @@ Run `W incidents --wait 0` in the background (Bash `run_in_background`, or a Mon
 ## Handle an incident
 
 1. **Claim** within 3 minutes of the run's end: `W incident claim <id>`. An unclaimed incident expires and the run stays ended, with the ship stopped.
-2. **Look**: `W log --why --run <run_id>`, `W status`, `W shot <png>` (keep shots in the scratchpad), and the run's folder under `logs/mining/live-*/<run_id>/` (`stop.json`, `moves/report.json` decisions, `view-*/visible-scan.json`, frames).
+2. **Look**: who started the run, from the `start_requested` event just before its `run_arming` in `logs/mining/dashboard-launcher/events/` (`source`: panel switch, phone, a hotkey, cli; a run you or a script of yours started is yours to explain). `W log --why --run <run_id>`, `W status`, `W shot <png>` (keep shots in the scratchpad), and the run's folder under `logs/mining/live-*/<run_id>/` (`stop.json`, `moves/report.json` decisions, `view-*/visible-scan.json`, frames).
 3. **Act**:
    - The game is in a state Wingman's commands fix (a map open, ship drifting): `W closemap`, `W ship stop`, `W fit`.
    - The ship needs a new spot: start the routine again. scan_field turns and moves by itself.
@@ -25,6 +25,8 @@ Run `W incidents --wait 0` in the background (Bash `run_in_background`, or a Mon
 5. **Resolve**: `W incident resolve <id> --note "cause; what you did; started again or not"`.
 
 ## Rules
+
+- Never leave a loop of your own that starts routines (a keep-alive) running when a test ends or the user says stop; kill it and check it is gone. On 2026-12-13 a forgotten keep-alive started 193 runs while the user played, and they read as the user's.
 
 - The user may be playing. Before any input, check `W status`: if another routine runs or the user stopped one (stop by hand), leave the game alone.
 - Wingman's own routines decide clicks and keys. You do not drive the game by hand except `ship stop`.

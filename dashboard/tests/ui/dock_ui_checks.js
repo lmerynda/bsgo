@@ -94,7 +94,7 @@ const scenarios={
     assert.equal(small('spectris_farm'),'Ready · Drones');
     posts.length=0;await click('k-spectris_farm');
     const start=posts.find(row=>row.body.action==='start');
-    assert.deepEqual(start.body,{action:'start',routine:'spectris_farm',request:{targets:['Drones']}});
+    assert.deepEqual(start.body,{action:'start',routine:'spectris_farm',source:'panel switch',request:{targets:['Drones']}});
     const loop={step:'target',engaged:{target:'platform'},hp:900,counts:{platforms:3,drones:1,clicks:12},
       limits:{platform_hp:1250,drone_max_hp:1000},decisions:[{at:1,kind:'platform_down'},
       {at:2,kind:'platform_fired',max_hp:1250,distance:2617}]};
@@ -118,7 +118,7 @@ const scenarios={
     assert.equal(small('spectris_farm'),'Ready · blue NPCs, any HP');
     assert.equal(status().line,'Press F9 to start Gemino farm.');
     await press('scan_view');
-    assert.deepEqual(posts.at(-1),{url:'/api/manual-actions',body:{action:'start',routine:'spectris_farm',
+    assert.deepEqual(posts.at(-1),{url:'/api/manual-actions',body:{action:'start',routine:'spectris_farm',source:'F9',
       request:{targets:['Drones'],prey:'blue',max_hp:1000000}}});
     // Live: a Gemino run arming (no loop yet, the last run's result Spectris) flipped the panel to
     // Spectris farm, and the next F9 started a Spectris run.
@@ -142,7 +142,7 @@ const scenarios={
     assert.equal(small('spectris_farm'),'Ready · platform, drones under 2,000 HP');
     assert.equal(status().line,'Press F9 to start Bonamist farm.');
     await press('scan_view');
-    assert.deepEqual(posts.at(-1),{url:'/api/manual-actions',body:{action:'start',routine:'spectris_farm',
+    assert.deepEqual(posts.at(-1),{url:'/api/manual-actions',body:{action:'start',routine:'spectris_farm',source:'F9',
       request:{targets:['Platforms','Drones'],prey:'yellow',max_hp:2000,platform_hp:4250}}});
     // A panel reloaded during a Bonamist run comes up in Bonamist farm; a plain Spectris run does not.
     await click('m-mining');
@@ -171,7 +171,7 @@ const scenarios={
     assert.equal(starts().length,0);assert.match(status().notice,/^F10 is an asteroid-mining key/);
     await press('scan_view');
     assert.deepEqual(posts.slice(-2),[{url:'/api/dock',body:{action:'claim_hotkey',sequence:S.dock.hotkeys.sequence}},
-      {url:'/api/manual-actions',body:{action:'start',routine:'spectris_farm',request:{targets:['Platforms','Drones']}}}]);
+      {url:'/api/manual-actions',body:{action:'start',routine:'spectris_farm',source:'F9',request:{targets:['Platforms','Drones']}}}]);
     // While it runs the other modes are locked, and F9 stops it.
     S.actions=farm({active:true,state:'active'});await poll();
     assert.equal(el('m-mining').disabled,true);assert.equal(el('m-npc').disabled,true);assert.equal(el('m-spectris').disabled,false);
@@ -279,7 +279,7 @@ const scenarios={
     await click('m-npc');
     assert.equal(small('npc_fight'),'Ready');
     await click('k-npc_fight');
-    assert.deepEqual(posts.at(-1),{url:'/api/manual-actions',body:{action:'start',routine:'npc_fight',request:{}}});
+    assert.deepEqual(posts.at(-1),{url:'/api/manual-actions',body:{action:'start',routine:'npc_fight',source:'panel switch',request:{}}});
     // Any other size keeps offering the exact Wingman size, also once calibrated.
     S.actions=readyActions();startup.game.client_size=[3229,1828];await poll();
     assert.equal(el('sizehint').hidden,false);assert.match(el('sizetext').textContent,/3229 × 1828/);
@@ -294,7 +294,7 @@ const scenarios={
     const s=status();assert.equal(s.title,'Ready');assert.equal(s.act,null);assert.match(s.line,/F11 to auto-scan/);
     assert.equal(small('auto_scan'),'Ready');
     await click('k-auto_scan');
-    assert.deepEqual(posts,[{url:'/api/manual-actions',body:{action:'start',routine:'auto_scan_selected',
+    assert.deepEqual(posts,[{url:'/api/manual-actions',body:{action:'start',routine:'auto_scan_selected',source:'panel switch',
         request:{assessment_token:'tgt-1',supervisor_assessment:{safe_stopped_scene:true}}}}]);
     // A refused start shows the server's reason on the switch's notice.
     posts.length=0;S.replies.start={accepted:false,reason:'input_owner_busy'};
@@ -357,7 +357,7 @@ const scenarios={
     // F9 in NPC mode is Auto-fight: claimed, then started with no scene token.
     await press('scan_view');
     assert.deepEqual(posts.slice(-2),[{url:'/api/dock',body:{action:'claim_hotkey',sequence:S.dock.hotkeys.sequence}},
-      {url:'/api/manual-actions',body:{action:'start',routine:'npc_fight',request:{}}}]);
+      {url:'/api/manual-actions',body:{action:'start',routine:'npc_fight',source:'F9',request:{}}}]);
     assert.equal(status().notice,'Auto-fight on.');
     // While running, Asteroids is locked and F9 stops it.
     S.actions=readyActions({ownership:{owner:'npc_fight',state:'active'},routines:{...readyActions().routines,
@@ -438,11 +438,11 @@ const scenarios={
     await boot(connected(),readyActions());
     assert.equal(small('scan_view'),'Ready');assert.ok(el('k-scan_view').classes.has('ready'));
     await click('k-scan_view');
-    assert.deepEqual(starts(),[{url:'/api/manual-actions',body:{action:'start',routine:'scan_nearby_unscanned',
+    assert.deepEqual(starts(),[{url:'/api/manual-actions',body:{action:'start',routine:'scan_nearby_unscanned',source:'panel switch',
       request:{assessment_token:'vis-1',supervisor_assessment:{safe_stopped_scene:true}}}}]);
     // Auto-scan binds the target assessment token.
     await click('k-auto_scan');
-    assert.deepEqual(starts()[1].body,{action:'start',routine:'auto_scan_selected',
+    assert.deepEqual(starts()[1].body,{action:'start',routine:'auto_scan_selected',source:'panel switch',
       request:{assessment_token:'tgt-1',supervisor_assessment:{safe_stopped_scene:true}}});
     // A refused start reports why.
     S.replies.start={accepted:false,reason:'image_stale'};await click('k-scan_view');
@@ -460,7 +460,7 @@ const scenarios={
     S.actions=readyActions();await poll();
     assert.equal(small('approach'),'Ready');
     await click('k-approach');
-    assert.deepEqual(starts(),[{url:'/api/manual-actions',body:{action:'start',routine:'approach_current_target',
+    assert.deepEqual(starts(),[{url:'/api/manual-actions',body:{action:'start',routine:'approach_current_target',source:'panel switch',
       request:{assessment_token:'tgt-1',supervisor_assessment:{clear_corridor:true,aligned_heading:true,safe_stopped_scene:true,flight_point:true}}}}]);
     for(const id of ['c-safe','c-corridor','c-heading','c-point'])assert.equal(el(id).checked,false,id);
   },

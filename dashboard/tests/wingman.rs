@@ -74,8 +74,8 @@ fn a_farm_preset_starts_spectris_farm_with_its_targets_prey_and_hp_limit() {
     let posted: Vec<Value> = seen.lock().unwrap().iter().filter(|r| r.0 == "POST").map(|r| r.2.clone()).collect();
     assert_eq!(posted, [
         json!({"action": "start", "routine": "spectris_farm",
-               "request": {"targets": ["Platforms", "Drones"], "prey": "yellow", "max_hp": 2000, "platform_hp": 4250}}),
-        json!({"action": "start", "routine": "spectris_farm", "request": {"targets": ["Drones"], "prey": "yellow", "max_hp": 1000000}}),
+               "request": {"targets": ["Platforms", "Drones"], "prey": "yellow", "max_hp": 2000, "platform_hp": 4250}, "source": "cli"}),
+        json!({"action": "start", "routine": "spectris_farm", "request": {"targets": ["Drones"], "prey": "yellow", "max_hp": 1000000}, "source": "cli"}),
     ]);
 }
 
@@ -102,7 +102,7 @@ fn a_scan_needs_a_fresh_still_scene_token_and_sends_its_checks() {
     wingman.start("approach_current_target", &Start::default()).unwrap();
     let posted: Vec<Value> = seen.lock().unwrap().iter().filter(|r| r.0 == "POST").map(|r| r.2.clone()).collect();
     assert_eq!(posted, [json!({"action": "start", "routine": "approach_current_target", "request": {"assessment_token": "t1",
-        "supervisor_assessment": {"clear_corridor": true, "aligned_heading": true, "safe_stopped_scene": true, "flight_point": true}}})]);
+        "supervisor_assessment": {"clear_corridor": true, "aligned_heading": true, "safe_stopped_scene": true, "flight_point": true}}, "source": "cli"})]);
 }
 
 #[test]

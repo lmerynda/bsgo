@@ -255,6 +255,8 @@
 const $=id=>document.getElementById(id);
 const remoteDock=globalThis.location?.protocol==='https:';
 if(remoteDock) document.body.classList.add('remote');
+// Who started a routine, for the run's record: the hotkey pressed, else the phone or the panel.
+const startSource=(source,action)=>source==='hotkey'?(action==='npc'?'F9':$('k-'+action)?.querySelector('kbd')?.textContent||'hotkey'):remoteDock?'phone':'panel switch';
 const ROUTINE={scan_view:'scan_nearby_unscanned',approach:'approach_current_target',auto_scan:'auto_scan_selected',scan_field:'scan_field',auto_mine:'auto_mine',spectris_farm:'spectris_farm'};
 // Scan this view and Scan run are armed by a still view, the others by the selected target.
 const VISIBLE=['scan_nearby_unscanned','scan_field'];
@@ -487,7 +489,7 @@ async function trigger(action,source){
     if(!bound){ notice(prefix+'Waiting for a still view. Stop the ship.'); return; }
     const request=name==='spectris_farm'?(FARM_REQUEST[mode]||{targets:farmChoice()}):name==='auto_mine'?{resources:mineChoice()}:TOKENLESS.includes(name)?{}
       :{assessment_token:bound.token,supervisor_assessment};
-    const d=await post('/api/manual-actions',{action:'start',routine:name,request});
+    const d=await post('/api/manual-actions',{action:'start',routine:name,request,source:startSource(source,action)});
     if(d.accepted) lastActive=name;
     notice(d.accepted?`${LABEL[name]}.`:human(d.reason||d.error));
   } catch { notice(remoteDock?'Start request did not get an answer. Tap Stop everything if needed.':'Start request did not get an answer. Use F8 if anything may be moving.'); }
@@ -707,7 +709,7 @@ async function npcTrigger(source){
   try {
     if(ready.running){ const d=await post('/api/manual-actions',{action:'stop',routine:'npc_fight',source:source==='hotkey'?'F9':'panel switch'}); notice(d.accepted?'Stopping Auto-fight.':human(d.reason||d.error)); }
     else if(!ready.ok) notice(`${source==='hotkey'?'F9: ':''}${ready.why}`);
-    else { const d=await post('/api/manual-actions',{action:'start',routine:'npc_fight',request:{}});
+    else { const d=await post('/api/manual-actions',{action:'start',routine:'npc_fight',request:{},source:startSource(source,'npc')});
       if(d.accepted) lastActive='npc_fight';
       notice(d.accepted?'Auto-fight on.':human(d.reason||d.error)); }
   } catch { notice(remoteDock?'No answer from the app. Tap Stop everything if needed.':'No answer from the app. Use F8 if anything may be running.'); }

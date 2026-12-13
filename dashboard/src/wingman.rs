@@ -382,7 +382,7 @@ impl Wingman {
                 }
                 _ => {}
             }
-            return self.post("/api/manual-actions", &json!({"action": "start", "routine": routine, "request": request}));
+            return self.post("/api/manual-actions", &json!({"action": "start", "routine": routine, "request": request, "source": "cli"}));
         }
         let context_key = if ["scan_nearby_unscanned", "scan_field"].contains(&routine) { "visible_assessment_context" } else { "assessment_context" };
         let context = or_empty(get(&a, context_key));
@@ -397,7 +397,7 @@ impl Wingman {
         if let Some(resources) = args.resources.as_ref().filter(|r| !r.is_empty()) {
             request["resources"] = json!(resources);
         }
-        self.post("/api/manual-actions", &json!({"action": "start", "routine": routine, "request": request}))
+        self.post("/api/manual-actions", &json!({"action": "start", "routine": routine, "request": request, "source": "cli"}))
     }
 
     pub fn stop_routine(&self, routine: &str) -> Result<Value, Exception> {

@@ -1518,6 +1518,9 @@ impl Observer {
         let routine = py::or_empty(dict_get(&routines, name)?);
         let refused = |reason: Value| Ok(Some(json!({"accepted": false, "reason": reason, "state": current.clone()})));
         if action == "start" {
+            // Who asked ("panel switch", "phone", "F11", "cli"), so a run, or a refused start, can be traced to it.
+            let source = data.get("source").and_then(Value::as_str).map(|s| s.chars().take(40).collect::<String>());
+            crate::event_log::emit("controller", "start_requested", None, json!({"routine": name, "source": source}));
             if dict_get(&current, "actual_mode")? != &json!("manual") || truthy(dict_get(&current, "mode_pending")?) {
                 return refused(json!("manual_mode_required"));
             }
