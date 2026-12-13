@@ -13,7 +13,7 @@
 
 use crate::event_log;
 use crate::exception::Exception;
-use crate::native_input::DeliveryRecord;
+use crate::input::ActionRecord;
 use crate::pyjson::{self, float};
 use crate::selected_scan_toggle::{ScanToggleDecision, SelectedScanToggle};
 use crate::state::Snapshot;
@@ -281,8 +281,8 @@ pub type TrackProvider = Arc<dyn Fn(&Snapshot) -> Result<Option<SelectionTrack>,
 pub type RunEnd = Arc<dyn Fn(Value) + Send + Sync>;
 
 /// The keyword arguments Python's controller passed its runner.
-/// Called with each delivery of a run and its outcome.
-pub type OnDelivery = Arc<dyn Fn(Option<&DeliveryRecord>, &str) + Send + Sync>;
+/// Called with each delivered request of a run (the requested record, as Python passed it) and its outcome.
+pub type OnDelivery = Arc<dyn Fn(&ActionRecord, &str) + Send + Sync>;
 
 pub struct RunArgs {
     pub output: PathBuf,

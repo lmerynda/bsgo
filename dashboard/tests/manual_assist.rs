@@ -183,7 +183,9 @@ fn owner(controller: &ManualAssistController) -> Value {
 }
 
 fn inject(args: &RunArgs) {
-    (args.on_delivery)(None, "injected");
+    let backend = bsgo::input::RecordingInputBackend::new(bsgo::input::BackendOptions::default()).unwrap();
+    let (down, _) = backend.press_key("Z", &bsgo::input::Context::default()).unwrap();
+    (args.on_delivery)(&down, "injected");
 }
 
 #[test]

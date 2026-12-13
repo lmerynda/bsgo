@@ -4,22 +4,35 @@
 //! Deviations:
 //! - Python's `DeliveryGatedBackend` wrapper is `RecordingInputBackend::add_delivery_gate`:
 //!   the run's own contract stays, the session's `may_deliver` is required of every record but
-//!   a reserved cleanup stop/release, and each delivery is reported to `on_delivery`. The
-//!   controller's `on_delivery` takes a native `DeliveryRecord`; the gate sees the requested
-//!   `ActionRecord`, so it reports `None` with the outcome (the controller reads the outcome only).
+//!   a reserved cleanup stop/release, and each delivery is reported to `on_delivery` with its
+//!   requested record and outcome.
 //! - `close_map` and `stop_movement` run the factory's dispatcher on its own thread and wait
 //!   for both deliveries (the `Dispatcher` trait has no synchronous `dispatch`).
 //! - `_result`'s shutdown keys come in first-seen order (Python's came from a set).
-//! - Routines whose modules are not ported yet (npc_fight, spectris_farm, ship_change,
-//!   gear_change, ui_probe, travel, auto_mine) are not offered: `supports` says false for them
-//!   and `run` refuses them with `NotImplementedError: routine_not_ported`. `bring_game_forward`
-//!   (a raw desktop click outside the input guards) is not ported: `has` says false.
+//! - auto_mine (mining is not ported yet) is not offered: `supports` says false and `run`
+//!   refuses it with `NotImplementedError: routine_not_ported: auto_mine`.
+//! - The farms' slots are fields (`gun_slots`, `rocket_slots`, loadout's by default): Python's
+//!   tests patched the loadout constants instead.
+//! - A program's frame is an image or an error: a capture that yields no sample is
+//!   `RuntimeError: no_frame` (Python handed the program None).
+//! - Assessment HP limits for the Spectris farm must be whole numbers (`ValueError: max_hp`).
 
 use crate::approach_probe::{ApproachProbeOptions, run_approach_probe};
 use crate::diagnostics::{DiagnosticRun, Settings};
 use crate::exception::Exception;
 use crate::execution_status::Update;
+use crate::auto_repair::RepairSetting;
+use crate::diagnostics::RunJournal;
 use crate::field_scan::{FieldScanOptions, FrameProvider, PassRunner, run_field_scan};
+use crate::gear::run_gear_change;
+use crate::loadout::{FARM_GUN_SLOTS, FARM_RANGE, FARM_ROCKET_SLOTS};
+use crate::npc_fight::{Check, FrameFn, NpcFightOptions, run_npc_fight};
+use crate::program::{DispatcherFactory as ProgramFactory, RunOptions};
+use crate::ship::Frame;
+use crate::ship_change::{ShipChangeOptions, run_ship_change};
+use crate::spectris_farm::{SpectrisFarmOptions, run_spectris_farm};
+use crate::travel::{TravelOptions, run_travel};
+use crate::ui_probe::run_ui_probe;
 use crate::flying_scan::{FlyingScanOptions, run_flying_scan};
 use crate::input::{ActionRecord, BackendOptions, RecordingInputBackend};
 use crate::manual_assist::{Reading, RunArgs, Runner, SnapshotProvider, same_target, target_reading};
@@ -39,7 +52,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-const NOT_PORTED: [&str; 7] = ["npc_fight", "spectris_farm", "ship_change", "gear_change", "ui_probe", "travel", "auto_mine"];
+/// The one routine whose module (mining) is not ported yet.
+const NOT_PORTED: &str = "auto_mine";
+/// Where `bring_game_forward` may click, as fractions of the client: top middle, then out.
+pub const FORWARD_SPOTS: [(f64, f64); 5] = [(0.5, 0.22), (0.38, 0.28), (0.62, 0.28), (0.3, 0.4), (0.7, 0.4)];
 
 fn monotonic() -> f64 {
     crate::clock::monotonic()
@@ -162,13 +178,19 @@ pub struct RoutinesOptions<S: Source> {
     pub clock: Arc<dyn Fn() -> f64 + Send + Sync>,
     /// SQLite history (stats) each finished run is loaded into.
     pub stats_db: Option<PathBuf>,
+    /// Auto-fight's reward statistics folder (Python's optional `stats_directory` attribute).
+    pub stats_directory: Option<PathBuf>,
+    /// The farms' slots: loadout's FARM_GUN_SLOTS and FARM_ROCKET_SLOTS (Python's tests patched those).
+    pub gun_slots: Vec<u8>,
+    pub rocket_slots: Vec<u8>,
 }
 
 impl<S: Source> RoutinesOptions<S> {
     pub fn new(dispatcher_factory: DispatcherFactory, profile: &str, window_id: &str, frame_size: (u32, u32)) -> Self {
         RoutinesOptions { source_factory: None, recognizer_factory: None, dispatcher_factory, profile: profile.into(),
             window_id: window_id.into(), frame_size, configuration: json!({}), scope: "native".into(), wheel_point: None,
-            flight_point_assessed: false, sample_seconds: 5.0, snapshot_provider: None, clock: Arc::new(monotonic), stats_db: None }
+            flight_point_assessed: false, sample_seconds: 5.0, snapshot_provider: None, clock: Arc::new(monotonic), stats_db: None,
+            stats_directory: None, gun_slots: FARM_GUN_SLOTS.to_vec(), rocket_slots: FARM_ROCKET_SLOTS.to_vec() }
     }
 }
 
@@ -187,11 +209,20 @@ pub struct GuardedManualRoutines<S: Source> {
     pub snapshot_provider: Option<SnapshotProvider>,
     pub clock: Arc<dyn Fn() -> f64 + Send + Sync>,
     pub stats_db: Option<PathBuf>,
+    pub stats_directory: Option<PathBuf>,
+    pub gun_slots: Vec<u8>,
+    pub rocket_slots: Vec<u8>,
     refocused_at: Arc<Mutex<f64>>,
 }
 
 fn drained_shutdown() -> Value {
     json!({"input_idle": true, "dispatcher": true, "recognition": true, "source": true})
+}
+
+/// A whole number from the assessment, as Python's farm took it.
+fn whole(value: &Value, name: &str) -> Result<i64, Exception> {
+    value.as_i64().or_else(|| value.as_f64().filter(|v| v.fract() == 0.0).map(|v| v as i64))
+        .ok_or_else(|| Exception::value(name))
 }
 
 fn type_error_none() -> Exception {
@@ -220,8 +251,53 @@ pub fn game_in_front(window_id: &str, refocused_at: &Mutex<f64>) -> bool {
     desktop::foreground() == Some(hwnd)
 }
 
+/// The first of FORWARD_SPOTS on the client of `hwnd` whose window under it has `hwnd` as its
+/// root (the game itself, not a popup or another app), and that screen point.
+pub fn forward_spot(hwnd: isize) -> Option<((f64, f64), (i32, i32))> {
+    let ((left, top), (width, height)) = desktop::client(hwnd)?;
+    FORWARD_SPOTS.iter().map(|&(fx, fy)| ((fx, fy), (left + (width as f64 * fx) as i32, top + (height as f64 * fy) as i32)))
+        .find(|&(_, point)| desktop::root_at(point) == Some(hwnd))
+}
+
 #[cfg(windows)]
 mod desktop {
+    use windows::Win32::Foundation::{POINT, RECT};
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{MOUSE_EVENT_FLAGS, mouse_event};
+    use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetClientRect, SetCursorPos, WindowFromPoint};
+
+    fn handle(hwnd: isize) -> HWND {
+        HWND(hwnd as *mut core::ffi::c_void)
+    }
+
+    /// The client's screen origin and size.
+    pub fn client(hwnd: isize) -> Option<((i32, i32), (i32, i32))> {
+        let (mut rect, mut origin) = (RECT::default(), POINT { x: 0, y: 0 });
+        // SAFETY: reads the geometry of the pinned window into locals.
+        let ok = unsafe { GetClientRect(handle(hwnd), &mut rect).is_ok() && ClientToScreen(handle(hwnd), &mut origin).as_bool() };
+        ok.then_some(((origin.x, origin.y), (rect.right, rect.bottom)))
+    }
+
+    /// The root window under a screen point.
+    pub fn root_at(point: (i32, i32)) -> Option<isize> {
+        // SAFETY: window queries at a point; no state changes.
+        let root = unsafe { GetAncestor(WindowFromPoint(POINT { x: point.0, y: point.1 }), GA_ROOT) };
+        (!root.is_invalid()).then_some(root.0 as isize)
+    }
+
+    /// A left click at a screen point, timed as Python's.
+    pub fn click(point: (i32, i32)) {
+        // SAFETY: moves the cursor and clicks where the caller checked the game window is.
+        unsafe {
+            let _ = SetCursorPos(point.0, point.1);
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            mouse_event(MOUSE_EVENT_FLAGS(0x2), 0, 0, 0, 0);
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            mouse_event(MOUSE_EVENT_FLAGS(0x4), 0, 0, 0, 0);
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+    }
+
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::Input::KeyboardAndMouse::{KEYBD_EVENT_FLAGS, keybd_event};
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
@@ -248,6 +324,16 @@ mod desktop {
     }
 
     pub fn take_foreground(_hwnd: isize) {}
+
+    pub fn client(_hwnd: isize) -> Option<((i32, i32), (i32, i32))> {
+        None
+    }
+
+    pub fn root_at(_point: (i32, i32)) -> Option<isize> {
+        None
+    }
+
+    pub fn click(_point: (i32, i32)) {}
 }
 
 impl<S: Source + 'static> GuardedManualRoutines<S> {
@@ -260,6 +346,7 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
             dispatcher_factory: o.dispatcher_factory, profile: o.profile, window_id: o.window_id, frame_size: o.frame_size,
             configuration: o.configuration, scope: o.scope, wheel_point: o.wheel_point, flight_point_assessed: o.flight_point_assessed,
             sample_seconds: o.sample_seconds, snapshot_provider: o.snapshot_provider, clock: o.clock, stats_db: o.stats_db,
+            stats_directory: o.stats_directory, gun_slots: o.gun_slots, rocket_slots: o.rocket_slots,
             refocused_at: Arc::new(Mutex::new(f64::NEG_INFINITY)) })
     }
 
@@ -290,7 +377,7 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
             // Reserved stop/release cleanup must remain possible after cancellation.
             backend.add_delivery_gate(Arc::new(move |record: &ActionRecord| {
                 record.is_cleanup() || may_deliver() || also.as_ref().is_some_and(|on| on.load(Ordering::SeqCst))
-            }), Arc::new(move |_record: &ActionRecord, outcome: &str| on_delivery(None, outcome)));
+            }), Arc::new(move |record: &ActionRecord, outcome: &str| on_delivery(record, outcome)));
             inner(backend, journal)
         })
     }
@@ -312,12 +399,13 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
     /// game window that is covered or not in front is waited out, brought back to the front,
     /// for up to `cover_wait` s: live (2026-11-29) Auto-fight ended four times in 25 min on a
     /// Windows notification toast over a corner, or a lost focus.
-    fn frame_provider(&self, cancel_file: &Path, cover_wait: f64) -> Result<FrameProvider, Exception> {
-        let (factory, cancel_file, native) = (self.source_factory()?, cancel_file.to_path_buf(), self.scope == "native");
+    fn frame_fn(&self, cancel_file: &Path, cover_wait: f64) -> FrameFn {
+        let (factory, cancel_file, native) = (self.source_factory.clone(), cancel_file.to_path_buf(), self.scope == "native");
         let (window_id, refocused_at) = (self.window_id.clone(), self.refocused_at.clone());
-        Ok(Box::new(move || -> Result<Option<RgbImage>, Exception> {
+        Arc::new(move || -> Result<Option<RgbImage>, Exception> {
             let until = monotonic() + cover_wait;
             loop {
+                let factory = factory.as_ref().ok_or_else(|| Exception::new("TypeError", "'NoneType' object is not callable"))?;
                 let mut source = factory(0.5)?;
                 let sample = source.next_sample(&Event::new());
                 let _ = source.close();
@@ -336,14 +424,32 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
                 }
                 sleep(1.0);
             }
-        }))
+        })
     }
 
-    fn focused(&self) -> Option<Box<dyn Fn() -> bool>> {
+    /// `frame` as a program's ship takes it: an image or an error.
+    fn ship_frame(&self, cancel_file: &Path) -> Frame {
+        let frame = self.frame_fn(cancel_file, 120.0);
+        Arc::new(move || frame()?.ok_or_else(|| Exception::runtime("no_frame")))
+    }
+
+    fn focused(&self) -> Option<Check> {
         (self.scope == "native").then(|| {
             let (window_id, refocused_at) = (self.window_id.clone(), self.refocused_at.clone());
-            Box::new(move || game_in_front(&window_id, &refocused_at)) as Box<dyn Fn() -> bool>
+            Arc::new(move || game_in_front(&window_id, &refocused_at)) as Check
         })
+    }
+
+    /// A program's run options around the gated factory (its journal is the run's diagnostics).
+    fn program_options(&self, factory: DispatcherFactory, args: &RunArgs) -> RunOptions {
+        let program_factory: ProgramFactory = Box::new(move |backend, diagnostic| factory(backend, Some(Arc::new(RunJournal(diagnostic)))));
+        let observe = self.observe();
+        let mut options = RunOptions::new(program_factory, Arc::new(move || observe()), self.ship_frame(&args.cancel_file), &self.profile,
+                                          (self.frame_size.0 as i64, self.frame_size.1 as i64), &args.cancel_file);
+        options.configuration = self.configuration.as_object().cloned().unwrap_or_default();
+        options.scope = self.scope.clone();
+        options.focused = self.focused();
+        options
     }
 
     fn visible_options(&self, name: &str, args: &RunArgs) -> VisibleScanOptions {
@@ -369,7 +475,76 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
             result.insert("routine".into(), json!(name));
             return Ok(Value::Object(result));
         }
-        if NOT_PORTED.contains(&name) {
+        // The auto-repair switch sits beside the runs (as the mining resources): read on every check.
+        let parent = output.parent().map(Path::to_path_buf).unwrap_or_default();
+        let repair = Arc::new(RepairSetting::new(parent.join(crate::auto_repair::SETTING_FILE)));
+        let restock = Arc::new(RepairSetting::new(parent.join(crate::ammo_restock::SETTING_FILE)));
+        let repair_enabled: Check = Arc::new(move || repair.get());
+        let restock_enabled: Check = Arc::new(move || restock.get());
+        let key = |name: &str| args.assessment.get(name).cloned().ok_or_else(|| Exception::new("KeyError", format!("'{name}'")));
+        if name == "npc_fight" {
+            let fight = output.join("npc_fight");
+            (args.on_progress)(&fight);
+            let guns = Arc::new(AtomicBool::new(false));
+            // Stop/pause still let the presses that turn weapons back off through.
+            let factory = self.gated(args, Some(guns.clone()));
+            let program_factory: ProgramFactory = Box::new(move |backend, diagnostic| factory(backend, Some(Arc::new(RunJournal(diagnostic)))));
+            let observe = self.observe();
+            let mut options = NpcFightOptions::new(program_factory, self.configuration.as_object().cloned().unwrap_or_default(),
+                &self.profile, self.frame_size, &args.cancel_file, Some(Arc::new(move || observe())));
+            options.scope = self.scope.clone();
+            options.guns_state = Some(guns);
+            options.repair_enabled = repair_enabled;
+            options.frame = Some(self.frame_fn(&args.cancel_file, 120.0));
+            (options.gun_slots, options.rocket_slots) = (self.gun_slots.clone(), self.rocket_slots.clone());
+            options.max_range = serde_json::Number::from_f64(FARM_RANGE).expect("finite");
+            options.stats_directory = self.stats_directory.clone();
+            options.focused = self.focused();
+            return run_npc_fight(&fight, options).map(Value::Object);
+        }
+        if name == "spectris_farm" {
+            (args.on_progress)(&output.join("spectris_farm"));
+            let targets = args.assessment.get("targets").cloned().unwrap_or(Value::Null);
+            let has = |what: &str| match &targets {
+                Value::Array(items) => items.iter().any(|item| item.as_str() == Some(what)),
+                Value::String(text) => text.contains(what),
+                _ => false,
+            };
+            let mut farm = SpectrisFarmOptions { platforms: has("Platforms"), drones: has("Drones"),
+                prey: args.assessment.get("prey").and_then(Value::as_str).unwrap_or("yellow").into(),
+                gun_slots: self.gun_slots.clone(), rocket_slots: self.rocket_slots.clone(), repair_enabled,
+                restock_enabled, rocket_range: FARM_RANGE, ..SpectrisFarmOptions::default() };
+            if crate::manual_assist::truthy(args.assessment.get("max_hp")) {
+                farm.drone_max_hp = whole(&args.assessment["max_hp"], "max_hp")?;
+            }
+            if crate::manual_assist::truthy(args.assessment.get("platform_hp")) {
+                farm.platform_hp = whole(&args.assessment["platform_hp"], "platform_hp")?;
+            }
+            return run_spectris_farm(&output, farm, self.program_options(dispatcher, args)).map(Value::Object);
+        }
+        if name == "ship_change" {
+            (args.on_progress)(&output.join("ship_change"));
+            let ship = key("ship")?;
+            let undock = args.assessment.get("undock").is_none_or(|v| crate::manual_assist::truthy(Some(v)));
+            let change = ShipChangeOptions { undock, ..ShipChangeOptions::default() };
+            return run_ship_change(&output, ship.as_str(), change, self.program_options(dispatcher, args)).map(Value::Object);
+        }
+        if name == "gear_change" {
+            (args.on_progress)(&output.join("gear_change"));
+            let (ship, ops) = (key("ship")?, key("ops")?);
+            return run_gear_change(&output, &ship, &ops, None, self.program_options(dispatcher, args)).map(Value::Object);
+        }
+        if name == "ui_probe" {
+            (args.on_progress)(&output.join("ui_probe"));
+            let steps = key("steps")?;
+            return run_ui_probe(&output, &steps, None, self.program_options(dispatcher, args)).map(Value::Object);
+        }
+        if name == "travel" {
+            (args.on_progress)(&output.join("travel"));
+            let sector = key("sector")?;
+            return run_travel(&output, sector.as_str(), TravelOptions::default(), self.program_options(dispatcher, args)).map(Value::Object);
+        }
+        if name == NOT_PORTED {
             return Err(Exception::new("NotImplementedError", format!("routine_not_ported: {name}")));
         }
         if name == "scan_field" {
@@ -394,8 +569,9 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
             });
             let mut options = FieldScanOptions::new(self.observe(), &self.profile, self.frame_size, &args.cancel_file);
             (options.configuration, options.scope, options.moving_state) = (self.configuration.clone(), self.scope.clone(), Some(moving));
-            options.frame = Some(self.frame_provider(&args.cancel_file, 120.0)?);
-            options.focused = self.focused();
+            let frame = self.frame_fn(&args.cancel_file, 120.0);
+            options.frame = Some(Box::new(move || frame()) as FrameProvider);
+            options.focused = self.focused().map(|check| Box::new(move || check()) as Box<dyn Fn() -> bool>);
             return run_field_scan(&output, pass_runner, &move_dispatcher, options).map(Value::Object);
         }
         if name == "scan_nearby_unscanned" {
@@ -658,6 +834,34 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
         Ok((delivered, released))
     }
 
+    /// Get the game in front after a Windows interruption, for up to `wait` s (`stop` ends it
+    /// early): the Alt + SetForegroundWindow step, else a left click on the first of
+    /// FORWARD_SPOTS that Windows says is the game window itself (never on a popup or another
+    /// app). The user (2026-11-29): a pop-up, usually bottom left, took the game out of the front.
+    pub fn bring_game_forward_within(&self, stop: &Event, wait: f64) -> bool {
+        if self.scope != "native" {
+            return true;
+        }
+        let Some(hwnd) = self.window_id.split(':').nth(1).and_then(|h| h.parse::<isize>().ok()) else { return false };
+        let until = monotonic() + wait;
+        while !stop.is_set() && monotonic() < until {
+            if game_in_front(&self.window_id, &self.refocused_at) {
+                return true;
+            }
+            if let Some(((fx, fy), point)) = forward_spot(hwnd) {
+                desktop::click(point);
+                let in_front = desktop::foreground() == Some(hwnd);
+                crate::event_log::emit("routine", "game_clicked_forward", None,
+                                       json!({"spot": [float(fx), float(fy)], "in_front": in_front}));
+                if in_front {
+                    return true;
+                }
+            }
+            stop.wait(Some(2.0));
+        }
+        false
+    }
+
     /// Close the galaxy map when it is up: N, else Escape, each checked on a fresh capture.
     /// With the map over the HUD nothing reads, so no routine can start (live: Auto-mine's
     /// closing N was refused and the map stayed up). Nothing is pressed when no map shows.
@@ -701,11 +905,20 @@ impl<S: Source + 'static> Runner for GuardedManualRoutines<S> {
     }
 
     fn supports(&self, name: &str) -> bool {
-        name == "visible_scan" && self.supports_visible_scan()
+        match name {
+            "visible_scan" => self.supports_visible_scan(),
+            // Any size: these read the HUD at its measured factor.
+            "npc_fight" | "ship_change" | "travel" | "ui_probe" | "gear_change" | "spectris_farm" => true,
+            _ => false,
+        }
     }
 
     fn has(&self, method: &str) -> bool {
-        method == "close_map" || method == "stop_movement"
+        matches!(method, "close_map" | "stop_movement" | "bring_game_forward")
+    }
+
+    fn bring_game_forward(&self, stop: &Arc<Event>) -> bool {
+        self.bring_game_forward_within(stop, 120.0)
     }
 
     fn close_map(&self) -> Result<Value, Exception> {
