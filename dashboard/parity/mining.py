@@ -648,7 +648,6 @@ def run(name, cfg):
         if key in options:
             options[key] = tuple(options[key])
     try:
-      try:
         result = mining.run_mining(
             scratch / "out", resources=cfg.get("resources", ("Tylium", "Water", "Titanium")),
             dispatcher_factory=lambda backend, journal: Dispatcher(scene, backend),
@@ -657,7 +656,7 @@ def run(name, cfg):
             configuration={"scenario": name}, profile="2560x1440", frame_size=SIZE,
             cancel_file=scratch / "cancel.txt", focused=scene.focused if cfg.get("focus", True) else None,
             choose=lambda clusters: clusters[0], read_slots=scene.read_slots, **options)
-      except Exception as exc:
+    except Exception as exc:  # what run_mining raised is the result to match
         result = {"raise": f"{type(exc).__name__}: {exc}", "run_id": None, "complete_diagnostics": None}
     finally:
         event_log.stop()
