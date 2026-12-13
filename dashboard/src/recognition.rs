@@ -51,6 +51,14 @@ pub trait Sample: Send + Sync {
         (None, None, None)
     }
     fn image(&self) -> Result<RgbImage, String>;
+    /// `getattr(sample, "geometry", None)`: a window capture's geometry, as its plain value.
+    fn geometry(&self) -> Option<Value> {
+        None
+    }
+    /// `getattr(sample, "source_id", None)`.
+    fn source_id(&self) -> Option<String> {
+        None
+    }
     /// The pixels as the diagnostics journal retains them.
     fn diagnostic_source(&self) -> FrameSource;
 }
@@ -73,6 +81,9 @@ impl Sample for FrameSample {
     }
     fn image(&self) -> Result<RgbImage, String> {
         image::open(&self.path).map(|i| i.to_rgb8()).map_err(|e| format!("{}: {e}", self.path.display()))
+    }
+    fn source_id(&self) -> Option<String> {
+        Some(self.source_id.clone())
     }
     fn diagnostic_source(&self) -> FrameSource {
         FrameSource::Saved(self.path.clone())
@@ -100,6 +111,12 @@ impl Sample for NativeFrame {
     }
     fn image(&self) -> Result<RgbImage, String> {
         Ok(self.to_image())
+    }
+    fn geometry(&self) -> Option<Value> {
+        Some(self.geometry.to_value())
+    }
+    fn source_id(&self) -> Option<String> {
+        Some(self.source_id.clone())
     }
     fn diagnostic_source(&self) -> FrameSource {
         FrameSource::Native { width: self.width, height: self.height, rgb: Arc::new(self.rgb.to_vec()) }
@@ -130,6 +147,12 @@ impl<T: Sample + ?Sized> Sample for Arc<T> {
     }
     fn image(&self) -> Result<RgbImage, String> {
         (**self).image()
+    }
+    fn geometry(&self) -> Option<Value> {
+        (**self).geometry()
+    }
+    fn source_id(&self) -> Option<String> {
+        (**self).source_id()
     }
     fn diagnostic_source(&self) -> FrameSource {
         (**self).diagnostic_source()

@@ -28,6 +28,12 @@ pub mod mining_recognition;
 pub mod hud_scale;
 pub mod selected_scan_vision;
 pub mod visible_scan_vision;
+pub mod spectris_vision;
+pub mod factions;
+pub mod sector;
+pub mod combat_log;
+pub mod selected_target;
+pub mod startup_layout;
 pub mod state;
 
 pub mod difflib;
