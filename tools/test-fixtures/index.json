@@ -13934,6 +13934,30 @@
     2560,
     1440
    ]
+  },
+  "tools/offline-bot/tests/fixtures/visible_scan/dec13-2560-red-nebula-cluster.png": {
+   "frame": true,
+   "parts": [
+    {
+     "at": [
+      0,
+      0,
+      520,
+      340
+     ],
+     "box": [
+      1380,
+      440,
+      1900,
+      780
+     ],
+     "sheet": "sheet-35.png"
+    }
+   ],
+   "size": [
+    2560,
+    1440
+   ]
   }
  }
 }

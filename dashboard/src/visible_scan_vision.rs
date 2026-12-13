@@ -110,14 +110,27 @@ pub fn visible_rock_candidates(image: &RgbImage) -> Vec<Candidate> {
     rows.into_iter().filter(|row| !star(image, row) && !near_marker(&marked, row, unit)).collect()
 }
 
-/// Pixels of the game's coloured marker text: red (friendly), blue and yellow (hostile).
+/// Pixels of the game's coloured marker text: red (friendly), blue and yellow (hostile),
+/// where under half of the 49 px around share the colour and the pixel is 100+ brighter than
+/// that average. Live 2026-12-13 in Spectris the new red nebula passed the colour test
+/// everywhere and every rock before it counted as a ship's label; text is thin bright
+/// strokes on its own, a sky is coloured all over and its patch edges are dimmer.
 fn marker_text(rgb: &RgbImage) -> Mask {
-    Mask::from_fn(rgb.width() as usize, rgb.height() as usize, |x, y| {
-        let [r, g, b] = rgb_at(rgb, x, y);
+    let (w, h) = (rgb.width() as usize, rgb.height() as usize);
+    let coloured: Vec<bool> = rgb.pixels().map(|p| {
+        let [r, g, b] = p.0.map(i16::from);
         (r > 170 && g < 110 && b < 110) || (b > 170 && r < 140 && b > r + 50)
             || (r > 140 && g > 110 && b < 80 && g as f64 > 0.68 * r as f64)
-    })
+    }).collect();
+    let radius = 24.0 * w as f64 / 2560.0;
+    let share = pil::box_blur(&pil::Plane::from_mask(w, h, &coloured), radius);
+    let value = pil::Plane { width: w, height: h, data: rgb.pixels().map(|p| p.0[0].max(p.0[1]).max(p.0[2])).collect() };
+    let around = pil::box_blur(&value, radius);
+    Mask { width: w, height: h, data: (0..w * h).map(|i| coloured[i] && share.data[i] < 128
+        && value.data[i] as i16 - around.data[i] as i16 >= MARKER_STANDS_OUT).collect() }
 }
+
+const MARKER_STANDS_OUT: i16 = 100;
 
 /// A proposal by a ship's marker label: ships carry markers, unselected rocks do not.
 fn near_marker(marked: &Mask, row: &Candidate, unit: f64) -> bool {
@@ -218,6 +231,9 @@ fn signature(image: &RgbImage, b: [i64; 4]) -> String {
     format!("{:x}", Sha256::digest(small.as_raw()))[..16].to_string()
 }
 
+/// How far text ink stands out from its 49 px average.
+const INK: i16 = 25;
+
 /// Neutral rocks set apart from their surroundings by brightness, either way.
 ///
 /// Live 4K Vidofnir: grey rocks lit on dark space, dark ones in front of a bright
@@ -247,6 +263,10 @@ fn contrast_candidates(image: &RgbImage, delta: i16, radius: f64) -> Vec<Candida
         rows.hypot(columns)
     }).collect();
     let body = textured_body(&luma, w, h);
+    // Text ink: saturated and set apart from its surroundings. A red nebula is saturated
+    // everywhere but smooth: live 2026-12-13 in Spectris, every dark rock before it counted
+    // 680-1440 saturated pixels nearby and was taken for a label.
+    let ink: Vec<bool> = (0..w * h).map(|i| chroma[i] > 90 && (luma[i] - around[i]).abs() >= INK).collect();
     let mut candidates: Vec<Candidate> = Vec::new();
     let found: Vec<(bool, [i64; 5])> = components(&close(&mask)).into_iter().map(|c| (false, c))
         .chain(components(&close(&darker)).into_iter().map(|c| (true, c))).collect();
@@ -289,8 +309,8 @@ fn contrast_candidates(image: &RgbImage, delta: i16, radius: f64) -> Vec<Candida
             continue;
         }
         // Names, markers, quest and sector text are saturated ink of any colour.
-        let near = window(&chroma, w, h, (left - 10).max(0), (top - 10).max(0), right + 10, bottom + 10);
-        if near.iter().filter(|&&c| c > 90).count() > 15 {
+        let near = window(&ink, w, h, (left - 10).max(0), (top - 10).max(0), right + 10, bottom + 10);
+        if near.iter().filter(|&&c| c).count() > 15 {
             continue;
         }
         let (x, y) = nearest_to(if dark { &darker } else { &mask }, left, top, right, bottom, (width as f64 / 2.0, height as f64 / 2.0));
