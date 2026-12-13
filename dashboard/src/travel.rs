@@ -16,7 +16,8 @@
 //! Every failure is an auto stop with its cause: docked, sector_unread, map_not_shown, no_route,
 //! jump_timeout, too_many_hops.
 //!
-//! Deviation: `run_travel` takes the program's options and run_program's as two structs.
+//! Deviations: `run_travel` takes the program's options and run_program's as two structs; an
+//! unbounded reach (Python inf, written Infinity) is null in decisions, as a JSON value cannot hold it.
 
 use crate::exception::Exception;
 use crate::galaxy_map::{SECTORS, card_shown, colonial, distance_ly, hops_toward, jump_rows, known_sector, map_shown, reads_as,
