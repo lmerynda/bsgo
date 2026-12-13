@@ -1,6 +1,6 @@
 //! test_side_panel.py without real windows (placement, follower, app start/close,
-//! hotkey routing), plus the hotkey message loop on its own thread. RouteTests need the
-//! HTTP server (observer_ui) and are not ported here.
+//! hotkey routing), plus the hotkey message loop on its own thread. RouteTests are in
+//! tests/observer_ui.rs, with the HTTP server.
 
 use bsgo::dock_window::{DockFollower, DockWin32, GAME_TITLE, PANEL_TITLE, Rect, dock_placement, open_panel};
 use bsgo::hotkeys::{GlobalHotkeys, HotkeyEvents, StopEverything};
