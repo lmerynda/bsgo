@@ -82,4 +82,5 @@ pub mod manual_assist;
 pub mod escalate;
 pub mod ship;
 pub mod npc_fight;
+pub mod mining;
 pub mod station;
