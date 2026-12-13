@@ -4,9 +4,8 @@
 //! Deviations:
 //! - Python's `DeliveryGatedBackend` wrapper is `RecordingInputBackend::add_delivery_gate`:
 //!   the run's own contract stays, the session's `may_deliver` is required of every record but
-//!   a reserved cleanup stop/release, and each delivery is reported to `on_delivery`. The
-//!   controller's `on_delivery` takes a native `DeliveryRecord`; the gate sees the requested
-//!   `ActionRecord`, so it reports `None` with the outcome (the controller reads the outcome only).
+//!   a reserved cleanup stop/release, and each delivery is reported to `on_delivery` with its
+//!   requested record and outcome.
 //! - `close_map` and `stop_movement` run the factory's dispatcher on its own thread and wait
 //!   for both deliveries (the `Dispatcher` trait has no synchronous `dispatch`).
 //! - `_result`'s shutdown keys come in first-seen order (Python's came from a set).
@@ -290,7 +289,7 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
             // Reserved stop/release cleanup must remain possible after cancellation.
             backend.add_delivery_gate(Arc::new(move |record: &ActionRecord| {
                 record.is_cleanup() || may_deliver() || also.as_ref().is_some_and(|on| on.load(Ordering::SeqCst))
-            }), Arc::new(move |_record: &ActionRecord, outcome: &str| on_delivery(None, outcome)));
+            }), Arc::new(move |record: &ActionRecord, outcome: &str| on_delivery(record, outcome)));
             inner(backend, journal)
         })
     }

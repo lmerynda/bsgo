@@ -14,7 +14,6 @@ use bsgo::input::RecordingInputBackend;
 use bsgo::manual_assist::{Reading, RunArgs, Runner, SnapshotProvider, target_reading};
 use bsgo::manual_routines::*;
 use bsgo::native_capture::{NativeFrame, WindowGeometry};
-use bsgo::native_input::DeliveryRecord;
 use bsgo::recognition::{RecognitionResult, Recognizer, Sample, Source};
 use bsgo::ship::{Dispatcher, DispatcherFactory};
 use bsgo::state::{FieldValue, Snapshot};
@@ -226,7 +225,9 @@ fn session(directory: &Path, target: Option<Reading>, assessment: Value) -> Sess
     let (seen, went, stopped) = (outcomes.clone(), progress.clone(), stop.clone());
     let args = RunArgs { output: directory.join("run"), cancel_file: directory.join("cancel"), expected_target: target, assessment,
         on_progress: Arc::new(move |path: &Path| went.lock().unwrap().push(path.to_path_buf())),
-        on_delivery: Arc::new(move |_record: Option<&DeliveryRecord>, outcome: &str| seen.lock().unwrap().push(outcome.into())),
+        on_delivery: Arc::new(move |record: &bsgo::input::ActionRecord, outcome: &str| {
+            seen.lock().unwrap().push(format!("{} {} {outcome}", record.kind, record.key.clone().unwrap_or_default()))
+        }),
         may_deliver: Arc::new(move || !stopped.load(Ordering::SeqCst)) };
     Session { args, outcomes, progress, stop }
 }
@@ -393,7 +394,7 @@ fn the_session_gate_reports_each_delivery_and_a_stopped_session_sends_nothing() 
     assert_eq!((&result["routine"], &result["manual_assist"]), (&json!("scan_flying"), &json!(true)));
     assert_eq!(result["scan_inputs_sent"], 1, "{result}");
     assert_eq!(made.lock().unwrap()[0].keys(), ["Z"]);
-    assert_eq!(*s.outcomes.lock().unwrap(), ["injected", "injected"], "the down and the up reach the session");
+    assert_eq!(*s.outcomes.lock().unwrap(), ["key_down Z injected", "key_up Z injected"], "the down and the up reach the session, with their records");
     assert_eq!(stop_json(&directory.0)["reason"], "scan_sent_result_unverified");
 
     let stopped_dir = scratch();
@@ -405,7 +406,7 @@ fn the_session_gate_reports_each_delivery_and_a_stopped_session_sends_nothing() 
     assert_eq!(made.lock().unwrap()[0].keys(), Vec::<String>::new(), "the session gate refused the Z");
     assert_eq!(result["state"], "blocked");
     assert_eq!(result["reason"], "RuntimeError: scan_not_delivered: skipped_dependency");
-    assert_eq!(*s.outcomes.lock().unwrap(), ["skipped_dependency", "skipped_dependency"]);
+    assert_eq!(*s.outcomes.lock().unwrap(), ["key_down Z skipped_dependency", "key_up Z skipped_dependency"]);
 }
 
 #[test]
@@ -439,7 +440,8 @@ fn a_stopped_session_gate_still_passes_a_cleanup_stop_and_an_open_move() {
     send("PageDown", true); // a reserved cleanup stop always goes
     dispatcher.stop(2.0).unwrap();
     assert_eq!(made.lock().unwrap()[0].keys(), ["PageDown", "PageDown"]);
-    assert_eq!(*s.outcomes.lock().unwrap(), ["skipped_dependency", "skipped_dependency", "injected", "injected", "injected", "injected"]);
+    assert_eq!(*s.outcomes.lock().unwrap(), ["key_down PageUp skipped_dependency", "key_up PageUp skipped_dependency",
+        "key_down PageDown injected", "key_up PageDown injected", "key_down PageDown injected", "key_up PageDown injected"]);
 }
 
 #[test]
