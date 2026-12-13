@@ -661,6 +661,7 @@ fn unknown_occupied_port_gets_new_server_without_killing_listener() {
         assert_eq!(startup["protocol"], PROTOCOL);
         assert!(startup["reason"].as_str().unwrap().starts_with("No visible game window"), "{startup}");
         assert_eq!(startup["workspace"], scratch.0.display().to_string());
+        assert_eq!(startup["runs_root"], scratch.0.join("logs").join("mining").join("live-20261003").display().to_string(), "one separator, as pathlib writes it");
         assert!(get(&format!("{url}api/dock"))["hotkeys"]["registered"].get("F8").is_some(), "the panel answers on the new port");
         stop.set();
         assert_eq!(running.join().unwrap().unwrap(), 0);

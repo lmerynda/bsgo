@@ -1144,9 +1144,9 @@ pub fn run(args: &Args, launch: Launch) -> Result<i32, Exception> {
     let workspace = resolve(&args.workspace);
     let runs_root = match &args.runs_root {
         Some(root) => resolve(root),
-        None => workspace.join("logs/mining/live-20261003"),
+        None => workspace.join("logs").join("mining").join("live-20261003"),
     };
-    let local = workspace.join("logs/mining/dashboard-launcher");
+    let local = workspace.join("logs").join("mining").join("dashboard-launcher");
     std::fs::create_dir_all(&local).map_err(io)?;
     let metadata = local.join("listener.json");
     let tailnet = match std::fs::read(local.join("tailnet.json")) {
