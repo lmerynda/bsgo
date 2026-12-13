@@ -12,3 +12,17 @@ pub mod event_log;
 pub mod events;
 pub mod hud_regions;
 pub mod state;
+
+pub mod difflib;
+pub mod galaxy_map;
+
+pub mod ammo_plates;
+pub mod ammo_restock;
+pub mod auto_repair;
+pub mod loadout;
+pub mod log_retention;
+pub mod run_timing;
+pub mod weapon_slots;
+pub mod day_stats;
+pub mod npc_stats;
+pub mod stats;

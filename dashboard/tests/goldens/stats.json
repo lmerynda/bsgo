@@ -1,0 +1,251 @@
+{
+ "files": {
+  "m1/mining/manifest.json": "{\"started_utc\": \"2026-11-28T01:00:00+00:00\"}",
+  "m1/mining/report.json": "{\"run_id\": \"m1\", \"mode\": \"native_mining\", \"ended_utc\": \"2026-11-28T02:00:00+00:00\", \"result\": {\"state\": \"recorded\", \"reason\": \"field_dry\", \"sector\": \"H?IR\", \"targets\": [{\"identity\": \"a\", \"resource\": \"Water\", \"distance\": 612.5, \"outcome\": \"mined\", \"yield\": 3268}, {\"identity\": \"b\", \"resource\": \"Tylium\", \"distance\": 900, \"outcome\": \"mined\", \"yield\": 8000}, {\"identity\": \"c\", \"resource\": \"Water\", \"distance\": 1200, \"outcome\": \"skipped\", \"yield\": null}, {\"identity\": \"d\", \"resource\": \"Water\", \"distance\": 700, \"outcome\": \"mined\", \"yield\": 2477, \"mined_at\": 1764302000.5}]}}",
+  "m1/stop.json": "{\"stop\": \"auto\", \"stopped_by\": null, \"cause\": \"RuntimeError: galaxy_map_left_open: again\"}",
+  "m1/mining/timeline.jsonl": "{\"at\": 1764300000.0, \"step\": \"choosing\"}\n{\"at\": 1764300010.25, \"step\": \"mining\"}\n{\"at\": 1764300300.5, \"decision\": \"mined\", \"resource\": \"Water\", \"amount\": 3268, \"note\": \"\\u00e9\"}\n{\"at\": 1764300900.0, \"decision\": \"mined\", \"resource\": \"Tylium\", \"amount\": 8000}\n{\"at\": 1764301000.0, \"step\": \"ended\"}\n",
+  "m1/scan-0001/visible-scan.json": "{\"reason\": \"scan_complete\", \"visible_scan\": {\"clicks_sent\": 4, \"scan_inputs_sent\": 2, \"rows\": [{\"status\": \"selection_unverified\"}]}}",
+  "m1/scan-0001/report.json": "{\"run_id\": \"scan pass, not a run\"}",
+  "m1/scan-0002/visible-scan.json": "{\"reason\": \"speed_zero_required\"}",
+  "m1/scan-0002/report.json": "{\"run_id\": \"scan pass, not a run\"}",
+  "m1/rewards.jsonl": "{\"at\": 1764300050.0, \"amount\": 90, \"item\": \"Cubits\"}\n{\"at\": 1764300060.0, \"amount\": 1200}\n{\"at\": 1764300070.0}\n",
+  "m2/mining/manifest.json": "{\"started_utc\": \"2026-11-28T05:30:00+00:00\"}",
+  "m2/mining/report.json": "{\"run_id\": \"m2\", \"mode\": \"native_mining\", \"ended_utc\": \"2026-11-28T07:15:00+00:00\", \"result\": {\"state\": \"recorded\", \"reason\": \"field_dry\", \"sector\": \"MUNINN\", \"targets\": [{\"identity\": \"e\", \"resource\": \"Tylium\", \"distance\": 500, \"outcome\": \"mined\", \"yield\": 6000, \"mined_at\": 1764309000.0}]}}",
+  "m2/stop.json": "{\"stop\": \"manual\", \"stopped_by\": \"explicit stop: panel switch\", \"cause\": \"panel switch\"}",
+  "m3/mining/manifest.json": "{\"started_utc\": \"2026-11-29T22:00:00+00:00\"}",
+  "m3/mining/report.json": "{\"run_id\": \"m3\", \"mode\": \"native_mining\", \"ended_utc\": \"2026-11-29T22:40:00+00:00\", \"result\": {\"state\": \"recorded\", \"reason\": \"field_dry\", \"sector\": \"????\", \"targets\": [{\"identity\": \"f\", \"resource\": \"Water\", \"distance\": 500, \"outcome\": \"mined\", \"yield\": 100, \"mined_at\": 1764460000.0}]}}",
+  "m3/stop.json": "{\"stop\": \"auto\", \"stopped_by\": null, \"cause\": \"field_dry\"}",
+  "farm1/spectris_farm/manifest.json": "{\"started_utc\": \"2026-11-28T03:00:00+00:00\"}",
+  "farm1/spectris_farm/report.json": "{\"run_id\": \"farm1\", \"mode\": \"native_spectris_farm\", \"ended_utc\": \"2026-11-28T03:45:00+00:00\", \"result\": {\"state\": \"recorded\", \"reason\": \"stopped\", \"sector\": \"SPECTRIS\", \"counts\": {\"drones\": 51, \"platforms\": 2}}}",
+  "farm1/stop.json": "{\"stop\": \"auto\", \"stopped_by\": \"auto stop: hull low\", \"cause\": \"hull low\"}",
+  "farm1/rewards.jsonl": "{\"at\": 1764300100.0, \"amount\": 377, \"item\": \"Cubits\"}\n{\"at\": 1764300200.0, \"amount\": 1326, \"item\": \"Cubits\"}\n",
+  "farm2/spectris_farm/report.json": "{\"mode\": \"native_spectris_farm\", \"result\": null}",
+  "broken/mining/report.json": "{not json",
+  "loadout/report.json": "{\"run_id\": \"weapon read\"}"
+ },
+ "loaded": 5,
+ "tables": {
+  "runs": [
+   [
+    "farm1",
+    "native_spectris_farm",
+    "SPECTRIS",
+    "<logs>\\farm1\\spectris_farm",
+    "2026-11-28T03:00:00+00:00",
+    "2026-11-28T03:45:00+00:00",
+    "recorded",
+    "stopped",
+    51,
+    2,
+    "auto",
+    "auto stop: hull low",
+    "hull low"
+   ],
+   [
+    "<logs>\\farm2\\spectris_farm",
+    "native_spectris_farm",
+    null,
+    "<logs>\\farm2\\spectris_farm",
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    "m1",
+    "native_mining",
+    "HATIR",
+    "<logs>\\m1\\mining",
+    "2026-11-28T01:00:00+00:00",
+    "2026-11-28T02:00:00+00:00",
+    "recorded",
+    "field_dry",
+    null,
+    null,
+    "auto",
+    null,
+    "RuntimeError: galaxy_map_left_open: again"
+   ],
+   [
+    "m2",
+    "native_mining",
+    "MUNINN",
+    "<logs>\\m2\\mining",
+    "2026-11-28T05:30:00+00:00",
+    "2026-11-28T07:15:00+00:00",
+    "recorded",
+    "field_dry",
+    null,
+    null,
+    "manual",
+    "explicit stop: panel switch",
+    "panel switch"
+   ],
+   [
+    "m3",
+    "native_mining",
+    null,
+    "<logs>\\m3\\mining",
+    "2026-11-29T22:00:00+00:00",
+    "2026-11-29T22:40:00+00:00",
+    "recorded",
+    "field_dry",
+    null,
+    null,
+    "auto",
+    null,
+    "field_dry"
+   ]
+  ],
+  "rocks": [
+   [
+    "m1",
+    "a",
+    "Water",
+    612.5,
+    "mined",
+    3268,
+    1764300300.5
+   ],
+   [
+    "m1",
+    "b",
+    "Tylium",
+    900.0,
+    "mined",
+    8000,
+    1764300900.0
+   ],
+   [
+    "m1",
+    "c",
+    "Water",
+    1200.0,
+    "skipped",
+    null,
+    null
+   ],
+   [
+    "m1",
+    "d",
+    "Water",
+    700.0,
+    "mined",
+    2477,
+    1764302000.5
+   ],
+   [
+    "m2",
+    "e",
+    "Tylium",
+    500.0,
+    "mined",
+    6000,
+    1764309000.0
+   ],
+   [
+    "m3",
+    "f",
+    "Water",
+    500.0,
+    "mined",
+    100,
+    1764460000.0
+   ]
+  ],
+  "steps": [
+   [
+    "m1",
+    "mining",
+    989.8,
+    1
+   ],
+   [
+    "m1",
+    "choosing",
+    10.2,
+    1
+   ]
+  ],
+  "events": [
+   [
+    "m1",
+    1764300300.5,
+    "mined",
+    "{\"resource\": \"Water\", \"amount\": 3268, \"note\": \"\\u00e9\"}"
+   ],
+   [
+    "m1",
+    1764300900.0,
+    "mined",
+    "{\"resource\": \"Tylium\", \"amount\": 8000}"
+   ]
+  ],
+  "passes": [
+   [
+    "m1",
+    "scan-0001",
+    0.0,
+    4,
+    2,
+    1,
+    "scan_complete",
+    null
+   ],
+   [
+    "m1",
+    "scan-0002",
+    0.0,
+    null,
+    null,
+    0,
+    "speed_zero_required",
+    null
+   ]
+  ],
+  "rewards": [
+   [
+    "farm1",
+    1764300100.0,
+    377,
+    "Cubits"
+   ],
+   [
+    "farm1",
+    1764300200.0,
+    1326,
+    "Cubits"
+   ],
+   [
+    "m1",
+    1764300050.0,
+    90,
+    "Cubits"
+   ],
+   [
+    "m1",
+    1764300060.0,
+    1200,
+    null
+   ]
+  ]
+ },
+ "queries": {
+  "daily": "[\n {\n  \"day\": \"2026-11-29\",\n  \"runs\": 1,\n  \"hours\": 0.67,\n  \"mined\": {\n   \"Water\": {\n    \"rocks\": 1,\n    \"yield\": 100\n   }\n  },\n  \"rocks_per_12_min\": 0.3\n },\n {\n  \"day\": \"2026-11-27\",\n  \"runs\": 2,\n  \"hours\": 2.75,\n  \"mined\": {\n   \"Tylium\": {\n    \"rocks\": 2,\n    \"yield\": 14000\n   },\n   \"Water\": {\n    \"rocks\": 2,\n    \"yield\": 5745\n   }\n  },\n  \"rocks_per_12_min\": 0.3\n }\n]",
+  "runs": "[\n {\n  \"run_id\": \"m3\",\n  \"sector\": \"unknown\",\n  \"started_utc\": \"2026-11-29T22:00:00+00:00\",\n  \"minutes\": 40.0,\n  \"rocks\": 1,\n  \"yield\": 100,\n  \"rocks_per_hour\": 1.5,\n  \"rocks_per_12_min\": 0.3\n },\n {\n  \"run_id\": \"m2\",\n  \"sector\": \"MUNINN\",\n  \"started_utc\": \"2026-11-28T05:30:00+00:00\",\n  \"minutes\": 105.0,\n  \"rocks\": 1,\n  \"yield\": 6000,\n  \"rocks_per_hour\": 0.6,\n  \"rocks_per_12_min\": 0.1\n },\n {\n  \"run_id\": \"m1\",\n  \"sector\": \"HATIR\",\n  \"started_utc\": \"2026-11-28T01:00:00+00:00\",\n  \"minutes\": 60.0,\n  \"rocks\": 3,\n  \"yield\": 13745,\n  \"rocks_per_hour\": 3.0,\n  \"rocks_per_12_min\": 0.6\n }\n]",
+  "sectors": "[\n {\n  \"sector\": \"MUNINN\",\n  \"runs\": 1,\n  \"hours\": 1.75,\n  \"rocks\": 1,\n  \"yield\": 6000,\n  \"rocks_per_12_min\": 0.1\n },\n {\n  \"sector\": \"HATIR\",\n  \"runs\": 1,\n  \"hours\": 1.0,\n  \"rocks\": 3,\n  \"yield\": 13745,\n  \"rocks_per_12_min\": 0.6\n },\n {\n  \"sector\": \"unknown\",\n  \"runs\": 1,\n  \"hours\": 0.67,\n  \"rocks\": 1,\n  \"yield\": 100,\n  \"rocks_per_12_min\": 0.3\n }\n]",
+  "periods": "[\n {\n  \"start\": \"2025-11-27 20:00\",\n  \"end\": \"2025-11-28 00:00\",\n  \"rocks\": 4,\n  \"yield\": 19745,\n  \"mined\": {\n   \"Water\": {\n    \"rocks\": 2,\n    \"yield\": 5745\n   },\n   \"Tylium\": {\n    \"rocks\": 2,\n    \"yield\": 14000\n   }\n  },\n  \"minutes\": 0.0,\n  \"rocks_per_hour\": null\n },\n {\n  \"start\": \"2025-11-29 16:00\",\n  \"end\": \"2025-11-29 20:00\",\n  \"rocks\": 1,\n  \"yield\": 100,\n  \"mined\": {\n   \"Water\": {\n    \"rocks\": 1,\n    \"yield\": 100\n   }\n  },\n  \"minutes\": 0.0,\n  \"rocks_per_hour\": null\n },\n {\n  \"start\": \"2026-11-27 16:00\",\n  \"end\": \"2026-11-27 20:00\",\n  \"rocks\": 0,\n  \"yield\": 0,\n  \"mined\": {},\n  \"minutes\": 60.0,\n  \"rocks_per_hour\": 0.0\n },\n {\n  \"start\": \"2026-11-27 20:00\",\n  \"end\": \"2026-11-28 00:00\",\n  \"rocks\": 0,\n  \"yield\": 0,\n  \"mined\": {},\n  \"minutes\": 30.0,\n  \"rocks_per_hour\": 0.0\n },\n {\n  \"start\": \"2026-11-28 00:00\",\n  \"end\": \"2026-11-28 04:00\",\n  \"rocks\": 0,\n  \"yield\": 0,\n  \"mined\": {},\n  \"minutes\": 75.0,\n  \"rocks_per_hour\": 0.0\n },\n {\n  \"start\": \"2026-11-29 16:00\",\n  \"end\": \"2026-11-29 20:00\",\n  \"rocks\": 0,\n  \"yield\": 0,\n  \"mined\": {},\n  \"minutes\": 40.0,\n  \"rocks_per_hour\": 0.0\n }\n]",
+  "periods_6": "[\n {\n  \"start\": \"2025-11-27 18:00\",\n  \"end\": \"2025-11-28 00:00\",\n  \"rocks\": 4,\n  \"yield\": 19745,\n  \"mined\": {\n   \"Water\": {\n    \"rocks\": 2,\n    \"yield\": 5745\n   },\n   \"Tylium\": {\n    \"rocks\": 2,\n    \"yield\": 14000\n   }\n  },\n  \"minutes\": 0.0,\n  \"rocks_per_hour\": null\n },\n {\n  \"start\": \"2025-11-29 12:00\",\n  \"end\": \"2025-11-29 18:00\",\n  \"rocks\": 1,\n  \"yield\": 100,\n  \"mined\": {\n   \"Water\": {\n    \"rocks\": 1,\n    \"yield\": 100\n   }\n  },\n  \"minutes\": 0.0,\n  \"rocks_per_hour\": null\n },\n {\n  \"start\": \"2026-11-27 18:00\",\n  \"end\": \"2026-11-28 00:00\",\n  \"rocks\": 0,\n  \"yield\": 0,\n  \"mined\": {},\n  \"minutes\": 90.0,\n  \"rocks_per_hour\": 0.0\n },\n {\n  \"start\": \"2026-11-28 00:00\",\n  \"end\": \"2026-11-28 06:00\",\n  \"rocks\": 0,\n  \"yield\": 0,\n  \"mined\": {},\n  \"minutes\": 75.0,\n  \"rocks_per_hour\": 0.0\n },\n {\n  \"start\": \"2026-11-29 12:00\",\n  \"end\": \"2026-11-29 18:00\",\n  \"rocks\": 0,\n  \"yield\": 0,\n  \"mined\": {},\n  \"minutes\": 40.0,\n  \"rocks_per_hour\": 0.0\n }\n]",
+  "farm": "{\n \"target_drones_per_minute\": 1,\n \"days\": [\n  {\n   \"day\": \"2026-11-27\",\n   \"sector\": \"SPECTRIS\",\n   \"runs\": 1,\n   \"minutes\": 45.0,\n   \"drones\": 51,\n   \"platforms\": 2,\n   \"drones_per_minute\": 1.13\n  }\n ],\n \"runs\": [\n  {\n   \"run_id\": \"farm1\",\n   \"sector\": \"SPECTRIS\",\n   \"started_utc\": \"2026-11-28T03:00:00+00:00\",\n   \"minutes\": 45.0,\n   \"drones\": 51,\n   \"platforms\": 2,\n   \"drones_per_minute\": 1.13,\n   \"reason\": \"stopped\"\n  }\n ]\n}",
+  "rewards": "[\n {\n  \"day\": \"2026-11-27\",\n  \"mode\": \"native_mining\",\n  \"item\": null,\n  \"lines\": 1,\n  \"amount\": 1200,\n  \"minutes\": 165.0,\n  \"per_hour\": 436\n },\n {\n  \"day\": \"2026-11-27\",\n  \"mode\": \"native_mining\",\n  \"item\": \"Cubits\",\n  \"lines\": 1,\n  \"amount\": 90,\n  \"minutes\": 165.0,\n  \"per_hour\": 33\n },\n {\n  \"day\": \"2026-11-27\",\n  \"mode\": \"native_spectris_farm\",\n  \"item\": \"Cubits\",\n  \"lines\": 2,\n  \"amount\": 1703,\n  \"minutes\": 45.0,\n  \"per_hour\": 2271\n }\n]",
+  "stops": "{\n \"counts\": [\n  {\n   \"day\": \"2026-11-29\",\n   \"mode\": \"native_mining\",\n   \"stop\": \"auto\",\n   \"cause\": \"field_dry\",\n   \"runs\": 1\n  },\n  {\n   \"day\": \"2026-11-27\",\n   \"mode\": \"native_mining\",\n   \"stop\": \"auto\",\n   \"cause\": \"RuntimeError: galaxy_map_left_open: again\",\n   \"runs\": 1\n  },\n  {\n   \"day\": \"2026-11-27\",\n   \"mode\": \"native_mining\",\n   \"stop\": \"manual\",\n   \"cause\": \"panel switch\",\n   \"runs\": 1\n  },\n  {\n   \"day\": \"2026-11-27\",\n   \"mode\": \"native_spectris_farm\",\n   \"stop\": \"auto\",\n   \"cause\": \"hull low\",\n   \"runs\": 1\n  }\n ],\n \"runs\": [\n  {\n   \"run_id\": \"m3\",\n   \"mode\": \"native_mining\",\n   \"started_utc\": \"2026-11-29T22:00:00+00:00\",\n   \"ended_utc\": \"2026-11-29T22:40:00+00:00\",\n   \"stop\": \"auto\",\n   \"stopped_by\": null,\n   \"cause\": \"field_dry\",\n   \"reason\": \"field_dry\"\n  },\n  {\n   \"run_id\": \"m2\",\n   \"mode\": \"native_mining\",\n   \"started_utc\": \"2026-11-28T05:30:00+00:00\",\n   \"ended_utc\": \"2026-11-28T07:15:00+00:00\",\n   \"stop\": \"manual\",\n   \"stopped_by\": \"explicit stop: panel switch\",\n   \"cause\": \"panel switch\",\n   \"reason\": \"field_dry\"\n  },\n  {\n   \"run_id\": \"farm1\",\n   \"mode\": \"native_spectris_farm\",\n   \"started_utc\": \"2026-11-28T03:00:00+00:00\",\n   \"ended_utc\": \"2026-11-28T03:45:00+00:00\",\n   \"stop\": \"auto\",\n   \"stopped_by\": \"auto stop: hull low\",\n   \"cause\": \"hull low\",\n   \"reason\": \"stopped\"\n  },\n  {\n   \"run_id\": \"m1\",\n   \"mode\": \"native_mining\",\n   \"started_utc\": \"2026-11-28T01:00:00+00:00\",\n   \"ended_utc\": \"2026-11-28T02:00:00+00:00\",\n   \"stop\": \"auto\",\n   \"stopped_by\": null,\n   \"cause\": \"RuntimeError: galaxy_map_left_open: again\",\n   \"reason\": \"field_dry\"\n  }\n ]\n}",
+  "stops_auto": "{\n \"counts\": [\n  {\n   \"day\": \"2026-11-29\",\n   \"mode\": \"native_mining\",\n   \"stop\": \"auto\",\n   \"cause\": \"field_dry\",\n   \"runs\": 1\n  },\n  {\n   \"day\": \"2026-11-27\",\n   \"mode\": \"native_mining\",\n   \"stop\": \"auto\",\n   \"cause\": \"RuntimeError: galaxy_map_left_open: again\",\n   \"runs\": 1\n  },\n  {\n   \"day\": \"2026-11-27\",\n   \"mode\": \"native_spectris_farm\",\n   \"stop\": \"auto\",\n   \"cause\": \"hull low\",\n   \"runs\": 1\n  }\n ],\n \"runs\": [\n  {\n   \"run_id\": \"m3\",\n   \"mode\": \"native_mining\",\n   \"started_utc\": \"2026-11-29T22:00:00+00:00\",\n   \"ended_utc\": \"2026-11-29T22:40:00+00:00\",\n   \"stop\": \"auto\",\n   \"stopped_by\": null,\n   \"cause\": \"field_dry\",\n   \"reason\": \"field_dry\"\n  },\n  {\n   \"run_id\": \"farm1\",\n   \"mode\": \"native_spectris_farm\",\n   \"started_utc\": \"2026-11-28T03:00:00+00:00\",\n   \"ended_utc\": \"2026-11-28T03:45:00+00:00\",\n   \"stop\": \"auto\",\n   \"stopped_by\": \"auto stop: hull low\",\n   \"cause\": \"hull low\",\n   \"reason\": \"stopped\"\n  },\n  {\n   \"run_id\": \"m1\",\n   \"mode\": \"native_mining\",\n   \"started_utc\": \"2026-11-28T01:00:00+00:00\",\n   \"ended_utc\": \"2026-11-28T02:00:00+00:00\",\n   \"stop\": \"auto\",\n   \"stopped_by\": null,\n   \"cause\": \"RuntimeError: galaxy_map_left_open: again\",\n   \"reason\": \"field_dry\"\n  }\n ]\n}",
+  "bench": "{\n \"since\": \"2026-11-27 00:00\",\n \"until\": null,\n \"days\": null,\n \"runs\": 3,\n \"hours_running\": 3.42,\n \"rocks\": 5,\n \"yield\": 19845,\n \"rocks_per_hour\": 1.5,\n \"yield_per_hour\": 5808,\n \"auto_stops\": 2,\n \"hours_lost_after_auto_stops\": 1.0,\n \"rocks_per_hour_with_lost\": 1.1,\n \"auto_stop_causes\": {\n  \"RuntimeError: galaxy_map_left_open\": 1,\n  \"field_dry\": 1\n },\n \"sectors\": {\n  \"MUNINN\": {\n   \"runs\": 1,\n   \"hours\": 1.75,\n   \"rocks\": 1,\n   \"rocks_per_hour\": 0.6\n  },\n  \"HATIR\": {\n   \"runs\": 1,\n   \"hours\": 1.0,\n   \"rocks\": 3,\n   \"rocks_per_hour\": 3.0\n  },\n  \"unknown\": {\n   \"runs\": 1,\n   \"hours\": 0.67,\n   \"rocks\": 1,\n   \"rocks_per_hour\": 1.5\n  }\n }\n}",
+  "bench_until": "{\n \"since\": null,\n \"until\": \"2026-11-29 00:00\",\n \"days\": null,\n \"runs\": 2,\n \"hours_running\": 2.75,\n \"rocks\": 4,\n \"yield\": 19745,\n \"rocks_per_hour\": 1.5,\n \"yield_per_hour\": 7180,\n \"auto_stops\": 1,\n \"hours_lost_after_auto_stops\": 0.5,\n \"rocks_per_hour_with_lost\": 1.2,\n \"auto_stop_causes\": {\n  \"RuntimeError: galaxy_map_left_open\": 1\n },\n \"sectors\": {\n  \"MUNINN\": {\n   \"runs\": 1,\n   \"hours\": 1.75,\n   \"rocks\": 1,\n   \"rocks_per_hour\": 0.6\n  },\n  \"HATIR\": {\n   \"runs\": 1,\n   \"hours\": 1.0,\n   \"rocks\": 3,\n   \"rocks_per_hour\": 3.0\n  }\n }\n}"
+ }
+}
