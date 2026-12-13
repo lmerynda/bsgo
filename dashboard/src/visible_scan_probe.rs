@@ -370,10 +370,12 @@ impl<T> Pass<T> {
     }
 
     /// A frame that could not be captured or read is skipped, up to 2 s of them in a row.
-    /// Live, one occluded capture (a window over the game's corner) ended a 37 s pass.
+    /// Live, one occluded capture (a window over the game's corner) ended a 37 s pass; live
+    /// 2026-12-13 in Hatir one frame without a readable hull or speed (the HUD factor misread)
+    /// ended three passes after 1, 2 and 5 clicks.
     fn unreadable(&self, snapshot: &Snapshot) -> bool {
         let mut healthy_at = lock(&self.healthy_at);
-        if snapshot.healthy {
+        if snapshot.healthy && scan_scene_reading(Some(snapshot), monotonic(), true).is_some() {
             *healthy_at = monotonic();
             return false;
         }

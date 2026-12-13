@@ -76,13 +76,15 @@ struct World {
     scan_fails: u32,
     /// `withhold_clicks`: so many clicks the click guard refuses (live: a stale image).
     withhold_clicks: u32,
+    /// Sequences of frames the HUD reader could not read (no hull).
+    unread: std::ops::Range<u64>,
 }
 
 impl Default for World {
     fn default() -> Self {
         World { sequence: 0, clicked: false, ignore_clicks: false, scanned: false, closed: false, nonasteroid: false,
                 distance: json!(800), view_changed: false, click_turns_view: false, energy: 827, scan_frames: 0,
-                hide_scan_marker: false, scan_fails: 0, withhold_clicks: 0 }
+                hide_scan_marker: false, scan_fails: 0, withhold_clicks: 0, unread: 0..0 }
     }
 }
 
@@ -100,9 +102,12 @@ impl Source for SceneSource {
         }
         w.sequence += 1;
         let clicked = w.clicked && !w.ignore_clicks;
-        let values = json!({"speed": 0, "hull_current": 5000, "hull_max": 5000,
+        let mut values = json!({"speed": 0, "hull_current": 5000, "hull_max": 5000,
             "asteroid_selected": clicked && !w.nonasteroid, "target_identity": "asteroid:hp:3900", "target_max_hp": 3900,
             "target_portrait": vec![2; 144], "distance": w.distance, "ship_telemetry": {"energy_current": w.energy}});
+        if w.unread.contains(&w.sequence) {
+            values.as_object_mut().unwrap().remove("hull_current");
+        }
         if w.scanned {
             w.scan_frames += 1;
         }
@@ -415,6 +420,24 @@ fn z_is_pressed_three_times_at_most() {
         o.colour_within = Some(1200.0);
     });
     assert_eq!((&run.row()["status"], &run.row()["z"]), (&json!("scan_sent_result_unverified"), &json!(3)));
+}
+
+#[test]
+fn a_few_unreadable_frames_are_skipped_and_the_rock_scanned() {
+    // Live 2026-12-13 in Hatir: one frame without a readable hull (the HUD factor misread)
+    // ended three passes after 1, 2 and 5 clicks.
+    let run = run_pass(World { unread: 4..10, ..World::default() }, Reader::default(), false, |_| {});
+    assert_eq!(run.result["state"], "recorded", "{:?}", run.result);
+    assert_eq!(run.count("scan_inputs_sent"), 1);
+    assert_eq!(run.row()["resource"], "Water");
+}
+
+#[test]
+fn a_hull_unread_for_over_2_s_still_ends_the_pass() {
+    let run = run_pass(World { unread: 4..1_000_000, ..World::default() }, Reader::default(), false, |_| {});
+    assert_eq!((run.result["state"].as_str(), run.reason()), (Some("blocked"), "fresh_stopped_scene_with_half_hull_required"),
+               "{:?}", run.result);
+    assert_eq!(run.count("scan_inputs_sent"), 0);
 }
 
 #[test]
