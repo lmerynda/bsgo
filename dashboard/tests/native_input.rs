@@ -220,6 +220,34 @@ fn focus_loss_during_pointer_settle_never_sends_down() {
 }
 
 #[test]
+fn contract_refusal_during_pointer_settle_is_a_skip_not_a_partial() {
+    // Live: the click's image went stale during the settle; reported as a partial
+    // SendInput, the withheld press ended scan_field as input_not_delivered.
+    for kind in ["click", "wheel"] {
+        let s = setup(DispatcherOptions { minimum_mouse_settle_seconds: 0.01, ..defaults() });
+        let allowed = Arc::new(Mutex::new(true));
+        let feedback = Arc::new(Mutex::new(Vec::<String>::new()));
+        let (guard_allowed, observed) = (Arc::clone(&allowed), Arc::clone(&feedback));
+        s.backend.set_delivery_contract(Arc::new(move |_| *guard_allowed.lock().unwrap()),
+            Some(Arc::new(move |_, outcome| observed.lock().unwrap().push(outcome.into())))).unwrap();
+        let go_stale = Arc::clone(&allowed);
+        *s.api.after_send.lock().unwrap() = Some(Box::new(move || *go_stale.lock().unwrap() = false));
+        if kind == "click" {
+            s.backend.click_mouse(120, 100, "left", &ctx()).unwrap();
+        } else {
+            s.backend.wheel_mouse(120, 100, 1, &ctx()).unwrap();
+        }
+        let result = s.deliver();
+        assert_eq!(result.outcome, "skipped_dependency", "{kind}");
+        assert_eq!((result.requested_count, result.inserted_count), (if kind == "click" { 3 } else { 2 }, 1), "{kind}");
+        assert_eq!(s.api.batch_sizes(), [1], "{kind}");
+        assert!(s.dispatcher.injected_held_buttons().is_empty(), "{kind}");
+        assert_eq!(*feedback.lock().unwrap(), ["skipped_dependency"], "{kind}");
+        assert_eq!(s.dispatcher.error(), None, "{kind}");
+    }
+}
+
+#[test]
 fn canceled_pointer_settle_never_sends_down() {
     let s = setup(DispatcherOptions { minimum_mouse_settle_seconds: 0.01, ..defaults() });
     let backend = Arc::clone(&s.backend);

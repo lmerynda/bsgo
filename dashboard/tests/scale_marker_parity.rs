@@ -59,7 +59,7 @@ fn scale_and_marker_calls_match_python() {
             (_, "bar_fill") => float(hud_scale::bar_fill(&image, box4(arg(call, 0, "box", &null)))),
             (_, "inside_bar") => box_value(Some(hud_scale::inside_bar(&image, box4(arg(call, 0, "box", &null))))),
             ("font", "text") => json!(FONT.text(&image, box4(arg(call, 0, "box", &null)), scale(1),
-                arg(call, 2, "alphabet", &json!(hud_scale::DIGITS)).as_str().unwrap(), arg(call, 3, "gap", &json!(0)).as_u64().unwrap() as usize)),
+                arg(call, 2, "alphabet", &json!(hud_scale::DIGITS)).as_str().unwrap(), arg(call, 3, "gap", &json!(0)).as_u64().unwrap() as usize, arg(call, 4, "clear", &falsy) == true)),
             ("card", "read") => Value::Object(card.read(&image, scale(0))),
             ("scaled", "read") => Value::Object(scaled.read(&image, scale(0))),
             ("scaled", "target") => Value::Object(scaled.target(&image, scale(0))),

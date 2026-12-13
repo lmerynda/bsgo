@@ -191,6 +191,16 @@ impl std::fmt::Display for NativeDispatchError {
 
 impl std::error::Error for NativeDispatchError {}
 
+/// What a phased send inserted. `ContractWithheld` is Python's `_ContractWithheld`:
+/// the delivery contract refused the press after the pointer move was inserted, a
+/// refusal (reported as skipped_dependency), not a Windows failure. Live, a
+/// recognition frame aged past its 2 s limit during the 80 ms pointer settle and the
+/// withheld click was reported as a partial SendInput, which ended scan_field.
+enum Sent {
+    Count(i64),
+    ContractWithheld,
+}
+
 /// A 32-bit marker with a 24-bit sequence; zero marks emergency releases.
 ///
 /// The owned-window experiment retained full keyboard tags but only the low 32 bits
@@ -767,7 +777,7 @@ impl NativeInputDispatcher {
     /// Keep an inserted down across render frames; always release our hold. A
     /// partial/exceptional up is handled by the emergency release path.
     fn send_mouse_with_hold(&self, st: &mut DState, events: &[INPUT], button: &str, record: &ActionRecord)
-        -> Result<i64, String> {
+        -> Result<Sent, String> {
         let mut moved = 0;
         if self.minimum_mouse_settle_seconds > 0. {
             moved = self.api.send(&events[..1])?;
@@ -775,15 +785,18 @@ impl NativeInputDispatcher {
                 return Err("invalid mouse-move insertion count".into());
             }
             if moved != 1 {
-                return Ok(moved);
+                return Ok(Sent::Count(moved));
             }
             if self.interruptible_wait(self.minimum_mouse_settle_seconds) {
-                return Ok(moved);
+                return Ok(Sent::Count(moved));
             }
             let point = (self.expected_origin.0 + record.x.unwrap() as i32, self.expected_origin.1 + record.y.unwrap() as i32);
             self.guard(st, Some(point))?;
-            if self.backend.canceled() || self.stop_event.is_set() || !self.backend.delivery_allowed(record) {
-                return Ok(moved);
+            if self.backend.canceled() || self.stop_event.is_set() {
+                return Ok(Sent::Count(moved));
+            }
+            if !self.backend.delivery_allowed(record) {
+                return Ok(Sent::ContractWithheld);
             }
         }
         // A failed native down call has uncertain insertion: own its release.
@@ -796,7 +809,7 @@ impl NativeInputDispatcher {
         }
         if inserted != expected_down {
             st.buttons.remove(button);
-            return Ok(moved + inserted);
+            return Ok(Sent::Count(moved + inserted));
         }
         st.buttons.insert(button.into());
         let down_at = monotonic();
@@ -818,30 +831,33 @@ impl NativeInputDispatcher {
                 "actual_seconds": pyjson::float(up_at - down_at), "interrupted": interrupted,
                 "up_inserted": released == 1}));
         }
-        Ok(moved + inserted + released)
+        Ok(Sent::Count(moved + inserted + released))
     }
 
-    fn send_wheel_with_settle(&self, st: &DState, events: &[INPUT], record: &ActionRecord) -> Result<i64, String> {
+    fn send_wheel_with_settle(&self, st: &DState, events: &[INPUT], record: &ActionRecord) -> Result<Sent, String> {
         let moved = self.api.send(&events[..1])?;
         if !(0..=1).contains(&moved) {
             return Err("invalid wheel pointer-move insertion count".into());
         }
         if moved != 1 {
-            return Ok(moved);
+            return Ok(Sent::Count(moved));
         }
         if self.interruptible_wait(self.minimum_mouse_settle_seconds.max(0.05)) {
-            return Ok(moved);
+            return Ok(Sent::Count(moved));
         }
         let point = (self.expected_origin.0 + record.x.unwrap() as i32, self.expected_origin.1 + record.y.unwrap() as i32);
         self.guard(st, Some(point))?;
-        if self.backend.canceled() || self.stop_event.is_set() || !self.backend.delivery_allowed(record) {
-            return Ok(moved);
+        if self.backend.canceled() || self.stop_event.is_set() {
+            return Ok(Sent::Count(moved));
+        }
+        if !self.backend.delivery_allowed(record) {
+            return Ok(Sent::ContractWithheld);
         }
         let inserted = self.api.send(&events[1..])?;
         if !(0..=1).contains(&inserted) {
             return Err("invalid wheel insertion count".into());
         }
-        Ok(moved + inserted)
+        Ok(Sent::Count(moved + inserted))
     }
 
     fn dispatch_body(&self, st: &mut DState, record: &ActionRecord) -> Result<DeliveryRecord, String> {
@@ -966,10 +982,14 @@ impl NativeInputDispatcher {
         } else if phased_mouse {
             self.send_mouse_with_hold(st, &events, button.as_deref().unwrap(), record)
         } else {
-            self.api.send(&events)
+            self.api.send(&events).map(Sent::Count)
         };
         let inserted = match sent {
-            Ok(inserted) => inserted,
+            Ok(Sent::Count(inserted)) => inserted,
+            // Only the pointer move went in; no button or key is held.
+            Ok(Sent::ContractWithheld) => {
+                return Ok(self.delivery(st, Some(record), "skipped_dependency", requested, 1, "", 0));
+            }
             Err(error) => {
                 // A native exception provides no insertion count. Release any offered
                 // downs conservatively and retain uncertainty.

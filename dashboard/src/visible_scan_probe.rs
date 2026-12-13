@@ -291,6 +291,8 @@ impl VisibleScanOptions {
 pub enum Halt {
     /// The view moved between frames (camera move, or a click that steered).
     ViewChanged,
+    /// Python's `ClickWithheld`: the click's own guard refused the press, nothing was clicked.
+    ClickWithheld,
     Error(String),
 }
 
@@ -298,6 +300,7 @@ impl Halt {
     pub fn text(&self) -> String {
         match self {
             Halt::ViewChanged => "view_changed_restart_scan".into(),
+            Halt::ClickWithheld => "click_withheld".into(),
             Halt::Error(text) => text.clone(),
         }
     }
@@ -367,10 +370,12 @@ impl<T> Pass<T> {
     }
 
     /// A frame that could not be captured or read is skipped, up to 2 s of them in a row.
-    /// Live, one occluded capture (a window over the game's corner) ended a 37 s pass.
+    /// Live, one occluded capture (a window over the game's corner) ended a 37 s pass; live
+    /// 2026-12-13 in Hatir one frame without a readable hull or speed (the HUD factor misread)
+    /// ended three passes after 1, 2 and 5 clicks.
     fn unreadable(&self, snapshot: &Snapshot) -> bool {
         let mut healthy_at = lock(&self.healthy_at);
-        if snapshot.healthy {
+        if snapshot.healthy && scan_scene_reading(Some(snapshot), monotonic(), true).is_some() {
             *healthy_at = monotonic();
             return false;
         }
@@ -585,6 +590,10 @@ where S: Source + 'static, F: FnOnce() -> Result<S, Exception>, R: FnOnce() -> R
                 let indexed = by_request(dispatcher.deliveries());
                 let linked: Vec<_> = requests.iter().map(|r| indexed.get(&r.sequence)).collect();
                 if linked.iter().all(Option::is_some) {
+                    if let [Some(only)] = linked[..]
+                        && only.kind == "mouse_click" && only.outcome == "skipped_dependency" {
+                        return Err(Halt::ClickWithheld);
+                    }
                     if linked.iter().any(|d| d.unwrap().outcome != "injected") {
                         return Err(halt("input_not_delivered"));
                     }
@@ -640,7 +649,26 @@ where S: Source + 'static, F: FnOnce() -> Result<S, Exception>, R: FnOnce() -> R
             run.shared().request_at = Some(monotonic());
             let click = backend.click_mouse(candidate.x, candidate.y, "left", &context("visible_rock_candidate"))
                 .map_err(|e| Halt::Error(e.message().to_string()))?;
-            let clicked_at = delivered(&[click], monotonic() + 2.0)?;
+            let clicked_at = match delivered(&[click], monotonic() + 2.0) {
+                Ok(at) => at,
+                Err(Halt::ClickWithheld) => {
+                    // The click's guard saw the rock gone or the image stale and withheld the
+                    // press (live: recognition at 2 s a frame under CPU load). Read a fresh image
+                    // and try the rock again; repeated withholds count as misses so the pass ends.
+                    row!().insert("status".into(), json!("click_withheld"));
+                    attempted.pop();
+                    misses += 1;
+                    if misses >= o.give_up_after {
+                        result.insert("state".into(), json!("recorded"));
+                        result.insert("reason".into(), json!("nothing_selectable"));
+                        break;
+                    }
+                    publish("selecting", &progress, &rows);
+                    (snapshot, scene) = run.next_image(monotonic() + 3.0, &end_reason)?;
+                    continue;
+                }
+                Err(other) => return Err(other),
+            };
             count(&mut progress, "clicks_sent");
             let deadline = monotonic() + 4.0;
             let mut first: Option<Reading> = None;
