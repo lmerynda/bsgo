@@ -2,7 +2,7 @@
 
 Per frame: the HUD factor's places, docked / dock_offered / command_offered / hangar_open, the
 learnt-crop scores (ship names, shop words, dialog titles), every slot's and row's bright share,
-the slot icons' bytes (sha256) and the icon matches the carried-item fill uses. Frames are also
+the slot icons' bytes (sha256), the friendly name labels and the icon matches the carried-item fill uses. Frames are also
 read shrunk to 1920 x 1080, where the HUD factor changes every place.
     PYTHONPATH=tools/offline-bot python dashboard/parity/station_gear.py
 """
@@ -42,6 +42,7 @@ def read(image):
         "icons": {ship: hashlib.sha256(gear.slot_icon(image, ship, "W4").tobytes()).hexdigest() for ship in gear.SLOTS},
         "rails": [station.red_share(station.crop(image, rail, "CENTRE")) for rail in station.RAILS],
         "bar": station.red_share(station.crop(image, station.BAR, "BOTTOM")),
+        "friendly": {str(scale): [list(p) for p in station.friendly_names(image, scale)] for scale in (.865, 1.)},
         "points": [station.point(image, place, anchor) for place, anchor in
                    ((station.UNDOCK, "TOP"), (station.DOCK, "TOP"), (station.HANGAR, "BOTTOM"), (station.COMMAND, "CENTRE"),
                     (station.OK, "CENTRE"), (gear.CONFIRM, "CENTRE"), (gear.ITEM_SHOP, "BOTTOM"))]

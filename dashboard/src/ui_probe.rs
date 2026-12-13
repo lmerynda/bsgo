@@ -11,11 +11,17 @@
 //! so the hull gate is off, as for the ship change.
 //!
 //! Deviation: a label's `str.isalnum` is Rust's `char::is_alphanumeric` (they differ only on a
-//! few non-Latin digit and letter classes).
+//! few non-Latin digit and letter classes). run_ui_probe takes an optional sleep (Python used
+//! time.sleep).
 
 use crate::exception::Exception;
+use crate::program::{Core, Program, RunOptions, run_program};
 use crate::pyjson::py_str;
+use crate::ship::Ship;
+use crate::ship_change::{Sleep, real_sleep};
 use serde_json::{Map, Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 pub const KINDS: [&str; 6] = ["click", "double", "hover", "key", "wait", "drag"];
 pub const MAX_STEPS: usize = 40;
@@ -81,6 +87,104 @@ pub fn parse_steps(steps: &Value) -> Result<Vec<Map<String, Value>>, Exception> 
         parsed.push(row);
     }
     Ok(parsed)
+}
+
+pub struct UiProbe {
+    core: Core,
+    pub steps: Vec<Map<String, Value>>,
+    pub settle: f64,
+    pub folder: Option<PathBuf>,
+    pub shots: usize,
+    pub sleep: Sleep,
+}
+
+impl UiProbe {
+    pub fn new(steps: &Value, settle: f64) -> Result<Self, Exception> {
+        let steps = parse_steps(steps)?;
+        let core = Core::new("ui_probe");
+        core.update(vec![("frames", json!([]))]);
+        Ok(UiProbe { core, steps, settle, folder: None, shots: 0, sleep: real_sleep() })
+    }
+
+    fn keep(&mut self, ship: &Ship, label: &str) -> Result<(), Exception> {
+        let image = ship.capture(30.0)?;
+        let Some(folder) = &self.folder else { return Ok(()) };
+        let name = format!("{:02}-{label}.png", self.shots);
+        image.save(folder.join(&name)).map_err(|e| Exception::new("OSError", e.to_string()))?;
+        self.shots += 1;
+        if let Some(frames) = self.core.result().get_mut("frames").and_then(Value::as_array_mut) {
+            frames.push(json!(name));
+        }
+        Ok(())
+    }
+
+    fn state_run(&mut self, ship: &Arc<Ship>) -> Result<Option<String>, Exception> {
+        self.keep(ship, "start")?;
+        let at = |value: &Value, index: usize| value[index].as_i64().unwrap_or_default();
+        for (index, step) in self.steps.clone().iter().enumerate() {
+            let (kind, value) = (step["kind"].as_str().unwrap_or_default(), &step["value"]);
+            match kind {
+                "click" => {
+                    ship.click(at(value, 0), at(value, 1), "probe_click", step["button"].as_str().unwrap_or("left"))?;
+                }
+                "double" => {
+                    ship.click(at(value, 0), at(value, 1), "probe_double", "left")?;
+                    (self.sleep)(0.12);
+                    ship.click(at(value, 0), at(value, 1), "probe_double", "left")?;
+                }
+                "drag" => {
+                    ship.drag(at(value, 0), at(value, 1), at(value, 2), at(value, 3), "probe_drag", "left")?;
+                }
+                "hover" => {
+                    ship.hover(at(value, 0), at(value, 1), "probe_hover")?;
+                }
+                "key" => {
+                    ship.press(value.as_str().unwrap_or_default(), Some("probe_key"))?;
+                }
+                _ => (self.sleep)(value.as_f64().unwrap_or_default()),
+            }
+            self.decide("step", vec![("index", json!(index)), ("action", json!(kind)), ("value", value.clone())]);
+            (self.sleep)(self.settle);
+            self.keep(ship, step["label"].as_str().unwrap_or_default())?;
+        }
+        self.core.update(vec![("state", json!("recorded")), ("reason", json!("probed"))]);
+        Ok(None)
+    }
+}
+
+impl Program for UiProbe {
+    fn core(&self) -> &Core {
+        &self.core
+    }
+
+    fn initial(&self) -> &'static str {
+        "run"
+    }
+
+    /// Docked: no flight HUD.
+    fn hud_watch(&self) -> bool {
+        false
+    }
+
+    fn state(&mut self, name: &str, ship: &Arc<Ship>) -> Result<Option<String>, Exception> {
+        match name {
+            "run" => self.state_run(ship),
+            other => Err(Exception::new("AttributeError", format!("'UiProbe' object has no attribute 'state_{other}'"))),
+        }
+    }
+}
+
+/// Docked there is no hull: inputs are gated by the stop file and focus only.
+pub fn run_ui_probe(output: &Path, steps: &Value, sleep: Option<Sleep>, mut options: RunOptions) -> Result<Map<String, Value>, Exception> {
+    let mut program = UiProbe::new(steps, 1.2)?;
+    if let Some(sleep) = sleep {
+        program.sleep = sleep;
+    }
+    let folder = output.join("frames");
+    std::fs::create_dir_all(&folder).map_err(|e| Exception::new("OSError", e.to_string()))?;
+    program.folder = Some(folder);
+    options.guard = Some(Arc::new(|_record| true));
+    run_program(&mut program, output, options)
 }
 
 #[cfg(test)]

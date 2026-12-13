@@ -14,7 +14,6 @@
 //! Places are HUD units (pixels / the HUD factor): `CENTRE` from the screen's centre, `TOP` from
 //! its top centre, `BOTTOM` from its bottom centre.
 //!
-//! Not yet ported: `friendly_names` (needs spectris_vision's `_red`, a later wave).
 //! Deviation: anchors are the `Anchor` enum (Python: the strings "CENTRE", "TOP", "BOTTOM").
 
 use crate::galaxy_map::map_shown;
@@ -173,6 +172,29 @@ pub fn dock_offered(image: Option<&RgbImage>, scale: Option<f64>) -> bool {
         (p[0] as f64 + p[1] as f64 + p[2] as f64) / 3.0 > 170.0 && high - low < 40
     }).count();
     total > 0 && white as f64 / total as f64 >= 0.04
+}
+
+/// Long red name labels ("UPGRADED CYLON OUTPOST") in flight, widest first, as click points.
+///
+/// Live after a beacon jump the outpost sat ~450 m off, unselected, and DOCK showed only once it
+/// was: a click on its name selected it; a click on its distance label did not. Red letters joined
+/// sideways (a word gap) make one label; the quest list, the top bar and the chat tabs are left out.
+pub fn friendly_names(image: &RgbImage, scale: f64) -> Vec<Point> {
+    let (width, height) = (image.width() as usize, image.height() as usize);
+    let (right, top, bottom) = ((0.78 * width as f64) as usize, (0.06 * height as f64) as usize, (0.92 * height as f64) as usize);
+    let mut mask = vec![false; width * height];
+    for (x, y, pixel) in image.enumerate_pixels() {
+        let (x, y) = (x as usize, y as usize);
+        mask[y * width + x] = x < right && y >= top && y < bottom && crate::spectris_vision::red(pixel.0);
+    }
+    let joined = crate::cv::dilate(&mask, width, height, 3.max((15.0 * scale) as usize), 1);
+    let components = crate::cv::connected_components(&joined, width, height, 4);
+    let mut found: Vec<(i64, i64, i64)> = components.stats.iter().skip(1)
+        .filter(|s| s.width as f64 >= 150.0 * scale && 8.0 * scale <= s.height as f64 && s.height as f64 <= 22.0 * scale)
+        .map(|s| (s.width as i64, (s.left as f64 + s.width as f64 / 2.0) as i64, (s.top as f64 + s.height as f64 / 2.0) as i64))
+        .collect();
+    found.sort_by(|a, b| b.cmp(a));
+    found.into_iter().map(|(_, x, y)| (x, y)).collect()
 }
 
 /// The chosen ship's name, grey, resized to HUD factor 1.

@@ -4,7 +4,7 @@
 //! scores within 1e-4 (as tests/pil_cv_parity.rs), and on the same side of ICON_MATCH.
 
 use bsgo::fixtures::{self, golden};
-use bsgo::gear::{self, BRIGHT, ICON_MATCH};
+use bsgo::gear::{self, ICON_MATCH};
 use bsgo::pil::{self, Filter};
 use bsgo::station::{self, Anchor};
 use image::RgbImage;
@@ -45,6 +45,8 @@ fn read(image: &RgbImage) -> Map<String, Value> {
     }).collect()));
     row.insert("rails".into(), json!(station::RAILS.iter().map(|rail| station::red_share(&station::crop(image, *rail, Anchor::Centre, None))).collect::<Vec<_>>()));
     row.insert("bar".into(), json!(station::red_share(&station::crop(image, station::BAR, Anchor::Bottom, None))));
+    row.insert("friendly".into(), Value::Object([0.865, 1.0].iter().map(|scale| (crate_float(*scale),
+        json!(station::friendly_names(image, *scale).iter().map(|(x, y)| json!([x, y])).collect::<Vec<_>>()))).collect()));
     let mut points: Vec<(i64, i64)> = [(station::UNDOCK, Anchor::Top), (station::DOCK, Anchor::Top), (station::HANGAR, Anchor::Bottom),
         (station::COMMAND, Anchor::Centre), (station::OK, Anchor::Centre), (gear::CONFIRM, Anchor::Centre), (gear::ITEM_SHOP, Anchor::Bottom)]
         .iter().map(|(place, anchor)| station::point(image, *place, *anchor, None)).collect();
@@ -52,6 +54,11 @@ fn read(image: &RgbImage) -> Map<String, Value> {
     points.extend((0..5).map(|r| gear::row_point(image, r, None)));
     row.insert("points".into(), json!(points.iter().map(|(x, y)| json!([x, y])).collect::<Vec<_>>()));
     row
+}
+
+/// Python's str() of a float key.
+fn crate_float(scale: f64) -> String {
+    bsgo::pyjson::float_repr(scale)
 }
 
 fn frame(name: &str) -> RgbImage {
@@ -145,7 +152,6 @@ fn the_item_shop_its_dialogs_slots_and_rows_read_as_test_gear_expects() {
     let rows = |name: &str| (0..4).map(|row| gear::row_present(&frame(&format!("gear/{name}")), row)).collect::<Vec<_>>();
     assert_eq!(rows("hold-weapons"), [true, true, false, false], "the Blitzer and a point defence");
     assert_eq!(rows("mining-list-empty"), [false; 4], "no mining lasers in the hold");
-    assert!(BRIGHT > 0.0);
 
     // The shop and the hangar are told apart, whatever the hold count or a tooltip.
     for name in ["shop-taken-for-hangar", "shop-hold-one-line", "shop-under-tooltip", "upgrade-window"] {

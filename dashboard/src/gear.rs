@@ -17,21 +17,23 @@
 //!
 //! Places are HUD units (station.point): CENTRE from the screen centre, BOTTOM from its bottom centre.
 //!
-//! Not yet ported: the steps that click (open_hold_weapons, choose_type, clear_slots, fill_slots,
-//! install, uninstall, GearChange): they run on program.run_program, which needs combat_log and
-//! sector (a later wave).
-//!
 //! Deviation: Python's dict constants are ordered slices of pairs; an unknown ship or slot in
 //! slot_point/slot_filled/slot_icon is None (Python: KeyError); `parse_ops` treats a slot or
 //! type that is not a string as unknown (Python raised TypeError for a list or dict there).
+//! The module-level `KEEP` hook is a `keep` argument the steps pass down; a GearError is an
+//! `Exception` of kind "GearError". run_gear_change takes an optional sleep (Python: time.sleep).
 
 use crate::exception::Exception;
 use crate::pil::{self, Filter, Plane};
+use crate::program::{Core, Program, RunOptions, run_program};
 use crate::pyjson::round_int;
+use crate::ship::Ship;
+use crate::ship_change::{Sleep, keep_frame, real_sleep};
 use crate::station::{self, Anchor};
 use image::RgbImage;
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 pub type Point = (i64, i64);
 
@@ -88,7 +90,10 @@ pub const BRIGHT: f64 = 0.03; // live: a label or name 0.095-0.21 of its box ove
 pub const MATCH: f64 = 0.9;
 
 /// What each ship carries where, by weapon type, in fill order: the setup a gear move restores.
-pub const LOADOUTS: &[(&str, &[(&str, &[&str])])] = &[
+/// A ship and its (weapon type, slots in fill order) pairs.
+pub type Loadout = (&'static str, &'static [(&'static str, &'static [&'static str])]);
+
+pub const LOADOUTS: &[Loadout] = &[
     ("Hel", &[("Mining", &["W1", "W2", "W3", "W4", "W5", "W8", "W6", "W7"])]),
     ("Nidhogg", &[("Missile launchers", &["W1", "W2", "W3"]), ("Cannons", &["W4", "W5", "W6", "W7", "W8"])]),
     // The user, 2026-11-29: three launchers all on the left side (flight HUD slots 1-3).
@@ -225,6 +230,402 @@ pub fn carried_row(image: &RgbImage, carried: &Path) -> Option<(i64, PathBuf)> {
         }
     }
     best.map(|(_, row, path)| (row, path))
+}
+
+/// A gear step that did not show what it should; nothing further is clicked.
+pub fn gear_error(message: impl Into<String>) -> Exception {
+    Exception::new("GearError", message)
+}
+
+/// Saves a frame for the run's evidence (`GearChange.keep`).
+pub type Keep<'a> = &'a mut dyn FnMut(&str) -> Result<(), Exception>;
+
+fn filled(image: &RgbImage, ship_name: &str, slot: &str) -> Result<bool, Exception> {
+    slot_filled(image, ship_name, slot).ok_or_else(|| Exception::new("KeyError", format!("'{slot}'")))
+}
+
+fn centre(image: &RgbImage, place: Point) -> Point {
+    station::point(image, place, Anchor::Centre, None)
+}
+
+/// Docked: the Item Shop and its HOLD tab (a weapon type is chosen by choose_type).
+pub fn open_hold_weapons(ship: &Ship, settle: f64, sleep: &Sleep) -> Result<RgbImage, Exception> {
+    let image = ship.capture(30.0)?;
+    // A tooltip left by the mouse hides the bar and the tabs: off the panel first.
+    let (x, y) = centre(&image, REST);
+    ship.hover(x, y, "gear_rest")?;
+    sleep(0.8);
+    let mut image = ship.capture(30.0)?;
+    let crops = crops();
+    if dialog(Some(&image), None, &crops).is_some() {
+        // One left open by a stopped run: cancelled, nothing confirmed.
+        let (x, y) = centre(&image, CANCEL);
+        ship.click(x, y, "gear_cancel_left_dialog", "left")?;
+        sleep(settle);
+        image = ship.capture(30.0)?;
+        if dialog(Some(&image), None, &crops).is_some() {
+            return Err(gear_error("left_dialog_not_closed"));
+        }
+    }
+    if !station::docked(Some(&image), None) {
+        return Err(gear_error("not_docked"));
+    }
+    if !shop_open(Some(&image), None, &crops) {
+        let (x, y) = station::point(&image, ITEM_SHOP, Anchor::Bottom, None);
+        ship.click(x, y, "gear_item_shop", "left")?;
+        sleep(settle);
+        image = ship.capture(30.0)?;
+        if !shop_open(Some(&image), None, &crops) {
+            return Err(gear_error("item_shop_not_open"));
+        }
+    }
+    let hold = TABS.iter().find(|(name, _)| *name == "hold").map(|(_, place)| *place).unwrap_or_default();
+    let (x, y) = centre(&image, hold);
+    ship.click(x, y, "gear_hold_tab", "left")?;
+    sleep(settle);
+    ship.capture(30.0)
+}
+
+/// Show only the hold's weapons of `kind` (TYPES): rest on Weapons until the submenu shows its
+/// line, then click it. Live 2026-11-29 a click 1 s after the hover found no menu yet, the list
+/// stayed on every weapon, and a fill of Cannons also installed a point-defence battery.
+pub fn choose_type(ship: &Ship, kind: &str, settle: f64, sleep: &Sleep) -> Result<RgbImage, Exception> {
+    let image = ship.capture(30.0)?;
+    if !shop_open(Some(&image), None, &crops()) {
+        return Err(gear_error("item_shop_not_open"));
+    }
+    let place = TYPES.iter().find(|(name, _)| *name == kind).map(|(_, place)| *place)
+        .ok_or_else(|| Exception::new("KeyError", format!("'{kind}'")))?;
+    let line = centre(&image, place);
+    // A menu left open from before ignores clicks (live: the first filter of a run did nothing while
+    // the second worked): off it first, until it has folded, so the click is on a fresh one.
+    let off = centre(&image, OFF_MENU);
+    ship.hover(off.0, off.1, "gear_off_menu")?;
+    let mut folded = false;
+    for _ in 0..10 {
+        sleep(0.5);
+        if bright(&ship.capture(30.0)?, line, TYPE_LINE) < BRIGHT {
+            folded = true;
+            break;
+        }
+    }
+    if !folded {
+        return Err(gear_error("type_menu_stays_open"));
+    }
+    let weapons = centre(&image, WEAPONS);
+    ship.hover(weapons.0, weapons.1, "gear_weapons_menu")?;
+    let mut shown = false;
+    for _ in 0..10 {
+        sleep(0.5);
+        if bright(&ship.capture(30.0)?, line, TYPE_LINE) >= BRIGHT {
+            shown = true;
+            break;
+        }
+    }
+    if !shown {
+        return Err(gear_error("type_menu_not_shown"));
+    }
+    sleep(1.0); // the menu fades in: a click as its line first shows went unheard (live)
+    ship.click(line.0, line.1, "gear_type", "left")?;
+    // Rest before moving: live, a move 0.16 s after the click (onto the menu) left the filter unset.
+    sleep(settle);
+    ship.hover(off.0, off.1, "gear_off_menu")?;
+    sleep(settle);
+    let image = ship.capture(30.0)?;
+    if bright(&image, line, TYPE_LINE) >= BRIGHT {
+        return Err(gear_error("type_not_taken")); // the menu still open: the list may hold every weapon
+    }
+    Ok(image)
+}
+
+fn carried_count(carried: &Path) -> usize {
+    std::fs::read_dir(carried).map(|entries| entries.filter_map(Result::ok)
+        .filter(|e| e.path().extension().is_some_and(|x| x == "png")).count()).unwrap_or(0)
+}
+
+/// Uninstall each of `slots` that holds an item; the slots emptied. With `carried` (a folder),
+/// each removed item's icon is kept there, for a later fill to put exactly those items back.
+pub fn clear_slots(ship: &Ship, ship_name: &str, slots: &[String], settle: f64, sleep: &Sleep, carried: Option<&Path>,
+                   keep: Keep) -> Result<Vec<String>, Exception> {
+    let mut emptied = Vec::new();
+    for slot in slots {
+        let image = ship.capture(30.0)?;
+        if filled(&image, ship_name, slot)? {
+            let icon = slot_icon(&image, ship_name, slot).ok_or_else(|| Exception::new("KeyError", format!("'{slot}'")))?;
+            uninstall(ship, ship_name, slot, settle, sleep, keep)?;
+            if let Some(carried) = carried {
+                // Kept only once it is out (live: an unheard UNINSTALL left the icon of an item still
+                // fitted, which a fill could then have taken a spare of its kind for).
+                std::fs::create_dir_all(carried).map_err(|e| Exception::new("OSError", e.to_string()))?;
+                let taken = carried_count(carried);
+                icon.save(carried.join(format!("{taken:02}-{ship_name}-{slot}.png"))).map_err(|e| Exception::new("OSError", e.to_string()))?;
+            }
+            if filled(&ship.capture(30.0)?, ship_name, slot)? {
+                return Err(gear_error(format!("{slot}_still_filled")));
+            }
+            emptied.push(slot.clone());
+        }
+    }
+    Ok(emptied)
+}
+
+/// Install the hold's `kind` weapons, first row each time (the filter applied anew), into each
+/// empty slot of `slots` until the list runs out; the slots filled.
+#[allow(clippy::too_many_arguments)] // Python's signature: the steps pass them all down
+pub fn fill_slots(ship: &Ship, ship_name: &str, kind: &str, slots: &[String], settle: f64, sleep: &Sleep, keep: Keep,
+                  carried: Option<&Path>) -> Result<Vec<String>, Exception> {
+    let mut done = Vec::new();
+    for slot in slots {
+        if filled(&ship.capture(30.0)?, ship_name, slot)? {
+            continue;
+        }
+        // Again for every slot: live 2026-11-29 the list fell back to every weapon after an install,
+        // and the next row 0 was a point-defence battery, not a cannon.
+        let image = choose_type(ship, kind, 1.2, sleep)?;
+        keep(&format!("{kind}-for-{slot}"))?;
+        let (row, used) = match carried {
+            // Only items a clear took out (live 2026-11-29: the hold's spare Level 1 Blitzer was row 0
+            // of Cannons, above the Nidhogg's own Level 10 Crippler, and went in instead).
+            Some(carried) => match carried_row(&image, carried) {
+                Some((row, used)) => (row, Some(used)),
+                None => break,
+            },
+            None => {
+                if !row_present(&image, 0) {
+                    break;
+                }
+                (0, None)
+            }
+        };
+        install(ship, row, ship_name, slot, settle, sleep, keep)?;
+        if let Some(used) = used {
+            std::fs::remove_file(&used).map_err(|e| Exception::new("FileNotFoundError", e.to_string()))?;
+        }
+        keep(&format!("installed-{slot}"))?;
+        if !filled(&ship.capture(30.0)?, ship_name, slot)? {
+            return Err(gear_error(format!("{slot}_not_filled")));
+        }
+        done.push(slot.clone());
+    }
+    Ok(done)
+}
+
+/// Click INSTALL / UNINSTALL in the shown dialog, in the ui_probe's rhythm: each move, then
+/// 1.2 s and a capture, then a plain click. Live 2026-11-29 that rhythm took 8 confirms out of 8,
+/// while faster ones (polling the dialog every 0.3 s, 0.2-0.6 s on the button) and a slow
+/// press-hold-release were ignored again and again within a run. Clicked again (3 at most) only
+/// while the dialog still shows.
+fn confirm(ship: &Ship, expected: &str, sleep: &Sleep, keep: Keep) -> Result<(), Exception> {
+    let crops = crops();
+    let pace = || -> Result<RgbImage, Exception> {
+        sleep(1.2);
+        ship.capture(30.0)
+    };
+    let mut image = pace()?;
+    for _ in 0..8 {
+        if dialog(Some(&image), None, &crops) == Some(expected) {
+            break;
+        }
+        image = pace()?;
+    }
+    let shown = dialog(Some(&image), None, &crops);
+    if shown != Some(expected) {
+        if shown.is_some() {
+            let (x, y) = centre(&image, CANCEL);
+            ship.click(x, y, "gear_cancel", "left")?;
+        }
+        return Err(gear_error(format!("{expected}_dialog_not_shown")));
+    }
+    let button = centre(&image, CONFIRM);
+    let s = station::scale_of(&image, None);
+    let rest = centre(&image, REST);
+    for attempt in 0..3 {
+        keep(&format!("{expected}-dialog-{attempt}"))?;
+        ship.hover(round_int(button.0 as f64 + APPROACH.0 as f64 * s), round_int(button.1 as f64 + APPROACH.1 as f64 * s),
+                   "gear_near_confirm")?;
+        pace()?;
+        ship.hover(button.0, button.1, "gear_on_confirm")?;
+        pace()?;
+        ship.click(button.0, button.1, &format!("gear_{expected}"), "left")?;
+        pace()?;
+        // Off the panel: live 2026-11-29 the mouse left on a hold row showed its tooltip over the ship
+        // diagram, and an emptied slot read as still filled.
+        ship.hover(rest.0, rest.1, "gear_rest")?;
+        if dialog(Some(&pace()?), None, &crops).is_none() {
+            return Ok(());
+        }
+    }
+    Err(gear_error(format!("{expected}_dialog_still_open")))
+}
+
+/// Drag hold row `row`'s item onto `slot` and confirm INSTALL.
+pub fn install(ship: &Ship, row: i64, ship_name: &str, slot: &str, settle: f64, sleep: &Sleep, keep: Keep) -> Result<(), Exception> {
+    let image = ship.capture(30.0)?;
+    if !shop_open(Some(&image), None, &crops()) {
+        return Err(gear_error("item_shop_not_open"));
+    }
+    let from = row_point(&image, row, None);
+    let to = slot_point(&image, ship_name, slot, None).ok_or_else(|| Exception::new("KeyError", format!("'{slot}'")))?;
+    ship.drag(from.0, from.1, to.0, to.1, "gear_drag_install", "left")?;
+    sleep(settle);
+    confirm(ship, "install", sleep, keep)
+}
+
+/// Drag `slot`'s item onto the hold list and confirm UNINSTALL.
+pub fn uninstall(ship: &Ship, ship_name: &str, slot: &str, settle: f64, sleep: &Sleep, keep: Keep) -> Result<(), Exception> {
+    let image = ship.capture(30.0)?;
+    if !shop_open(Some(&image), None, &crops()) {
+        return Err(gear_error("item_shop_not_open"));
+    }
+    let from = slot_point(&image, ship_name, slot, None).ok_or_else(|| Exception::new("KeyError", format!("'{slot}'")))?;
+    let to = centre(&image, HOLD_DROP);
+    ship.drag(from.0, from.1, to.0, to.1, "gear_drag_uninstall", "left")?;
+    sleep(settle);
+    confirm(ship, "uninstall", sleep, keep)
+}
+
+/// Docked: open the hold's weapons, then each install / uninstall in turn, a frame after each.
+/// Stops at the first step that does not show what it should (GearError), clicking nothing more.
+pub struct GearChange {
+    core: Core,
+    pub ship_name: String,
+    pub ops: Vec<Value>,
+    pub folder: Option<PathBuf>,
+    /// The folder of icons cleared items left (run_gear_change sets it).
+    pub carried: Option<PathBuf>,
+    pub shots: usize,
+    pub settle: f64,
+    pub sleep: Sleep,
+}
+
+fn strings(value: &Value) -> Vec<String> {
+    value.as_array().map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
+}
+
+fn remove_pngs(folder: &Path) {
+    if let Ok(entries) = std::fs::read_dir(folder) {
+        for entry in entries.filter_map(Result::ok) {
+            if entry.path().extension().is_some_and(|x| x == "png") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
+impl GearChange {
+    pub fn new(ship_name: &Value, ops: &Value) -> Result<Self, Exception> {
+        let ops = parse_ops(ship_name, ops)?.as_array().cloned().unwrap_or_default();
+        let core = Core::new("gear_change");
+        core.update(vec![("done", json!([]))]);
+        Ok(GearChange { core, ship_name: ship_name.as_str().unwrap_or_default().to_string(), ops, folder: None, carried: None,
+                        shots: 0, settle: 1.5, sleep: real_sleep() })
+    }
+
+    fn steps(&self, ship: &Arc<Ship>, keep: Keep) -> Result<(), Exception> {
+        let (settle, sleep) = (self.settle, &self.sleep);
+        open_hold_weapons(ship, settle, sleep)?;
+        keep("hold-weapons")?;
+        let carried = self.carried.clone().unwrap_or_default();
+        for (index, op) in self.ops.iter().enumerate() {
+            let label = if op.get("forget").is_some() {
+                // The carried set is done with (a switch's fill took what fitted).
+                remove_pngs(&carried);
+                "forget-carried".to_string()
+            } else if let Some(clear) = op.get("clear") {
+                let carry = clear.get("carry").and_then(Value::as_str);
+                if carry == Some("new") && carried.exists() {
+                    remove_pngs(&carried);
+                }
+                let emptied = clear_slots(ship, &self.ship_name, &strings(&clear["slots"]), settle, sleep,
+                                          carry.map(|_| carried.as_path()), keep)?;
+                format!("clear-{}", if emptied.is_empty() { "none".into() } else { emptied.join("-") })
+            } else if let Some(fill) = op.get("fill") {
+                let from_carried = crate::manual_assist::truthy(fill.get("carried"));
+                let done = fill_slots(ship, &self.ship_name, fill["type"].as_str().unwrap_or_default(), &strings(&fill["slots"]),
+                                      settle, sleep, keep, from_carried.then_some(carried.as_path()))?;
+                format!("fill-{}", if done.is_empty() { "none".into() } else { done.join("-") })
+            } else if let Some(put) = op.get("install") {
+                let slot = put["slot"].as_str().unwrap_or_default();
+                install(ship, put["row"].as_i64().unwrap_or_default(), &self.ship_name, slot, settle, sleep, keep)?;
+                format!("install-{slot}")
+            } else {
+                let slot = op["uninstall"]["slot"].as_str().unwrap_or_default();
+                uninstall(ship, &self.ship_name, slot, settle, sleep, keep)?;
+                format!("uninstall-{slot}")
+            };
+            self.decide("gear_step", vec![("index", json!(index)), ("step", json!(label))]);
+            if let Some(done) = self.core.result().get_mut("done").and_then(Value::as_array_mut) {
+                done.push(json!(label));
+            }
+            keep(&label)?;
+        }
+        Ok(())
+    }
+}
+
+impl Program for GearChange {
+    fn core(&self) -> &Core {
+        &self.core
+    }
+
+    fn initial(&self) -> &'static str {
+        "run"
+    }
+
+    /// Docked: no flight HUD.
+    fn hud_watch(&self) -> bool {
+        false
+    }
+
+    fn state(&mut self, name: &str, ship: &Arc<Ship>) -> Result<Option<String>, Exception> {
+        if name != "run" {
+            return Err(Exception::new("AttributeError", format!("'GearChange' object has no attribute 'state_{name}'")));
+        }
+        let (folder, mut shots) = (self.folder.clone(), self.shots);
+        let outcome = {
+            let mut keep = |label: &str| -> Result<(), Exception> {
+                let image = ship.capture(30.0)?;
+                keep_frame(folder.as_deref(), &mut shots, &image, label);
+                Ok(())
+            };
+            match self.steps(ship, &mut keep) {
+                Err(exc) if exc.kind == "GearError" => {
+                    keep("failed")?;
+                    Err(exc)
+                }
+                other => other,
+            }
+        };
+        self.shots = shots;
+        match outcome {
+            Ok(()) => {}
+            Err(exc) if exc.kind == "GearError" => {
+                self.decide("gear_failed", vec![("cause", json!(exc.message))]);
+                self.core.update(vec![("state", json!("recorded")), ("reason", json!(exc.message))]);
+                return Ok(None);
+            }
+            Err(exc) => return Err(exc),
+        }
+        self.core.update(vec![("state", json!("recorded")), ("reason", json!("gear_changed"))]);
+        Ok(None)
+    }
+}
+
+/// Docked there is no hull: inputs are gated by the stop file and focus only (as ship_change).
+pub fn run_gear_change(output: &Path, ship_name: &Value, ops: &Value, sleep: Option<Sleep>, mut options: RunOptions)
+                       -> Result<Map<String, Value>, Exception> {
+    let mut program = GearChange::new(ship_name, ops)?;
+    if let Some(sleep) = sleep {
+        program.sleep = sleep;
+    }
+    let folder = output.join("frames");
+    std::fs::create_dir_all(&folder).map_err(|e| Exception::new("OSError", e.to_string()))?;
+    program.folder = Some(folder);
+    // Above the runs folder, so a fill in a later run (on another ship) finds what a clear took out:
+    // in it, log_retention took the folder for an old run and deleted the icons (live 2026-11-29).
+    program.carried = Some(output.parent().and_then(Path::parent).unwrap_or(output).join("gear-carried"));
+    options.guard = Some(Arc::new(|_record| true));
+    run_program(&mut program, output, options)
 }
 
 fn has_slot(ship: &str, slot: Option<&Value>) -> bool {
