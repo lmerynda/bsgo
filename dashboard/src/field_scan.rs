@@ -333,9 +333,17 @@ impl Run<'_> {
     }
 
     fn move_once(&mut self) -> Result<(), Stop> {
-        let snapshot = latest(&self.o.observe);
-        if !speed_is_zero(snapshot.as_deref()) || !hull_ok_now(snapshot.as_deref()) {
-            return Err(Exception::runtime("stopped_ship_image_required_before_move").into());
+        // Live 2026-12-13: one stale image under load ended the run; wait a little for a fresh one.
+        let until = monotonic() + 5.0;
+        loop {
+            let snapshot = latest(&self.o.observe);
+            if speed_is_zero(snapshot.as_deref()) && hull_ok_now(snapshot.as_deref()) {
+                break;
+            }
+            if monotonic() >= until || self.canceled() {
+                return Err(Exception::runtime("stopped_ship_image_required_before_move").into());
+            }
+            sleep(0.2);
         }
         // Live: with no heading the ship flew on as it faced, in the middle of a field it had
         // not scanned. No blind moves.
