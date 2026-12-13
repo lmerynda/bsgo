@@ -1,5 +1,5 @@
 //! manual_routines: the routines that run a program (npc_fight, spectris_farm, ship_change,
-//! gear_change, ui_probe, travel) dispatched through GuardedManualRoutines on fake input, and
+//! gear_change, ui_probe, travel, auto_mine) dispatched through GuardedManualRoutines on fake input, and
 //! bring_game_forward on a window this test creates (never the game).
 //!
 //! test_npc_fight.test_a_stop_after_guns_on_still_delivers_the_off_press is here.
@@ -272,18 +272,33 @@ fn a_spectris_farm_refuses_an_unknown_prey_before_any_input() {
 }
 
 #[test]
-fn only_auto_mine_is_still_refused() {
+fn auto_mine_is_offered_where_the_visible_scan_is() {
+    let (factory, _) = factory(None);
+    assert!(routines(factory.clone(), None, false).supports("auto_mine"), "2560 x 1440");
+    let mut small = RoutinesOptions::<Blank>::new(factory, PROFILE, "1:2", (1920, 1080));
+    small.scope = "synthetic".into();
+    assert!(!GuardedManualRoutines::new(small).unwrap().supports("auto_mine"), "under 2560 wide");
+}
+
+#[test]
+fn auto_mine_runs_run_mining_with_the_assessment_and_the_mining_loadout() {
     let directory = scratch();
     let (factory, made) = factory(None);
-    let runner = routines(factory, None, false);
-    assert!(!runner.supports("auto_mine"));
-    for name in ["npc_fight", "spectris_farm", "ship_change", "gear_change", "ui_probe", "travel"] {
-        assert!(runner.supports(name), "{name}");
-    }
+    let observe: SnapshotProvider = Arc::new(|| Ok(Some(Arc::new(key_dispatcher::snapshot(Some(5005), Some(5005))))));
+    let runner = routines(factory, Some(observe), true);
+    std::fs::write(directory.0.join("cancel"), "explicit stop: test").unwrap();
     let progress = Arc::default();
-    let refused = runner.run("auto_mine", args(&directory.0, json!({}), quiet(), always(), &progress)).unwrap_err();
-    assert_eq!(refused.described(), "NotImplementedError: routine_not_ported: auto_mine");
-    assert!(lock(&made).is_empty());
+    let result = runner.run("auto_mine", args(&directory.0, json!({"resources": ["Water"]}), quiet(), always(), &progress)).unwrap();
+    assert_eq!(*lock(&progress), [directory.0.join("run").join("mining")]);
+    assert_eq!((&result["state"], &result["reason"], &result["stopped_by"]), (&json!("recorded"), &json!("stopped"), &json!("explicit stop: test")),
+               "{result}");
+    assert_eq!(result["resources_enabled"], json!(["Water"]));
+    // Python's keyword arguments: loadout's mining ranges and laser slots, brake at 1 km.
+    let limits = &result["loop"]["limits"];
+    assert_eq!((&limits["fire_on"], &limits["stop_at"], &limits["brake_at"]), (&json!(717.8), &json!(506.7), &json!(1000.0)));
+    assert_eq!(limits["laser_slots"], json!([2, 3, 4, 5, 6, 7]));
+    assert_eq!(result["shutdown"]["input_idle"], json!(true));
+    assert!(!lock(&made).is_empty(), "the gated dispatcher was made");
 }
 
 #[test]

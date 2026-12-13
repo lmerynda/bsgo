@@ -303,19 +303,6 @@ fn visible_scans_need_a_16_by_9_client_of_at_least_2560_and_five_second_checks()
 }
 
 #[test]
-fn auto_mine_is_refused_until_mining_is_ported_and_its_stop_recorded() {
-    let directory = scratch();
-    let (factory, made) = key_dispatchers();
-    let runner = routines(factory, blank(), Map::new());
-    let s = session(&directory.0, None, json!({}));
-    let refused = runner.run("auto_mine", s.args).unwrap_err();
-    assert_eq!(refused.described(), "NotImplementedError: routine_not_ported: auto_mine");
-    assert!(made.lock().unwrap().is_empty(), "no dispatcher, no input");
-    assert_eq!(stop_json(&directory.0), json!({"stop": "auto", "stopped_by": null,
-        "cause": "NotImplementedError: routine_not_ported: auto_mine", "reason": "NotImplementedError: routine_not_ported: auto_mine"}));
-}
-
-#[test]
 fn routes_without_their_preconditions_are_blocked_without_input() {
     let directory = scratch();
     let (factory, made) = key_dispatchers();
@@ -414,7 +401,7 @@ fn a_stopped_session_gate_still_passes_a_cleanup_stop_and_an_open_move() {
     let s = session(&directory.0, None, json!({}));
     s.stop.store(true, Ordering::SeqCst);
     let moving = Arc::new(AtomicBool::new(false));
-    let gated = runner.gated(&s.args, Some(moving.clone()));
+    let gated = runner.gated(&s.args, vec![moving.clone()]);
     let backend = Arc::new(RecordingInputBackend::new(bsgo::input::BackendOptions::default()).unwrap());
     let dispatcher = gated(backend.clone(), None).unwrap();
     dispatcher.start().unwrap();

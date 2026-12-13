@@ -9,8 +9,6 @@
 //! - `close_map` and `stop_movement` run the factory's dispatcher on its own thread and wait
 //!   for both deliveries (the `Dispatcher` trait has no synchronous `dispatch`).
 //! - `_result`'s shutdown keys come in first-seen order (Python's came from a set).
-//! - auto_mine (mining is not ported yet) is not offered: `supports` says false and `run`
-//!   refuses it with `NotImplementedError: routine_not_ported: auto_mine`.
 //! - The farms' slots are fields (`gun_slots`, `rocket_slots`, loadout's by default): Python's
 //!   tests patched the loadout constants instead.
 //! - A program's frame is an image or an error: a capture that yields no sample is
@@ -25,7 +23,9 @@ use crate::auto_repair::RepairSetting;
 use crate::diagnostics::RunJournal;
 use crate::field_scan::{FieldScanOptions, FrameProvider, PassRunner, run_field_scan};
 use crate::gear::run_gear_change;
-use crate::loadout::{FARM_GUN_SLOTS, FARM_RANGE, FARM_ROCKET_SLOTS};
+use crate::loadout::{FARM_GUN_SLOTS, FARM_RANGE, FARM_ROCKET_SLOTS, MINE_LASER_SLOTS, mine_fire_from, mine_fire_on, mine_stop_at};
+use crate::mining::{MiningOptions, PassRequest, PassRunner as MiningPassRunner, run_mining};
+use crate::observer_ui::MiningSelection;
 use crate::npc_fight::{Check, FrameFn, NpcFightOptions, run_npc_fight};
 use crate::program::{DispatcherFactory as ProgramFactory, RunOptions};
 use crate::ship::Frame;
@@ -53,7 +53,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// The one routine whose module (mining) is not ported yet.
-const NOT_PORTED: &str = "auto_mine";
 /// Where `bring_game_forward` may click, as fractions of the client: top middle, then out.
 pub const FORWARD_SPOTS: [(f64, f64); 5] = [(0.5, 0.22), (0.38, 0.28), (0.62, 0.28), (0.3, 0.4), (0.7, 0.4)];
 
@@ -370,13 +369,13 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
 
     /// The factory with the session gate: `may_deliver()` (or `also()`) for every record but
     /// a reserved cleanup stop/release, each delivery reported to `on_delivery`.
-    pub fn gated(&self, args: &RunArgs, also: Option<Arc<AtomicBool>>) -> DispatcherFactory {
+    pub fn gated(&self, args: &RunArgs, also: Vec<Arc<AtomicBool>>) -> DispatcherFactory {
         let (inner, may_deliver, on_delivery) = (self.dispatcher_factory.clone(), args.may_deliver.clone(), args.on_delivery.clone());
         Arc::new(move |backend: Arc<RecordingInputBackend>, journal| {
             let (may_deliver, also, on_delivery) = (may_deliver.clone(), also.clone(), on_delivery.clone());
             // Reserved stop/release cleanup must remain possible after cancellation.
             backend.add_delivery_gate(Arc::new(move |record: &ActionRecord| {
-                record.is_cleanup() || may_deliver() || also.as_ref().is_some_and(|on| on.load(Ordering::SeqCst))
+                record.is_cleanup() || may_deliver() || also.iter().any(|on| on.load(Ordering::SeqCst))
             }), Arc::new(move |record: &ActionRecord, outcome: &str| on_delivery(record, outcome)));
             inner(backend, journal)
         })
@@ -464,7 +463,7 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
 
     fn run_named(&self, name: &str, args: &RunArgs) -> Result<Value, Exception> {
         let output = args.output.clone();
-        let dispatcher = self.gated(args, None);
+        let dispatcher = self.gated(args, Vec::new());
         if name == "scan_flying" {
             (args.on_progress)(&output);
             let target = args.expected_target.clone().ok_or_else(|| Exception::new("AttributeError", "'NoneType' object has no attribute 'get'"))?;
@@ -487,7 +486,7 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
             (args.on_progress)(&fight);
             let guns = Arc::new(AtomicBool::new(false));
             // Stop/pause still let the presses that turn weapons back off through.
-            let factory = self.gated(args, Some(guns.clone()));
+            let factory = self.gated(args, vec![guns.clone()]);
             let program_factory: ProgramFactory = Box::new(move |backend, diagnostic| factory(backend, Some(Arc::new(RunJournal(diagnostic)))));
             let observe = self.observe();
             let mut options = NpcFightOptions::new(program_factory, self.configuration.as_object().cloned().unwrap_or_default(),
@@ -544,14 +543,55 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
             let sector = key("sector")?;
             return run_travel(&output, sector.as_str(), TravelOptions::default(), self.program_options(dispatcher, args)).map(Value::Object);
         }
-        if name == NOT_PORTED {
-            return Err(Exception::new("NotImplementedError", format!("routine_not_ported: {name}")));
+        if name == "auto_mine" {
+            (args.on_progress)(&output.join("mining"));
+            let (guns, moving) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+            // Stop/pause still let G off and the PageDown that ends an approach through.
+            let gated = self.gated(args, vec![guns.clone(), moving.clone()]);
+            let mining_dispatcher: ProgramFactory = Box::new(move |backend, diagnostic| gated(backend, Some(Arc::new(RunJournal(diagnostic)))));
+            // The panel's toggles, in memory.
+            let selection = MiningSelection::at(&output.parent().unwrap_or(Path::new("")).join("mining-resources.json"));
+            let resources: Vec<String> = args.assessment.get("resources").and_then(Value::as_array)
+                .map(|list| list.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+            // Looked up when a pass runs, as Python's scan_view does.
+            let (source_factory, recognizer_factory) = (self.source_factory.clone(), self.recognizer_factory.clone());
+            let (pass_dispatcher, template) = (dispatcher.clone(), self.visible_options(name, args));
+            let pass_runner: MiningPassRunner = Box::new(move |request: PassRequest| {
+                // Frames every .2 s: the pass waits on the game, not on its own captures.
+                let mut options = VisibleScanOptions::new(&template.profile, &template.expected_window_id, template.frame_size,
+                                                          template.expected_scene.clone());
+                (options.configuration, options.scope, options.safe_scene_assessed, options.cancel_file) =
+                    (template.configuration.clone(), template.scope.clone(), template.safe_scene_assessed, template.cancel_file.clone());
+                options.colour_within = Some(request.colour_within);
+                options.scan_within = Some(request.scan_within);
+                options.skip = request.skip.iter().filter_map(|point| Some((point.get(0)?.as_i64()?, point.get(1)?.as_i64()?))).collect();
+                let stop_when = request.stop_when;
+                options.stop_when = Some(Box::new(move |row: &Map<String, Value>| stop_when(&Value::Object(row.clone()))));
+                let on_image = request.on_image;
+                options.on_image = Some(Arc::new(move |image: &RgbImage, taken: f64| on_image(Some(image), taken)));
+                let not_callable = || Exception::new("TypeError", "'NoneType' object is not callable");
+                let sources = source_factory.clone().ok_or_else(not_callable)?;
+                let recognizers = recognizer_factory.clone().ok_or_else(not_callable)?;
+                run_visible_scan_pass(&request.directory, move || sources(0.2), move || recognizers(), &pass_dispatcher,
+                                      visible_scene_recognizer(), options).map(Value::Object)
+            });
+            let frame = self.frame_fn(&args.cancel_file, 120.0);
+            let configuration = self.configuration.as_object().cloned().unwrap_or_default();
+            let mut options = MiningOptions::new(resources, mining_dispatcher, self.observe(), Some(frame), pass_runner,
+                                                 configuration, &self.profile, self.frame_size, &args.cancel_file);
+            options.resources_now = Some(Arc::new(move || Ok(Some(selection.get()))));
+            (options.scope, options.weapons_state, options.moving_state) = (self.scope.clone(), Some(guns), Some(moving));
+            (options.fire_from, options.fire_on, options.stop_at) = (mine_fire_from(), mine_fire_on(), mine_stop_at());
+            options.laser_slots = MINE_LASER_SLOTS.to_vec();
+            (options.brake_at, options.cruise_speed) = (Some(1000.0), Some(15.0));
+            options.focused = self.focused();
+            return run_mining(&output, options).map(Value::Object);
         }
         if name == "scan_field" {
             (args.on_progress)(&output.join("moves"));
             let moving = Arc::new(AtomicBool::new(false));
             // Stop/pause still let the PageDown that ends a move through.
-            let move_dispatcher = self.gated(args, Some(moving.clone()));
+            let move_dispatcher = self.gated(args, vec![moving.clone()]);
             let (source_factory, recognizer_factory) = (self.source_factory()?, self.recognizer_factory()?);
             let (pass_dispatcher, pass_options) = (dispatcher.clone(), self.visible_options(name, args));
             let options_template = Arc::new(Mutex::new(pass_options));
@@ -906,7 +946,8 @@ impl<S: Source + 'static> Runner for GuardedManualRoutines<S> {
 
     fn supports(&self, name: &str) -> bool {
         match name {
-            "visible_scan" => self.supports_visible_scan(),
+            // Auto-mine's scan passes are the visible scan's.
+            "visible_scan" | "auto_mine" => self.supports_visible_scan(),
             // Any size: these read the HUD at its measured factor.
             "npc_fight" | "ship_change" | "travel" | "ui_probe" | "gear_change" | "spectris_farm" => true,
             _ => false,
