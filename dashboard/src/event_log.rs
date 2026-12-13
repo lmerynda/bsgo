@@ -13,6 +13,7 @@
 //! never breaks or slows a run. While a routine runs (`RunGuard`), events without their
 //! own run_id are filed under it.
 
+use crate::exception::Exception;
 use crate::{clock, pyjson};
 use serde_json::{Map, Value, json};
 use std::io::Write;
@@ -65,22 +66,14 @@ pub fn emit(source: &str, kind: &str, run_id: Option<&str>, detail: Value) {
     }
 }
 
-/// An error with its cause chain in place of Python's traceback.
-pub fn error(source: &str, kind: &str, error: &dyn std::error::Error, run_id: Option<&str>, detail: Value) {
-    let mut chain = String::new();
-    let mut cause = error.source();
-    while let Some(c) = cause {
-        chain.push_str(&format!("caused by: {c}\n"));
-        cause = c.source();
-    }
-    let mut map = match detail {
-        Value::Object(map) => map,
-        _ => Map::new(),
-    };
+/// An exception as Python logs it: `error` is `"Kind: message"`. Rust errors carry no traceback, so it is null.
+pub fn error(source: &str, kind: &str, error: &Exception, run_id: Option<&str>, detail: Value) {
     let mut full = Map::new();
-    full.insert("error".into(), Value::String(error.to_string()));
-    full.insert("traceback".into(), if chain.is_empty() { Value::Null } else { Value::String(chain) });
-    full.append(&mut map);
+    full.insert("error".into(), Value::String(error.described()));
+    full.insert("traceback".into(), Value::Null);
+    if let Value::Object(mut map) = detail {
+        full.append(&mut map);
+    }
     emit(source, kind, run_id, Value::Object(full));
 }
 

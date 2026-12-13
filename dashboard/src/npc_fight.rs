@@ -182,18 +182,6 @@ fn raised(error: String, kind: &str) -> Exception {
     Exception::new(kind, error)
 }
 
-/// `event_log.error` writes `f"{type(exc).__name__}: {exc}"`.
-#[derive(Debug)]
-struct Described<'a>(&'a Exception);
-
-impl std::fmt::Display for Described<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0.described())
-    }
-}
-
-impl std::error::Error for Described<'_> {}
-
 /// `journal=diagnostic.journal`.
 struct TraceSink(Arc<DiagnosticRun>);
 
@@ -1003,7 +991,7 @@ pub fn run_npc_fight(output: &Path, options: NpcFightOptions) -> Result<Map<Stri
         }
         error = Some(described);
         let step = lock(&fight.logged).0.clone();
-        event_log::error("npc_fight", "error", &Described(&exc), None, json!({"state": step}));
+        event_log::error("npc_fight", "error", &exc, None, json!({"state": step}));
     }
     // finally:
     let mut shutdown = Map::new();

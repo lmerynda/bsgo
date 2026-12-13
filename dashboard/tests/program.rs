@@ -183,8 +183,13 @@ fn an_error_is_a_blocked_run_and_cleanup_still_switches_off() {
     let (options, rig) = options(&scratch.0, &screen, |_, _| {});
     let cleaned = Arc::new(AtomicUsize::new(0));
     let mut program = Presser { core: Core::new("presser"), fail: true, cleaned: cleaned.clone() };
+    let log = bsgo::event_log::start(scratch.0.join("events.jsonl"));
     let result = run_program(&mut program, &scratch.0.join("run"), options).unwrap();
+    bsgo::event_log::stop();
     assert_eq!((&result["state"], &result["reason"]), (&json!("blocked"), &json!("RuntimeError: synthetic_failure")));
+    let logged: Vec<_> = bsgo::event_log::read(&log).into_iter().filter(|row| row["source"] == "presser" && row["kind"] == "error").collect();
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert_eq!(logged[0]["detail"]["error"], json!("RuntimeError: synthetic_failure"), "Python logs f\"{{type(exc).__name__}}: {{exc}}\"");
     assert_eq!(cleaned.load(Ordering::SeqCst), 1);
     assert_eq!(*rig.keys.lock().unwrap(), ["G", "G"], "on, then off in cleanup");
     assert_eq!(result["finished"], json!(true));
