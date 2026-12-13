@@ -39,3 +39,5 @@ when	what	why	evidence	result
 2026-12-13	Decision b: NativeFrame and diagnostics FrameSource::Native share one Arc<[u8]>	no per-frame copy	6b4a9ad	done
 2026-12-13	Decision c: wingman CLI is bsgo-dashboard.exe wingman	Python ran python -m bsgo_offline.wingman; no wingman-app/script callers	11925c6, READMEs	done
 2026-12-13	restart-dashboard.ps1 moves the running exe aside before cargo build	Windows cannot overwrite a running exe (proven on a scratch crate); failed build restores it, exits 3	7b8145e	done
+2026-12-13	Merged master (3 live Python fixes from the user sessions) into the branch; porting them to Rust (rs/sync-master)	switch must not undo them	ebeb9ec 91bf83b 18be621	in progress
+2026-12-13	Conductor takes the master merge and live switch; this run hands over commands, suite/parity checks, launcher steps and the Python-removal list; removal goes on its own branch for the conductor to merge after its live check	conductor instruction	conductor message	plan changed
