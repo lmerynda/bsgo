@@ -134,41 +134,63 @@ pub fn resize_box(plane: &Plane, width: usize, height: usize, filter: Filter, ar
     let need_horizontal = width != plane.width || area.0 != 0.0 || area.2 != width as f64;
     let need_vertical = height != plane.height || area.1 != 0.0 || area.3 != height as f64;
     let horizontal = coefficients(plane.width, area.0, area.2, width, filter);
-    let mut vertical = coefficients(plane.height, area.1, area.3, height, filter);
-    let mut current = plane.clone();
-    if need_horizontal {
-        let first = vertical[0].0;
-        let last = vertical[height - 1].0 + vertical[height - 1].1.len();
-        for row in &mut vertical {
-            row.0 -= first;
-        }
-        let mut temp = Plane::new(width, last - first);
-        for y in 0..temp.height {
-            let source = &plane.data[(y + first) * plane.width..(y + first + 1) * plane.width];
-            for (x, (xmin, k)) in horizontal.iter().enumerate() {
-                let mut ss: i64 = 1 << (PRECISION_BITS - 1);
-                for (i, &w) in k.iter().enumerate() {
-                    ss += source[xmin + i] as i64 * w as i64;
-                }
-                temp.data[y * width + x] = clip8(ss);
+    let vertical = coefficients(plane.height, area.1, area.3, height, filter);
+    // Pillow runs the vertical pass first when the height shrinks by more than
+    // twice as much as the width.
+    let shrink_y = plane.height as i64 - height as i64;
+    let horizontal_first = !(shrink_y > 0 && shrink_y > (plane.width as i64 - width as i64) * 2);
+    if horizontal_first {
+        let mut current = plane.clone();
+        let mut vertical = vertical;
+        if need_horizontal {
+            let first = vertical[0].0;
+            let last = vertical[height - 1].0 + vertical[height - 1].1.len();
+            for row in &mut vertical {
+                row.0 -= first;
             }
+            current = horizontal_pass(plane, &horizontal, first, last);
         }
-        current = temp;
+        if need_vertical {
+            current = vertical_pass(&current, &vertical);
+        }
+        current
+    } else {
+        let mut current = vertical_pass(plane, &vertical);
+        if need_horizontal {
+            current = horizontal_pass(&current, &horizontal, 0, current.height);
+        }
+        current
     }
-    if need_vertical {
-        let mut out = Plane::new(current.width, height);
-        for (y, (ymin, k)) in vertical.iter().enumerate() {
-            for x in 0..current.width {
-                let mut ss: i64 = 1 << (PRECISION_BITS - 1);
-                for (i, &w) in k.iter().enumerate() {
-                    ss += current.data[(ymin + i) * current.width + x] as i64 * w as i64;
-                }
-                out.data[y * current.width + x] = clip8(ss);
+}
+
+fn horizontal_pass(plane: &Plane, horizontal: &[(usize, Vec<i32>)], first: usize, last: usize) -> Plane {
+    let width = horizontal.len();
+    let mut out = Plane::new(width, last - first);
+    for y in 0..out.height {
+        let source = &plane.data[(y + first) * plane.width..(y + first + 1) * plane.width];
+        for (x, (xmin, k)) in horizontal.iter().enumerate() {
+            let mut ss: i64 = 1 << (PRECISION_BITS - 1);
+            for (i, &w) in k.iter().enumerate() {
+                ss += source[xmin + i] as i64 * w as i64;
             }
+            out.data[y * width + x] = clip8(ss);
         }
-        current = out;
     }
-    current
+    out
+}
+
+fn vertical_pass(plane: &Plane, vertical: &[(usize, Vec<i32>)]) -> Plane {
+    let mut out = Plane::new(plane.width, vertical.len());
+    for (y, (ymin, k)) in vertical.iter().enumerate() {
+        for x in 0..plane.width {
+            let mut ss: i64 = 1 << (PRECISION_BITS - 1);
+            for (i, &w) in k.iter().enumerate() {
+                ss += plane.data[(ymin + i) * plane.width + x] as i64 * w as i64;
+            }
+            out.data[y * plane.width + x] = clip8(ss);
+        }
+    }
+    out
 }
 
 /// Pillow's NEAREST resize (`ImagingScaleAffine`): source positions accumulate one
