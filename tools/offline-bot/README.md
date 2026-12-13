@@ -771,9 +771,12 @@ A stalled window capture no longer ends the dashboard session: the capture is re
 every second for up to 60 s (`capture_stalled`, `capture_recovered` in the log) while
 routines wait for a fresh image.
 
-After a code change, `restart-dashboard.ps1` builds the app (`cargo build --release` in
-`dashboard/`), restarts the dashboard and panel like the desktop shortcut and reports the
-phase. A failed build leaves the running dashboard alone. It refuses while a routine owns
+After a code change, `restart-dashboard.ps1` builds the app into `dashboard/target/staging`
+(the running exe locks `target/release`, so cargo cannot link there), then stops the dashboard,
+copies the new exe to `target/release`, restarts the dashboard and panel like the desktop shortcut
+and reports the phase. A failed build leaves the running dashboard alone.
+`check-restart-dashboard.ps1` runs it with this workspace's dashboard running and stderr captured,
+and passes when a new process from the staged build answers. It refuses while a routine owns
 game input unless `-Force` is given; a forced kill can leave G or F toggled on.
 
 ### Hand-over to Claude Code when a run fails

@@ -28,7 +28,7 @@ native Rust binary, `dashboard/` → `bsgo-dashboard.exe`. The Kotlin Wingman ap
 | Images are `image::RgbImage` / `GrayImage`. Numeric arrays are `Vec<f64>`/`Vec<u8>` with explicit width/height. | No ndarray dependency. numpy semantics that matter (truncating `astype(uint8)`, banker's rounding of `round`, float64 means) are written out where they are used. |
 | Goldens: `dashboard/parity/*.py` dumped the Python results on the fixtures into `dashboard/tests/goldens/*.json` before Python was deleted. | The goldens stay as the frozen oracle after the Python code is gone. |
 | Windows APIs via the `windows` crate: Windows Graphics Capture for the exact HWND, `SendInput` with the same GDI guards, DPI contexts, `EnumWindows`, `SetWindowPos`. | Replaces `windows-capture` and ctypes. |
-| Launcher: `start-dashboard.ps1` runs `dashboard/target/release/bsgo-dashboard.exe`; `restart-dashboard.ps1` builds it first. | One fixed output folder per checkout, like the panel exe, so the firewall and the panel path stay stable. |
+| Launcher: `start-dashboard.ps1` runs `dashboard/target/release/bsgo-dashboard.exe`; `restart-dashboard.ps1` builds it in `target/staging` (the running exe locks `target/release`) and copies it in after stopping the old one. | One fixed output folder per checkout, like the panel exe, so the firewall and the panel path stay stable. |
 
 ## Sequence
 
