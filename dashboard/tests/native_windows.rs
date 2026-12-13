@@ -9,13 +9,9 @@ mod owned_window;
 use bsgo::input::{BackendOptions, Context, RecordingInputBackend};
 use bsgo::native_capture::{NativeCapture, inspect_window};
 use bsgo::native_input::{DispatcherOptions, NativeApi, NativeInputDispatcher, Win32Api};
-use owned_window::{OwnedWindow, SCREEN, pattern_mismatch};
+use owned_window::{OwnedWindow, pattern_mismatch, screen};
 use std::sync::Arc;
 
-
-fn screen() -> std::sync::MutexGuard<'static, ()> {
-    SCREEN.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 #[test]
 fn inspected_geometry_names_the_owned_window_and_refuses_other_identities() {

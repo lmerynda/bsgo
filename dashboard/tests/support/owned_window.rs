@@ -1,7 +1,7 @@
 //! A window this test process owns, painted with four known colours: the only target
 //! native tests capture or inspect. It never takes focus and is closed on drop.
 
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use std::sync::mpsc::channel;
 use std::thread::JoinHandle;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -12,8 +12,23 @@ use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetT
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR};
 
-/// Tests that put windows on screen run one at a time, so their windows never overlap.
-pub static SCREEN: Mutex<()> = Mutex::new(());
+/// Tests that put windows on screen run one at a time, so their windows never overlap: within
+/// this process (`SCREEN`) and across processes, because other checkouts' test runs share the
+/// desktop (an exclusive lock on one file in the temp folder; the OS frees it if a run dies).
+static SCREEN: Mutex<()> = Mutex::new(());
+
+pub struct ScreenGuard {
+    _local: MutexGuard<'static, ()>,
+    _file: std::fs::File,
+}
+
+pub fn screen() -> ScreenGuard {
+    let local = SCREEN.lock().unwrap_or_else(|e| e.into_inner());
+    let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true)
+        .open(std::env::temp_dir().join("bsgo-dashboard-test-screen.lock")).expect("test screen lock file");
+    file.lock().expect("test screen lock");
+    ScreenGuard { _local: local, _file: file }
+}
 
 pub const COLOURS: [[u8; 3]; 4] = [[200, 30, 40], [20, 180, 60], [30, 60, 220], [240, 220, 10]];
 
