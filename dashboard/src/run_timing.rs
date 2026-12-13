@@ -175,7 +175,9 @@ pub fn timing(run: &Path) -> Result<Value, TimingError> {
     folders.sort();
     let passes: Vec<Value> = folders.iter().map(|f| scan_pass(f)).collect();
     let seconds: f64 = passes.iter().map(|p| p["seconds"].as_f64().unwrap()).fold(0.0, |a, b| a + b);
-    let totals = json!({"seconds": float(round_to(seconds, 1)),
+    // Python's round(sum(...), 1): the int 0 for a run with no scan passes, a float otherwise.
+    let seconds = if passes.is_empty() { json!(0) } else { float(round_to(seconds, 1)) };
+    let totals = json!({"seconds": seconds,
                         "clicks": passes.iter().map(|p| or_zero(&p["clicks"])).sum::<i64>(),
                         "z": passes.iter().map(|p| or_zero(&p["z"])).sum::<i64>(),
                         "no_asteroid": passes.iter().map(|p| p["no_asteroid"].as_i64().unwrap()).sum::<i64>(),

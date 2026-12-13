@@ -136,7 +136,8 @@ pub fn daily_summary(directory: &Path, now: Option<f64>) -> Value {
         out.insert(name.into(), json!(runs.iter().map(|r| int_or_zero(r.get(name))).sum::<i64>()));
     }
     let seconds: f64 = runs.iter().map(|r| r.get("seconds").and_then(Value::as_f64).unwrap_or(0.0)).fold(0.0, |a, b| a + b);
-    out.insert("seconds".into(), float(round_to(seconds, 1)));
+    // Python's round(sum(...), 1): the int 0 when the day has no runs, a float otherwise.
+    out.insert("seconds".into(), if runs.is_empty() { json!(0) } else { float(round_to(seconds, 1)) });
     // max(..., key=updated): the first of equal ones.
     let mut last: Option<&Map<String, Value>> = None;
     for row in &runs {

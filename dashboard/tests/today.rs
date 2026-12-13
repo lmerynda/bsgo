@@ -62,6 +62,13 @@ fn an_empty_day_is_all_zero() {
     assert_eq!(day["day"], "2026-11-29");
     assert_eq!(day["mining"], json!({"runs": 0, "minutes": 0, "rocks": 0, "rocks_per_hour": null, "resources": {}}));
     assert_eq!((&day["npc"]["kills"], &day["npc"]["runs"], &day["npc"]["cubits"]), (&json!(0), &json!(0), &json!(0)));
+    // /api/today's bytes as Python wrote them: ints where Python's sums of nothing were ints.
+    let npc = String::from_utf8(bsgo::pyjson::api_bytes(&day["npc"]).unwrap()).unwrap();
+    assert!(npc.contains("\"seconds\": 0,"), "{npc}");
+    let mining = String::from_utf8(bsgo::pyjson::api_bytes(&day["mining"]).unwrap()).unwrap();
+    assert_eq!(mining, r#"{"runs": 0, "minutes": 0, "rocks": 0, "rocks_per_hour": null, "resources": {}}"#);
+    let since = String::from_utf8(bsgo::pyjson::api_bytes(&day["since"]).unwrap()).unwrap();
+    assert!(since.ends_with(".0"), "since is a float timestamp in Python: {since}");
 }
 
 #[test]
