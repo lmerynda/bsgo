@@ -1,0 +1,37 @@
+{
+  "run_id": "ffd4f3a9740f4adda4d2e5717dc4ff60",
+  "submitted": 15,
+  "accepted": 13,
+  "written": 13,
+  "dropped": 2,
+  "unwritten": 0,
+  "pending": 0,
+  "queue_capacity": 64000,
+  "max_file_bytes": 300,
+  "closed": true,
+  "write_complete": false,
+  "error": null,
+  "segments": [
+    "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000001.jsonl",
+    "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000002.jsonl",
+    "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000003.jsonl",
+    "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000004.jsonl",
+    "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000005.jsonl",
+    "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000006.jsonl",
+    "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000007.jsonl",
+    "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000008.jsonl"
+  ],
+  "segments_scope": "recent_segment_names",
+  "segment_count": 8,
+  "first_segment": "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000001.jsonl",
+  "last_segment": "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-000008.jsonl",
+  "package_capacity": 5,
+  "active_package_events": 3,
+  "archive_count": 2,
+  "archived_events": 10,
+  "archives": [
+    "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-package-000001.zip",
+    "trace-ffd4f3a9740f4adda4d2e5717dc4ff60-package-000002.zip"
+  ],
+  "archives_scope": "recent_archive_names"
+}

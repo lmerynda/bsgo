@@ -34,3 +34,4 @@ pub mod policy;
 pub mod readiness;
 pub mod scan_catalog;
 pub mod tracking;
+pub mod trace;
