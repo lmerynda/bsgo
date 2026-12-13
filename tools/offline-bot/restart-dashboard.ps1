@@ -1,9 +1,11 @@
 # Restart the Wingman dashboard after a code change: refuses while a routine owns
-# game input, closes the old panel window, then starts like the desktop shortcut.
+# game input, builds the dashboard app, closes the old dashboard and panel window,
+# then starts like the desktop shortcut.
 # Sends nothing to the game.
 param([switch]$Force)
 $ErrorActionPreference = 'Stop'
 $workspacePath = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$dashboardPath = Join-Path $workspacePath 'dashboard'
 $listener = Join-Path $workspacePath 'logs/mining/dashboard-launcher/listener.json'
 
 if (Test-Path -LiteralPath $listener) {
@@ -20,8 +22,31 @@ if (Test-Path -LiteralPath $listener) {
     }
 }
 
-$launchers = Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
-    Where-Object { $_.CommandLine -like '*bsgo_offline.easy_launcher*' }
+# Build first: a failed build leaves the running dashboard alone. Windows cannot
+# overwrite a running exe but can rename it, so the running one moves aside
+# (a process keeps reporting the path it started from) and comes back on failure.
+$dashboardExe = [System.IO.Path]::GetFullPath((Join-Path $dashboardPath 'target\release\bsgo-dashboard.exe'))
+$asideExe = [System.IO.Path]::ChangeExtension($dashboardExe, '.old.exe')
+Remove-Item -LiteralPath $asideExe -Force -ErrorAction SilentlyContinue
+if (Test-Path -LiteralPath $dashboardExe) { Move-Item -LiteralPath $dashboardExe -Destination $asideExe -Force }
+Remove-Item Env:\CARGO_TARGET_DIR -ErrorAction SilentlyContinue
+Push-Location -LiteralPath $dashboardPath
+try {
+    & cargo build --release
+    $built = $LASTEXITCODE
+} finally {
+    Pop-Location
+}
+if ($built -ne 0 -or -not (Test-Path -LiteralPath $dashboardExe)) {
+    if ((Test-Path -LiteralPath $asideExe) -and -not (Test-Path -LiteralPath $dashboardExe)) {
+        Move-Item -LiteralPath $asideExe -Destination $dashboardExe
+    }
+    Write-Output "Not restarting: cargo build --release failed (exit $built)."
+    exit 3
+}
+
+$launchers = Get-CimInstance Win32_Process -Filter "Name='bsgo-dashboard.exe'" |
+    Where-Object { $_.ExecutablePath -and [System.IO.Path]::GetFullPath($_.ExecutablePath) -eq $dashboardExe }
 $panelApp = (Resolve-Path (Join-Path $workspacePath 'wingman-app/desktop/build/compose/binaries/main/app/Wingman') -ErrorAction SilentlyContinue).Path
 $panels = Get-CimInstance Win32_Process -Filter "Name='Wingman.exe'" |
     Where-Object { $panelApp -and $_.ExecutablePath -like "$panelApp*" }

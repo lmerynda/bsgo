@@ -145,7 +145,7 @@ a routine frame past `max_frames` is skipped by choice and the run stays complet
 **Rolling images.** Each dashboard start prunes the images (`*.png`) of older runs
 (`log_retention.py`): only the newest 10 runs keep theirs, within 5 GB in all, the
 newest always. Run JSON, sidecars, `threat.png` and `logs/wingman.sqlite` are never
-touched. `python -m bsgo_offline.log_retention --dry-run` shows what a prune frees.
+touched. `bsgo-dashboard.exe log-retention --dry-run` shows what a prune frees.
 Every rejected image read is queued into `failed-recognition/` instead of the
 routine frame folder, up to its own `max_failed_frames` limit (32 per run by
 default; later failures are counted in `budget_skipped`). Without it a session
@@ -511,7 +511,7 @@ connection card explains the issue and offers **Retry game connection**.
 Opening the dashboard or retrying never focuses the game or sends an input.
 
 For a background restart while the human is playing, pass `--no-browser` to
-`python -m bsgo_offline.easy_launcher --workspace C:\Projects\bsgo --port 8765`.
+`dashboard\target\release\bsgo-dashboard.exe --workspace C:\Projects\bsgo --port 8765`.
 This starts or reuses the observer without opening the side panel or a browser window; the app
 remains the owner of passive game capture.
 
@@ -764,7 +764,7 @@ but separate worker budgets would be needed to isolate a slow extension's latenc
 
 ### Wingman CLI
 
-`python -m bsgo_offline.wingman` drives the running dashboard from a terminal
+`bsgo-dashboard.exe wingman` (in `dashboard/target/release`) drives the running dashboard from a terminal
 or a script, through the same HTTP API and checks as the panel; it reads the
 dashboard URL from `logs/mining/dashboard-launcher/listener.json`.
 
@@ -803,7 +803,7 @@ F8/F9, `wingman stop`/`stop-everything`), with what they used as the cause, or
 `stop: "auto"` when Wingman did or the run ended by itself, with the concrete cause (a
 closing dashboard and why it closed, "game_disconnected: ...", the routine's error). The
 panel's last result carries the same `stop` and `cause`; each run folder gets a
-`stop.json`, and `python -m bsgo_offline.stats stops [--auto]` lists and counts them.
+`stop.json`, and `bsgo-dashboard.exe stats stops [--auto]` lists and counts them.
 `wingman log --why` starts with that line and then shows the events from the run's arming
 to its end and what followed (a closed controller, a stop).
 
@@ -814,8 +814,9 @@ A stalled window capture no longer ends the dashboard session: the capture is re
 every second for up to 60 s (`capture_stalled`, `capture_recovered` in the log) while
 routines wait for a fresh image.
 
-After a code change, `restart-dashboard.ps1` restarts the dashboard and panel
-like the desktop shortcut and reports the phase. It refuses while a routine owns
+After a code change, `restart-dashboard.ps1` builds the app (`cargo build --release` in
+`dashboard/`), restarts the dashboard and panel like the desktop shortcut and reports the
+phase. A failed build leaves the running dashboard alone. It refuses while a routine owns
 game input unless `-Force` is given; a forced kill can leave G or F toggled on.
 
 ### Hand-over to Claude Code when a run fails
@@ -1360,7 +1361,7 @@ fit (lasers in slots 2-7, 1595 m reach, `loadout.MINE_*`), which sets the distan
   The frame a threat stop was judged on is kept as
   `mining/threat.png` with the labels found in `threat.json`, the only frame a run
   keeps. When the game is not in front it waits for it, up to 5 minutes.
-- **Timing and history.** `python -m bsgo_offline.run_timing <run folder>` sums a
+- **Timing and history.** `bsgo-dashboard.exe run-timing <run folder>` sums a
   run's steps and scan passes, worst first. Each finished run is loaded into
   `logs/wingman.sqlite` (`stats.py`): `stats daily`, `stats runs` (rocks per 12
   minutes per run), `stats sectors` (the sector read off the top bar,
