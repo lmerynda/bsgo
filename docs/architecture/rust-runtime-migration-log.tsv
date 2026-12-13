@@ -1,0 +1,5 @@
+when	what	why	evidence	result
+2026-12-12	No Python worker; pure Rust image code	OCR is in-house glyph matching; cv2 used for 13 calls (components, dilate, matchTemplate)	grep of cv2./Image. in the 80 launcher-reachable modules	cv.rs, pil.rs
+2026-12-12	Reimplement Pillow resample/filters exactly	glyph scores compare to fixed thresholds	tests/pil_cv_parity.rs vs Pillow 13.0 / cv2 5.1 / numpy 2.5 on seeded inputs	all 7 parity tests equal (NEAREST needed Pillow accumulating step)
+2026-12-12	Rust fixtures::ensure writes the same .restored stamp as restore.py	one restore shared by both suites during the port	digest fc12067b equal from both	ok
+2026-12-12	cargo target outside the worktree during development (CARGO_TARGET_DIR on F:)	C: at 87%; launcher build goes to dashboard/target	df	ok
