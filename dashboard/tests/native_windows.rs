@@ -118,3 +118,34 @@ fn real_input_guards_refuse_a_background_window_before_any_send() {
                ("failed", "target is not the exact foreground window", 0));
     assert!(backend.canceled());
 }
+
+#[test]
+fn dock_win32_finds_measures_and_places_only_the_owned_window() {
+    use bsgo::dock_window::{DockWin32, WS_EX_NOACTIVATE, Win32};
+    use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW};
+    let _screen = screen();
+    let window = OwnedWindow::open("bsgo dock test", (200, 210), (300, 220));
+    let mut win32 = Win32;
+    let previous = win32.per_monitor_dpi();
+    assert_eq!(win32.find("bsgo dock test"), Some(window.hwnd));
+    assert_eq!(win32.find("bsgo dock test that does not exist"), None);
+    assert_eq!(win32.rect(Some(window.hwnd)), Some((200, 210, 500, 430)));
+    assert_eq!(win32.rect(None), None);
+    let monitors = win32.monitors();
+    assert!(!monitors.is_empty() && monitors.iter().all(|m| m.2 > m.0 && m.3 > m.1), "{monitors:?}");
+    assert!(win32.scale(Some(window.hwnd)) >= 1.);
+    assert_eq!(win32.scale(None), 1.);
+    let style = || unsafe { GetWindowLongPtrW(window.handle(), GWL_EXSTYLE) };
+    assert!(win32.place(window.hwnd, 240, 250, 320, 200, "normal"));
+    assert_eq!((win32.rect(Some(window.hwnd)), style() & WS_EX_NOACTIVATE), (Some((240, 250, 560, 450)), 0));
+    assert!(win32.place(window.hwnd, 260, 270, 300, 220, "topmost"));
+    assert_eq!((win32.rect(Some(window.hwnd)), style() & WS_EX_NOACTIVATE), (Some((260, 270, 560, 490)), WS_EX_NOACTIVATE));
+    // The panel is not the foreground window, so focus is never handed (and no Alt tap is sent).
+    assert_ne!(unsafe { GetForegroundWindow() }.0 as isize, window.hwnd);
+    assert!(!win32.hand_back(window.hwnd, Some(window.hwnd)));
+    assert!(!win32.hand_back(window.hwnd, None));
+    win32.restore_dpi(previous);
+    let hwnd = window.hwnd;
+    drop(window);
+    assert_eq!(win32.rect(Some(hwnd)), None);
+}

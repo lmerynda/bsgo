@@ -20,5 +20,8 @@ pub mod native_capture;
 pub mod live_frame;
 pub mod game_observation;
 pub mod observation_api;
+pub mod hotkeys;
+pub mod dock_window;
+pub mod side_panel;
 #[cfg(windows)]
 pub mod window_capture;
