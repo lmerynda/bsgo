@@ -17,6 +17,10 @@
 //!   wingman start ship_change --ship Hel   # beacon jump, dock, command the Hel, undock
 //!   wingman jump hatir     # galaxy-map jumps, hop by hop, to the sector's beacon
 //!   wingman switch hatir_mining   # stop what runs, change ship if needed, start
+//!   wingman incidents [--wait SECONDS]   # recent incidents; --wait: stand by as the operator until one
+//!       # opens (0: no limit), print it and exit; the poll tells Wingman a Claude operator is attached
+//!   wingman incident claim ID | wingman incident resolve ID --note "what was done"
+//!   wingman ship stop                  # throttle to zero (PageDown)
 //!   wingman log [--last 50] [--run RUN_ID] [--why] [--file PATH]
 //!       # the event log (event_log); --why: how the last run ended (manual or auto, and the
 //!       # cause) and the events leading up to it. Reads the files only: works with the dashboard down.
@@ -250,6 +254,13 @@ impl Wingman {
             Some(state) => self.post("/api/ammo-restock", &json!({"enabled": state == "on"})),
             None => self.get("/api/ammo-restock"),
         }
+    }
+
+    /// The incidents beside the runs (incidents.rs), where the dashboard writes them.
+    pub fn incidents(&self) -> Result<crate::incidents::Incidents, Exception> {
+        let root = self.get("/api/startup")?;
+        let root = root.get("runs_root").and_then(Value::as_str).ok_or_else(|| Exception::new("KeyError", "'runs_root'"))?;
+        Ok(crate::incidents::Incidents::new(Path::new(root).join("incidents.json"), None))
     }
 
     /// Show or set the hand-over of failed runs to Claude Code (escalate).
@@ -537,8 +548,8 @@ struct Args {
     flags: std::collections::HashSet<String>,
 }
 
-const VALUED: [&str; 13] = ["--port", "--wait", "--resources", "--targets", "--prey", "--max-hp", "--ship", "--steps", "--ops",
-                            "--sector", "--last", "--run", "--file"];
+const VALUED: [&str; 14] = ["--port", "--wait", "--resources", "--targets", "--prey", "--max-hp", "--ship", "--steps", "--ops",
+                            "--sector", "--last", "--run", "--file", "--note"];
 const MANY: [&str; 3] = ["--resources", "--targets", "--crop"];
 
 fn parse_args(argv: &[String]) -> Result<Args, String> {
@@ -594,8 +605,8 @@ fn json_argument(text: &str) -> Result<Value, Exception> {
     serde_json::from_str(&text).map_err(|e| Exception::new("JSONDecodeError", e.to_string()))
 }
 
-const COMMANDS: [&str; 17] = ["status", "fit", "retry", "stop-everything", "closemap", "shot", "start", "stop", "repair", "restock",
-                              "handover", "resources", "jump", "switch", "log", "help", "--help"];
+const COMMANDS: [&str; 20] = ["status", "fit", "retry", "stop-everything", "closemap", "shot", "start", "stop", "repair", "restock",
+                              "handover", "resources", "jump", "switch", "log", "incidents", "incident", "ship", "help", "--help"];
 const RESOURCES: [&str; 3] = ["Tylium", "Water", "Titanium"];
 
 /// `python -m bsgo_offline.wingman ...`: prints the JSON reply; the exit code.
@@ -639,7 +650,7 @@ fn run(args: &Args) -> Outcome {
     let option = |name: &str| args.options.get(name).and_then(|v| v.first());
     let state = |args: &Args| choice(args.rest.first(), "state", &["on", "off"]).map_err(Ok);
     if args.command == "help" || args.command == "--help" {
-        println!("usage: wingman [--port PORT] {{status,fit,retry,stop-everything,closemap,shot,start,stop,repair,restock,handover,resources,jump,switch,log}} ...");
+        println!("usage: wingman [--port PORT] {{status,fit,retry,stop-everything,closemap,shot,start,stop,repair,restock,handover,resources,jump,switch,log,incidents,incident,ship}} ...");
         return Ok(None);
     }
     if args.command == "log" {
@@ -677,6 +688,35 @@ fn run(args: &Args) -> Outcome {
         "repair" => w.repair(state(args)?.as_deref()),
         "restock" => w.restock(state(args)?.as_deref()),
         "handover" => w.handover(state(args)?.as_deref()),
+        "incidents" => {
+            let incidents = w.incidents().map_err(Err)?;
+            match option("--wait") {
+                Some(seconds) => {
+                    let seconds = seconds.parse::<f64>().map_err(|_| Ok(format!("argument --wait: invalid float value: '{seconds}'")))?;
+                    let found = incidents.wait((seconds > 0.0).then_some(seconds), 2.0);
+                    Ok(json!({"incident": found}))
+                }
+                None => Ok(json!({"incidents": incidents.list(10), "operator_attached": incidents.operator_attached()})),
+            }
+        }
+        "incident" => {
+            let action = choice(args.rest.first(), "action", &["claim", "resolve"]).map_err(Ok)?
+                .ok_or_else(|| Ok("the following arguments are required: action".to_string()))?;
+            let id = args.rest.get(1).ok_or_else(|| Ok("the following arguments are required: id".to_string()))?;
+            let incidents = w.incidents().map_err(Err)?;
+            let changed = if action == "claim" {
+                incidents.claim(id)
+            } else {
+                let note = option("--note").ok_or_else(|| Ok("argument --note is required to resolve".to_string()))?;
+                incidents.resolve(id, note)
+            };
+            Ok(changed.map_or_else(|why| json!({"accepted": false, "reason": why}), |incident| json!({"accepted": true, "incident": incident})))
+        }
+        "ship" => {
+            choice(args.rest.first(), "action", &["stop"]).map_err(Ok)?
+                .ok_or_else(|| Ok("the following arguments are required: action".to_string()))?;
+            w.post("/api/startup", &json!({"action": "stop_movement"}))
+        }
         "switch" => {
             let names: Vec<&str> = { let mut n: Vec<&str> = ACTIVITIES.iter().map(|(n, _)| *n).collect(); n.sort(); n };
             let activity = choice(args.rest.first(), "activity", &names).map_err(Ok)?

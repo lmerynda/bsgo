@@ -82,6 +82,7 @@ pub mod travel;
 pub mod ui_probe;
 pub mod manual_assist;
 pub mod escalate;
+pub mod incidents;
 pub mod program;
 pub mod ship;
 pub mod npc_fight;

@@ -6,6 +6,9 @@
 //! the project memory and auto mode's checks. It investigates, fixes Wingman, and may start the
 //! routine again. `claude agents` lists these sessions, and `claude attach <id>` opens one.
 //!
+//! Every run handed over first opens an incident (incidents.rs). While a Claude Code operator
+//! session waits on `wingman incidents --wait`, the incident is left to it and no session starts.
+//!
 //! Never handed over: a stop by the user, and endings by threat or death (no code fixes
 //! an overrun sector, and a restart there loses the ship). A cooldown per routine and a daily
 //! count keep a fail-fix-restart-fail loop from running on. While one hand-over is still
@@ -57,6 +60,8 @@ pub struct Escalation {
     pub claude: PathBuf,
     launch: Option<Launch>,
     running: Option<Running>,
+    /// Beside the state file.
+    pub incidents: crate::incidents::Incidents,
 }
 
 fn wall_clock() -> f64 {
@@ -77,8 +82,10 @@ fn text(value: Option<&Value>) -> Option<String> {
 impl Escalation {
     pub fn new(state_path: impl Into<PathBuf>, launch: Option<Launch>, running: Option<Running>, clock: Option<Clock>,
                claude_path: Option<PathBuf>) -> Self {
-        Escalation { path: state_path.into(), clock: clock.unwrap_or_else(|| Box::new(wall_clock)),
-                     claude: claude_path.unwrap_or_else(claude), launch, running }
+        let path: PathBuf = state_path.into();
+        let incidents = crate::incidents::Incidents::new(path.with_file_name("incidents.json"), None);
+        Escalation { path, clock: clock.unwrap_or_else(|| Box::new(wall_clock)),
+                     claude: claude_path.unwrap_or_else(claude), launch, running, incidents }
     }
 
     /// The switch and the counters live in one small JSON file next to the runs.
@@ -111,6 +118,15 @@ impl Escalation {
 
     /// `(true, None)` to hand the run over, else `(false, why not)`.
     pub fn decide(&self, end: &Value) -> (bool, Option<&'static str>) {
+        if let Err(why) = self.needs_help(end) {
+            return (false, Some(why));
+        }
+        self.may_start(end)
+    }
+
+    /// Whether the run's end is one to help with (an incident): not off, not the user's stop, not
+    /// finished, not a threat or death, not one Wingman resumes by itself.
+    pub fn needs_help(&self, end: &Value) -> Result<(), &'static str> {
         let data = self.state();
         let cause = text(end.get("cause")).or_else(|| text(end.get("reason"))).unwrap_or_default();
         // The routine's own reason counts too: live 2026-11-30 a ship lost to a yellow NPC ended
@@ -118,23 +134,31 @@ impl Escalation {
         let said = ["cause", "reason", "routine_reason"].iter().map(|n| text(end.get(*n)).unwrap_or_default())
             .collect::<Vec<_>>().join(" ");
         if !crate::manual_assist::truthy(data.get("enabled")) {
-            return (false, Some("off"));
+            return Err("off");
         }
         let routine = end.get("routine").and_then(Value::as_str);
-        let Some(routine) = routine.filter(|r| ROUTINES.contains(r)) else { return (false, Some("routine_not_handed_over")) };
+        let Some(routine) = routine.filter(|r| ROUTINES.contains(r)) else { return Err("routine_not_handed_over") };
         if end.get("stop") != Some(&json!("auto")) {
-            return (false, Some("stopped_by_user"));
+            return Err("stopped_by_user");
         }
         if DONE.contains(&cause.as_str()) {
-            return (false, Some("finished"));
+            return Err("finished");
         }
         if DANGER.iter().any(|word| said.contains(word)) {
-            return (false, Some("threat_or_death"));
+            return Err("threat_or_death");
         }
         // Brought forward and started again by the controller.
         if crate::manual_assist::RESUMABLE.contains(&routine) && event_log::interrupted(Some(&cause)) {
-            return (false, Some("resumed_by_wingman"));
+            return Err("resumed_by_wingman");
         }
+        Ok(())
+    }
+
+    /// Whether a new session may start now: the daily count, the routine's cooldown, and no
+    /// earlier hand-over still at work.
+    fn may_start(&self, end: &Value) -> (bool, Option<&'static str>) {
+        let data = self.state();
+        let routine = end.get("routine").and_then(Value::as_str).unwrap_or_default();
         let today = local_date((self.clock)());
         if data["day"] == json!(today) && data["count"].as_f64().is_some_and(|c| c >= PER_DAY as f64) {
             return (false, Some("daily_limit"));
@@ -156,7 +180,17 @@ impl Escalation {
     pub fn handle(&self, end: &Value) -> Value {
         let run_id = end.get("run_id").and_then(Value::as_str);
         let routine = end.get("routine").cloned().unwrap_or(Value::Null);
-        let (go, why) = self.decide(end);
+        if let Err(why) = self.needs_help(end) {
+            event_log::emit("escalation", "skipped", run_id, json!({"routine": routine, "why": why}));
+            return json!({"started": false, "why": why});
+        }
+        let incident = self.incidents.open(end);
+        let id = py_str(&incident["id"]);
+        if self.incidents.operator_attached() {
+            event_log::emit("escalation", "operator_notified", run_id, json!({"routine": routine, "incident": id}));
+            return json!({"started": false, "why": "operator_attached", "incident": id});
+        }
+        let (go, why) = self.may_start(end);
         if !go {
             event_log::emit("escalation", "skipped", run_id, json!({"routine": routine, "why": why}));
             return json!({"started": false, "why": why});
@@ -165,7 +199,7 @@ impl Escalation {
         let said = text(end.get("cause")).or_else(|| text(end.get("reason"))).unwrap_or_else(|| "failed".into());
         let name: String = format!("{NAME}{} {said}", py_str(&routine)).chars().take(80).collect();
         let command: Vec<String> = vec![self.claude.display().to_string(), "--bg".into(), "--name".into(), name.clone(),
-                                        "--permission-mode".into(), "auto".into(), prompt(end)];
+                                        "--permission-mode".into(), "auto".into(), prompt(end, &id)];
         let launched = match &self.launch {
             Some(launch) => launch(&command, &repo()),
             None => launch_session(&command, &repo()),
@@ -193,7 +227,7 @@ impl Escalation {
         data.insert("sessions".into(), Value::Array(sessions.split_off(keep)));
         self.save(&data);
         event_log::emit("escalation", "started", run_id, json!({"routine": routine, "name": name}));
-        json!({"started": true, "name": name})
+        json!({"started": true, "name": name, "incident": id})
     }
 
     /// Whether a hand-over session is still working (`claude agents --json`).
@@ -266,7 +300,7 @@ pub fn working(rows: &[Value]) -> bool {
     })
 }
 
-pub fn prompt(end: &Value) -> String {
+pub fn prompt(end: &Value, incident: &str) -> String {
     let field = |name: &str| py_str(end.get(name).unwrap_or(&Value::Null));
     let routine = field("routine");
     let run = text(end.get("run_id")).unwrap_or_else(|| "?".into());
@@ -276,9 +310,11 @@ pub fn prompt(end: &Value) -> String {
 The user is away and asked for this hand-over; do not wait for answers.
 
 Routine: {routine}. Run: {run}. Cause: {cause}. Routine reason: {reason}. \
-Error: {error}.
+Error: {error}. Incident: {incident}.
+First claim it: {wingman} incident claim {incident} (unclaimed, it expires 3 minutes after the run ended). \
+When done: {wingman} incident resolve {incident} --note \"the cause and what you did\".
 Wingman commands (PowerShell): {wingman} log --why --run {run}; \
-{wingman} status; {wingman} shot <png>; {wingman} start {routine} ...
+{wingman} status; {wingman} shot <png>; {wingman} start {routine} ...; {wingman} ship stop
 
 1. Find why it failed: the event log above, the run's folder (status.json, timeline.jsonl, trace), and a fresh shot of the game.
 2. If Wingman's code is at fault, fix it with a test, commit it (never push), and restart the dashboard \
@@ -463,14 +499,42 @@ mod tests {
     }
 
     #[test]
-    fn the_prompt_matches_python_word_for_word_but_the_cli_command() {
-        let golden = crate::fixtures::golden("escalate.json");
+    fn with_an_operator_attached_the_run_opens_an_incident_for_it_and_starts_no_session() {
+        let h = hand(false, false);
+        h.hand.incidents.beat();
+        let out = h.hand.handle(&mine());
+        assert_eq!((&out["started"], &out["why"]), (&json!(false), &json!("operator_attached")));
+        assert!(h.calls.lock().unwrap().is_empty());
+        let open = h.hand.incidents.next_open().expect("an open incident");
+        assert_eq!((&open["id"], &open["routine"], &open["run_id"]), (&out["incident"], &json!("auto_mine"), &json!("manual-assist-abc123")));
+    }
+
+    #[test]
+    fn with_no_operator_the_session_started_is_told_its_incident() {
+        let h = hand(false, false);
+        let out = h.hand.handle(&mine());
+        assert_eq!(out["started"], json!(true));
+        let id = out["incident"].as_str().unwrap().to_string();
+        let calls = h.calls.lock().unwrap();
+        assert!(calls[0].0.last().unwrap().contains(&format!("wingman incident claim {id}")));
+    }
+
+    #[test]
+    fn a_stop_by_the_user_opens_no_incident() {
+        let h = hand(false, false);
+        h.hand.incidents.beat();
+        assert_eq!(h.hand.handle(&failure("auto_mine", "cancel_requested", "manual"))["why"], json!("stopped_by_user"));
+        assert!(h.hand.incidents.list(10).is_empty());
+    }
+
+    #[test]
+    fn the_prompt_names_the_run_its_cause_and_how_to_claim_and_resolve_its_incident() {
         let exe = crate::repo::dashboard_exe().display().to_string();
-        for case in golden["prompts"].as_array().unwrap() {
-            let expected = case["prompt"].as_str().unwrap()
-                .replace("(PowerShell, from tools/offline-bot, PYTHONPATH=.)", "(PowerShell)")
-                .replace("& \"{PYTHON}\" -m bsgo_offline.wingman", &format!("& \"{exe}\" wingman"));
-            assert_eq!(prompt(&case["end"]), expected);
+        let text = prompt(&mine(), "inc-1a2b3c4d");
+        for part in ["Routine: auto_mine.", "Run: manual-assist-abc123.", "Cause: ValueError: assessed_native_stopped_view_required.",
+                     "Incident: inc-1a2b3c4d.", &format!("& \"{exe}\" wingman incident claim inc-1a2b3c4d"),
+                     "wingman incident resolve inc-1a2b3c4d --note", "wingman ship stop", "never more than once"] {
+            assert!(text.contains(part), "{part:?} missing from: {text}");
         }
     }
 }
