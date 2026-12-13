@@ -11,8 +11,10 @@
 //! count keep a fail-fix-restart-fail loop from running on. While one hand-over is still
 //! working, the next failure waits for the next one.
 //!
-//! Deviation: the repo is the crate's parent folder at build time (Python: this file's
-//! parents[3]); the home folder is `USERPROFILE` (Python's `Path.home()` on Windows).
+//! Deviations: the repo is found at run time (`repo::root`; Python: this file's parents[3]); the
+//! home folder is `USERPROFILE` (Python's `Path.home()` on Windows). The prompt names the Wingman
+//! CLI as the dashboard binary's `wingman` subcommand (Python: `python -m bsgo_offline.wingman` run
+//! from tools/offline-bot with PYTHONPATH=.).
 
 use crate::event_log;
 use crate::exception::Exception;
@@ -41,11 +43,7 @@ pub fn claude() -> PathBuf {
 }
 
 pub fn repo() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("the crate sits in the repo").to_path_buf()
-}
-
-pub fn python() -> PathBuf {
-    repo().join("tools").join("model-runtimes").join("fastvlm-venv").join("Scripts").join("python.exe")
+    crate::repo::root()
 }
 
 pub type Launch = Box<dyn Fn(&[String], &Path) -> Result<String, Exception> + Send + Sync>;
@@ -272,14 +270,14 @@ pub fn prompt(end: &Value) -> String {
     let field = |name: &str| py_str(end.get(name).unwrap_or(&Value::Null));
     let routine = field("routine");
     let run = text(end.get("run_id")).unwrap_or_else(|| "?".into());
-    let wingman = format!("& \"{}\" -m bsgo_offline.wingman", python().display());
+    let wingman = format!("& \"{}\" wingman", crate::repo::dashboard_exe().display());
     let (cause, reason, error) = (field("cause"), field("routine_reason"), field("error"));
     format!("Wingman, the BSGO bot in tools/offline-bot, ended a run on its own and handed it to you. \
 The user is away and asked for this hand-over; do not wait for answers.
 
 Routine: {routine}. Run: {run}. Cause: {cause}. Routine reason: {reason}. \
 Error: {error}.
-Wingman commands (PowerShell, from tools/offline-bot, PYTHONPATH=.): {wingman} log --why --run {run}; \
+Wingman commands (PowerShell): {wingman} log --why --run {run}; \
 {wingman} status; {wingman} shot <png>; {wingman} start {routine} ...
 
 1. Find why it failed: the event log above, the run's folder (status.json, timeline.jsonl, trace), and a fresh shot of the game.
@@ -465,11 +463,13 @@ mod tests {
     }
 
     #[test]
-    fn the_prompt_matches_python_word_for_word() {
+    fn the_prompt_matches_python_word_for_word_but_the_cli_command() {
         let golden = crate::fixtures::golden("escalate.json");
-        let python = python().display().to_string();
+        let exe = crate::repo::dashboard_exe().display().to_string();
         for case in golden["prompts"].as_array().unwrap() {
-            let expected = case["prompt"].as_str().unwrap().replace("{PYTHON}", &python);
+            let expected = case["prompt"].as_str().unwrap()
+                .replace("(PowerShell, from tools/offline-bot, PYTHONPATH=.)", "(PowerShell)")
+                .replace("& \"{PYTHON}\" -m bsgo_offline.wingman", &format!("& \"{exe}\" wingman"));
             assert_eq!(prompt(&case["end"]), expected);
         }
     }

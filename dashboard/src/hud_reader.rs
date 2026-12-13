@@ -26,7 +26,7 @@ pub type Read<T> = (Option<T>, Option<&'static str>, f64);
 
 /// The folder holding hud_reader's calibration files (`tools/hud-reader`).
 pub fn root() -> PathBuf {
-    crate::fixtures::repo_root().join("tools").join("hud-reader")
+    crate::repo::root().join("tools").join("hud-reader")
 }
 
 pub fn white(image: &RgbImage, b: Box4, threshold: u8) -> Mask {

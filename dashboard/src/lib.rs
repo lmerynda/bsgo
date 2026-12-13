@@ -8,6 +8,7 @@ pub mod cv;
 pub mod fixtures;
 pub mod pil;
 pub mod pyjson;
+pub mod repo;
 
 pub mod artifacts;
 pub mod event_log;

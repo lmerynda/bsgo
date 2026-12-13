@@ -200,7 +200,7 @@ fn revision(root: &Path) -> String {
 
 /// Startup code identity: the git revision plus hashes of the sources and calibration data.
 pub fn source_manifest() -> Result<Value, String> {
-    let root = crate::fixtures::repo_root();
+    let root = crate::repo::root();
     let mut sources = Map::new();
     let hash = |path: &Path| fs::read(path).map(|b| sha256_hex(&b)).map_err(|e| format!("FileNotFoundError: {e}: {}", path.display()));
     let src = root.join("dashboard").join("src");
@@ -223,7 +223,7 @@ pub fn source_manifest() -> Result<Value, String> {
 #[derive(Debug, Clone)]
 pub enum FrameSource {
     /// Immutable native RGB bytes (`width * height * 3`).
-    Native { width: u32, height: u32, rgb: Arc<Vec<u8>> },
+    Native { width: u32, height: u32, rgb: Arc<[u8]> },
     /// A saved image file (replay); copied, labeled as a source copy.
     Saved(PathBuf),
     /// The source has no pixels.
@@ -541,7 +541,7 @@ impl DiagnosticRun {
         let target = self.directory.join(&path);
         match &item.source {
             FrameSource::Native { width, height, rgb } => {
-                let image = image::RgbImage::from_raw(*width, *height, rgb.as_ref().clone())
+                let image = image::RgbImage::from_raw(*width, *height, rgb.to_vec())
                     .ok_or("ValueError: not enough image data")?;
                 image.save_with_format(&target, image::ImageFormat::Png).map_err(|e| format!("OSError: {e}"))?;
             }

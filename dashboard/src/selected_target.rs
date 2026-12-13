@@ -127,7 +127,7 @@ fn update(mut base: Map<String, Value>, pairs: &[(&str, Value)]) -> Map<String, 
 
 impl SelectedTargetReader {
     pub fn new(ship_reader: &ShipTelemetryReader) -> Self {
-        let path = crate::fixtures::repo_root().join("tools/offline-bot/bsgo_offline/selected-target-calibration.json");
+        let path = crate::repo::root().join("tools/offline-bot/bsgo_offline/selected-target-calibration.json");
         let layout: Value = serde_json::from_slice(&std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))).unwrap();
         let title = Mask::from_json_rows(&layout["asteroid_title"]);
         SelectedTargetReader { large: ship_reader.reader.clone(), profiles: ship_reader.display_bar_profiles.clone(), layout, title,

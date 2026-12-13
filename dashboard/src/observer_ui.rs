@@ -16,7 +16,7 @@
 //!   the float range, integers beyond 64 bits (these become floats), lone surrogate escapes
 //!   and nesting deeper than 128. Run files with such values read as unreadable (`None`).
 //! - Static pages are read on every request from `tools/offline-bot/bsgo_offline`, where
-//!   Python serves them, located from the crate's build-time folder.
+//!   Python serves them, in the checkout found at run time (`repo::root`).
 
 use crate::activities::{ActivitySwitch, Client};
 use crate::ammo_restock::{self, RestockSetting};
@@ -54,7 +54,7 @@ const CSP: &str = "default-src 'self'; img-src 'self'; style-src 'self' 'unsafe-
 
 /// The folder Python serves the pages from.
 pub fn asset_dir() -> PathBuf {
-    crate::fixtures::repo_root().join("tools").join("offline-bot").join("bsgo_offline")
+    crate::repo::root().join("tools").join("offline-bot").join("bsgo_offline")
 }
 
 /// `observer.html`.
@@ -957,12 +957,20 @@ impl DashboardServer {
         self.server.port()
     }
 
-    /// Serve until the process ends, one thread per connection.
+    /// What ends `serve_forever` (Python's `server.shutdown()`).
+    pub fn shutdown_handle(&self) -> http::Shutdown {
+        self.server.shutdown_handle()
+    }
+
+    /// Serve until shut down, one thread per connection; then close the listener and end the
+    /// offline NPC rehearsal (Python's `server_close`).
     pub fn serve_forever(self) {
         let observer = self.observer;
+        let handler = observer.clone();
         self.server.serve(&["GET", "POST"], Arc::new(move |request: &mut Request, responder: &mut Responder| {
-            observer.handle(request, responder);
+            handler.handle(request, responder);
         }));
+        observer.close();
     }
 }
 
