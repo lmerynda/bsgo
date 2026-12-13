@@ -2,6 +2,7 @@
 //! `tools/offline-bot/bsgo_offline` (see docs/architecture/rust-runtime-migration.md).
 
 pub mod clock;
+pub mod exception;
 pub mod http;
 pub mod cv;
 pub mod fixtures;
@@ -66,3 +67,11 @@ pub mod dock_window;
 pub mod side_panel;
 #[cfg(windows)]
 pub mod window_capture;
+
+pub mod selected_scan_toggle;
+pub mod gear;
+pub mod ship_change;
+pub mod ui_probe;
+pub mod manual_assist;
+pub mod escalate;
+pub mod ship;
