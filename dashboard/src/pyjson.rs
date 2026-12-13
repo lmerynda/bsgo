@@ -286,3 +286,38 @@ pub fn str_repr(text: &str) -> String {
     out.push(quote);
     out
 }
+
+/// `json.dumps(v, separators=(",", ":"), ensure_ascii=..., allow_nan=...)`: no spaces.
+pub fn dumps_compact(value: &Value, ensure_ascii: bool, allow_nan: bool) -> Result<String, NanError> {
+    fn walk(out: &mut String, value: &Value, ensure_ascii: bool, allow_nan: bool) -> Result<(), NanError> {
+        match value {
+            Value::Array(items) => {
+                out.push('[');
+                for (index, item) in items.iter().enumerate() {
+                    if index > 0 {
+                        out.push(',');
+                    }
+                    walk(out, item, ensure_ascii, allow_nan)?;
+                }
+                out.push(']');
+            }
+            Value::Object(map) => {
+                out.push('{');
+                for (index, (key, item)) in map.iter().enumerate() {
+                    if index > 0 {
+                        out.push(',');
+                    }
+                    write_string(out, key, ensure_ascii);
+                    out.push(':');
+                    walk(out, item, ensure_ascii, allow_nan)?;
+                }
+                out.push('}');
+            }
+            scalar => out.push_str(&dumps(scalar, Options { ensure_ascii, allow_nan, indent: None })?),
+        }
+        Ok(())
+    }
+    let mut out = String::new();
+    walk(&mut out, value, ensure_ascii, allow_nan)?;
+    Ok(out)
+}

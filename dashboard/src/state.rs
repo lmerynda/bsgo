@@ -208,3 +208,33 @@ impl SnapshotStore {
         }
     }
 }
+
+/// `plain(...)` of the observation dataclasses: JSON objects in their field order.
+impl ObservationContext {
+    pub fn plain(&self) -> Value {
+        serde_json::json!({"session_epoch": self.session_epoch, "layout": self.layout,
+                           "frame_size": [self.frame_size.0, self.frame_size.1], "window_id": self.window_id,
+                           "ownership_generation": self.ownership_generation})
+    }
+}
+
+impl FieldValue {
+    pub fn plain(&self) -> Value {
+        serde_json::json!({"value": self.value, "observed_at": crate::pyjson::float(self.observed_at),
+                           "valid": self.valid, "reason": self.reason})
+    }
+}
+
+impl Snapshot {
+    pub fn plain(&self) -> Value {
+        let time = |t: Option<f64>| t.map_or(Value::Null, crate::pyjson::float);
+        let fields: serde_json::Map<String, Value> = self.fields.iter().map(|(k, v)| (k.clone(), v.plain())).collect();
+        serde_json::json!({"sequence": self.sequence, "session_epoch": self.session_epoch,
+            "acquisition_sequence": self.acquisition_sequence, "acquired_at": crate::pyjson::float(self.acquired_at),
+            "published_at": crate::pyjson::float(self.published_at), "layout": self.layout,
+            "frame_size": [self.frame_size.0, self.frame_size.1], "fields": fields, "healthy": self.healthy,
+            "reason": self.reason, "window_id": self.window_id, "ownership_generation": self.ownership_generation,
+            "capture_started_at": time(self.capture_started_at), "capture_completed_at": time(self.capture_completed_at),
+            "frame_produced_at": time(self.frame_produced_at)})
+    }
+}
