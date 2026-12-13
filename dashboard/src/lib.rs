@@ -24,6 +24,8 @@ pub mod dialogs;
 pub mod squad_targets;
 pub mod recognition;
 pub mod mining_recognition;
+pub mod hud_scale;
+pub mod selected_scan_vision;
 pub mod state;
 
 pub mod difflib;

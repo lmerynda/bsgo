@@ -40,7 +40,11 @@ def plain(value):
         return base64.b64encode(value).decode()
     if hasattr(value, "__dataclass_fields__"):
         return {name: plain(getattr(value, name)) for name in value.__dataclass_fields__}
-    return value
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    return f"<{type(value).__name__}>"
 
 
 class Recorder:
@@ -134,3 +138,24 @@ class Recorder:
                                        "result": plain(result)})
             return result
         setattr(module, name, call)
+
+    def wrap_call(self, owner, name, kind, method=False):
+        """Record outermost calls of owner.name([self,] image, *args, **kwargs) with args and kwargs apart."""
+        original = getattr(owner, name)
+        recorder = self
+
+        def call(*args, **kwargs):
+            recorder.depth += 1
+            try:
+                result = original(*args, **kwargs)
+            finally:
+                recorder.depth -= 1
+            if recorder.depth == 0:
+                obj, rest = (args[0], args[1:]) if method else (None, args)
+                image, rest = rest[0], rest[1:]
+                recorder.calls.append({"kind": kind, "method": name,
+                                       "instance": recorder.instance(obj, kind) if method else -1,
+                                       "image": recorder.image(image) if image is not None else None,
+                                       "args": plain(list(rest)), "kwargs": plain(kwargs), "result": plain(result)})
+            return result
+        setattr(owner, name, call)
