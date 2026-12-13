@@ -12,3 +12,10 @@ pub mod event_log;
 pub mod events;
 pub mod hud_regions;
 pub mod state;
+pub mod sync;
+
+pub mod input;
+pub mod native_input;
+pub mod native_capture;
+#[cfg(windows)]
+pub mod window_capture;
