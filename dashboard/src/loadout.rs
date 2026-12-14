@@ -6,8 +6,8 @@ use crate::pyjson::round_to;
 /// Farms and Auto-fight: launchers in slots 1-3, guns in 4-8.
 pub const FARM_ROCKET_SLOTS: [u8; 3] = [1, 2, 3];
 pub const FARM_GUN_SLOTS: [u8; 5] = [4, 5, 6, 7, 8];
-/// NPCs within this are fired at.
-pub const FARM_RANGE: f64 = 2700.0;
+/// NPCs within this are fired at: the line rockets reach a Spectris platform at 2861 m (the user, 2026-12-14).
+pub const FARM_RANGE: f64 = 3000.0;
 
 /// Auto-mine (Hel): mining lasers in slots 2-7, range 1595 m, optimal 844.44 m.
 pub const MINE_LASER_SLOTS: [u8; 6] = [2, 3, 4, 5, 6, 7];
