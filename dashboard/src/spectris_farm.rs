@@ -112,6 +112,7 @@ pub struct SpectrisFarmOptions {
     pub misclick: i64,
     pub pass_seconds: f64,
     pub pass_metres: f64,
+    /// "yellow", "blue" or "both".
     pub prey: String,
     pub hit: f64,
     pub hit_window: f64,
@@ -158,7 +159,8 @@ pub struct Target {
 pub struct SpectrisFarm {
     core: Core,
     pub o: SpectrisFarmOptions,
-    colour: Colour,
+    /// The marker colours hunted: yellow, blue, or both (Serpentos, the user 2026-12-14).
+    colours: Vec<Colour>,
     hulls: VecDeque<(f64, f64)>,
     guns: bool,
     auto_repair: AutoRepair,
@@ -214,9 +216,10 @@ struct Picked {
 
 impl SpectrisFarm {
     pub fn new(o: SpectrisFarmOptions) -> Result<Self, Exception> {
-        let colour = match o.prey.as_str() {
-            "yellow" => Colour::Yellow,
-            "blue" => Colour::Blue,
+        let colours = match o.prey.as_str() {
+            "yellow" => vec![Colour::Yellow],
+            "blue" => vec![Colour::Blue],
+            "both" => vec![Colour::Yellow, Colour::Blue],
             _ => return Err(Exception::value("targets")),
         };
         if !(o.platforms || o.drones) {
@@ -235,7 +238,7 @@ impl SpectrisFarm {
             counts.insert(key.into(), json!(0));
         }
         core.update(vec![("counts", Value::Object(counts.clone()))]);
-        Ok(SpectrisFarm { core, o, colour, hulls: VecDeque::new(), guns: false, auto_repair, restock, ammo: None,
+        Ok(SpectrisFarm { core, o, colours, hulls: VecDeque::new(), guns: false, auto_repair, restock, ammo: None,
                           slots: BTreeMap::new(), look_id: 0, inspected: VecDeque::new(), passed: Vec::new(), finishing: Vec::new(),
                           squad_passed: BTreeMap::new(), reset_view: false, target: None, counts, marker_ids: 0 })
     }
@@ -361,7 +364,7 @@ impl SpectrisFarm {
     /// old spot, where the click would turn the ship.
     fn select(&mut self, ship: &Arc<Ship>, point: (f64, f64), scale: f64) -> Result<Option<Picked>, Exception> {
         let image = ship.capture(30.0)?;
-        let near: Vec<Value> = (self.o.readers.markers)(&image, scale, self.colour, None).into_iter()
+        let near: Vec<Value> = self.colours.iter().flat_map(|&colour| (self.o.readers.markers)(&image, scale, colour, None))
             .filter(|m| hypot(m, point) <= self.o.follow * scale).collect();
         let mut best: Option<Value> = None;
         for marker in near {
@@ -446,7 +449,8 @@ impl SpectrisFarm {
         let at = now();
         self.passed.retain(|(_, until)| *until > at);
         let mut vision = Map::new();
-        let seen = (self.o.readers.markers)(&image, scale, self.colour, Some(&mut vision));
+        let seen: Vec<Value> = self.colours.iter()
+            .flat_map(|&colour| (self.o.readers.markers)(&image, scale, colour, Some(&mut vision))).collect();
         self.squad_passed.retain(|_, until| *until > at);
         let squad: Vec<Value> = (self.o.readers.squad)(&image, Some(scale)).get("buttons").and_then(Value::as_array).into_iter()
             .flatten().filter(|b| !b["slot"].as_i64().is_some_and(|s| self.squad_passed.contains_key(&s)))

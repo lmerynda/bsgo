@@ -13,6 +13,7 @@
 //!   wingman start scan_selected [--wait 20]
 //!   wingman start gemino_farm      # Spectris farm on blue NPCs of any HP
 //!   wingman start bonamist_farm    # Spectris farm on Bonamist's one platform and its drones
+//!   wingman start serpentos_farm   # Spectris farm on yellow drones and blue NPCs of any HP, one at a time
 //!   wingman stop auto_scan_selected
 //!   wingman start ship_change --ship Hel   # beacon jump, dock, command the Hel, undock
 //!   wingman jump hatir     # galaxy-map jumps, hop by hop, to the sector's beacon
@@ -61,6 +62,9 @@ pub fn farm(routine: &str) -> Option<Value> {
         // Bonamist: one Medium Interdiction Platform (4250 HP, 500 shield) and yellow drones. Live
         // (2026-11-24) the drones were High-Efficiency Hunter Drones of 1650 HP, over the default 1000.
         "bonamist_farm" => Some(json!({"targets": ["Platforms", "Drones"], "prey": "yellow", "max_hp": 2000, "platform_hp": 4250})),
+        // Serpentos (the user 2026-12-14): drones and blue NPCs of every size, one at a time, so a
+        // dangerous sector is not aggroed by rockets left on several targets.
+        "serpentos_farm" => Some(json!({"targets": ["Drones"], "prey": "both", "max_hp": 1000000, "one_at_a_time": true})),
         _ => None,
     }
 }
@@ -756,7 +760,7 @@ fn start_command(w: &Wingman, args: &Args) -> Outcome {
     let start = Start {
         resources: list("--resources", &RESOURCES)?,
         targets: list("--targets", &["Platforms", "Drones"])?,
-        prey: choice(option("--prey"), "--prey", &["yellow", "blue"]).map_err(Ok)?,
+        prey: choice(option("--prey"), "--prey", &["yellow", "blue", "both"]).map_err(Ok)?,
         max_hp: option("--max-hp").map(|v| v.parse::<i64>().map_err(|_| Ok(format!("argument --max-hp: invalid int value: '{v}'"))))
             .transpose()?,
         ship: choice(option("--ship"), "--ship", &["Hel", "Jormung", "Nidhogg"]).map_err(Ok)?,

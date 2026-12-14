@@ -530,6 +530,27 @@ fn a_drone_gets_its_rocket_budget_by_max_hp_then_the_launchers_go_to_the_next_dr
 }
 
 #[test]
+fn both_colours_are_hunted_one_at_a_time_when_the_budget_is_off() {
+    // Serpentos (the user 2026-12-14): drones and blue NPCs of every size, one at a time, so a
+    // dangerous sector is not aggroed by rockets left on several targets.
+    let mut start = Scene::new(vec![((1500, 1100), t(5000).dps(4000.0).at(2200)), ((1300, 1000), t(825).dps(4000.0).at(2400).blue())]);
+    start.f_toggles = true;
+    let scene = shared(start);
+    let scratch = Scratch::new("spectris");
+    farm(&scratch.0, &scene, run().timeout(6.0).no_platforms().set(|o| {
+        o.prey = "both".into();
+        o.drone_max_hp = 1_000_000;
+        o.drone_rockets = vec![];
+    }).until(|s| s.targets.values().all(|t| t.hp <= 0.0)));
+    let all = decisions(&scratch.0);
+    let kinds: Vec<&str> = all.iter().filter_map(|d| d["decision"].as_str())
+        .filter(|k| ["drone_fired", "drone_down", "drone_budget_spent"].contains(k)).collect();
+    assert_eq!(kinds, ["drone_fired", "drone_down", "drone_fired", "drone_down"], "each target is down before the next is fired at");
+    let fired: Vec<i64> = all.iter().filter(|d| d["decision"] == "drone_fired").map(|d| d["max_hp"].as_i64().unwrap()).collect();
+    assert_eq!(fired.iter().copied().collect::<std::collections::BTreeSet<_>>(), [825, 5000].into(), "a yellow and a blue target");
+}
+
+#[test]
 fn a_target_that_takes_no_damage_is_noted_but_never_toggled_off() {
     let scene = shared(Scene::new(vec![((1500, 1100), t(800).dps(0.0))]));
     let scratch = Scratch::new("spectris");

@@ -363,7 +363,8 @@ fn a_run_shows_as_running_until_it_ends_then_its_switch_is_off() {
 fn farm_presets_start_spectris_farm_with_their_targets_prey_and_hp_limit() {
     let d = Dashboard::new();
     for (preset, targets, prey, max_hp, platform_hp) in [("gemino_farm", json!(["Drones"]), "blue", 1000000, Value::Null),
-                                                         ("bonamist_farm", json!(["Platforms", "Drones"]), "yellow", 2000, json!(4250))] {
+                                                         ("bonamist_farm", json!(["Platforms", "Drones"]), "yellow", 2000, json!(4250)),
+                                                         ("serpentos_farm", json!(["Drones"]), "both", 1000000, Value::Null)] {
         d.game.reset();
         d.start_farm(preset);
         assert_eq!(d.owner()["owner"], "spectris_farm");
