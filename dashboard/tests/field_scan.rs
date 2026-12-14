@@ -58,9 +58,14 @@ impl Ship {
     }
 }
 
+/// A view whose rocks are all scanned already: the pass reads their colours and sends no scan.
 fn view(resource: &str) -> Map<String, Value> {
+    scanning(resource, 0)
+}
+
+fn scanning(resource: &str, scans: i64) -> Map<String, Value> {
     json!({"state": "recorded", "reason": "visible_pass_complete",
-           "visible_scan": {"clicks_sent": 3, "scan_inputs_sent": 2, "rows": [
+           "visible_scan": {"clicks_sent": 3, "scan_inputs_sent": scans, "rows": [
                {"status": "scan_color_observed", "resource": resource},
                {"status": "scan_sent_result_unverified", "resource": null}]},
            "shutdown": {"input_idle": true, "dispatcher": true, "recognition": true, "source": true}})
@@ -157,7 +162,7 @@ fn scans_moves_and_scans_the_next_view() {
     assert_eq!(run.calls.len(), 2);
     assert_eq!(ship.thrust_keys(), ["PageUp", "PageDown"]);
     assert_eq!((&r["state"], &r["reason"]), (&json!("recorded"), &json!("cycle_limit_reached")));
-    assert_eq!((&r["moves"], &r["scans"], &r["resources"]), (&json!(1), &json!(4), &json!({"Tylium": 2})));
+    assert_eq!((&r["moves"], &r["scans"], &r["resources"]), (&json!(1), &json!(0), &json!({"Tylium": 2})));
     // Braking 5 m before 30 m.
     let travelled = r["legs"][0]["travelled_m"].as_i64().unwrap();
     assert!((20..=30).contains(&travelled), "{}", r["legs"]);
@@ -172,6 +177,23 @@ fn scans_moves_and_scans_the_next_view() {
     assert_eq!(r["loop"]["step"], "ended");
     // Each view's pass gets its own numbered directory.
     assert_eq!(run.calls[1].file_name().unwrap(), "view-002");
+}
+
+#[test]
+fn while_a_pass_still_scans_the_view_is_scanned_again_in_place_and_only_a_scanned_out_view_moves() {
+    // Live 2026-12-14 in Hatir: a pass scanned 13 rocks and the run flew off 1 km anyway.
+    let directory = scratch();
+    let ship = Ship::new();
+    let mut scans = vec![13, 7, 0, 0].into_iter();
+    let passes = Box::new(move || scanning("Tylium", scans.next().unwrap_or(0)));
+    let run = run_field(&directory.0, &ship, Field { passes: Some(passes), cycles: Some(4), ..Field::default() });
+    let r = &run.result;
+    assert_eq!(run.calls.len(), 4);
+    assert_eq!(ship.thrust_keys(), ["PageUp", "PageDown"], "one move, after the scanned-out third view");
+    assert_eq!((&r["moves"], &r["scans"]), (&json!(1), &json!(20)));
+    let kinds: Vec<&Value> = r["loop"]["decisions"].as_array().unwrap().iter().map(|row| &row["kind"]).collect();
+    assert_eq!(kinds, ["scanned", "stay", "scanned", "stay", "scanned", "heading", "moved", "scanned", "ended"]);
+    assert_eq!(r["loop"]["decisions"][1]["scans"], json!(13));
 }
 
 #[test]

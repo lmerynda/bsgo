@@ -1,7 +1,9 @@
 //! Scan run: scan this view, move a little, scan the new view; repeat until stopped
 //! (`field_scan.py`).
 //!
-//! Each cycle runs the bounded visible pass (visible_scan_probe), then one move of at most
+//! Each cycle runs the bounded visible pass (visible_scan_probe). While a pass still scanned
+//! something, the next pass scans the same view again; after a pass with nothing left to
+//! scan comes one move of at most
 //! `max_distance` m toward the next dense spot: a left click on empty space inside the
 //! densest cluster of brown (unscanned or out-of-range) rocks steers the ship there
 //! (visible_scan_vision.dense_heading), PageUp gives full throttle, and the distance is added
@@ -471,6 +473,15 @@ impl Run<'_> {
             }
             if self.canceled() || self.cycles_done() {
                 break;
+            }
+            let sent = counted("scan_inputs_sent");
+            if sent > 0 {
+                // Live 2026-12-14 in Hatir: a pass scanned 13 rocks and the run flew off 1 km
+                // with tons of rocks still around. Scan this view again until a pass has
+                // nothing left to scan; only then move.
+                self.decide("stay", &[("scans", json!(sent))]);
+                self.settle(None);
+                continue;
             }
             if self.dispatcher.is_none() {
                 let dispatcher = factory(self.backend.clone(), Some(Arc::new(RunJournal(self.diagnostic.clone()))))?;
