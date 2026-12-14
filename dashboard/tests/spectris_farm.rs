@@ -9,6 +9,7 @@
 #[path = "support/key_dispatcher.rs"]
 mod key_dispatcher;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use bsgo::combat_log::combat_log_tab_point;
 use bsgo::pil;
 use bsgo::program::RunOptions;
@@ -120,8 +121,8 @@ struct Scene {
     hull_gone_at: f64,
     back_after_a_moment: bool,
     chat: Option<Chat>,
-    /// The shared rocket pool on the slot plates, 20 rockets a second per firing launcher; None reads nothing.
-    ammo: Option<f64>,
+    /// No rockets left: F lights no launcher.
+    dry: bool,
 }
 
 type Shared = Arc<Mutex<Scene>>;
@@ -139,7 +140,7 @@ impl Scene {
         Scene { targets: targets.into_iter().collect(), selected: None, hull: 5005.0, steers: 0, slots: BTreeMap::new(),
                 seen_keys: 0, clock: now(), hud_scale: 1.0, sequence: 0, keys: None, buttons: None, repair_point: None,
                 repair_to: None, repairs: None, clicks: Vec::new(), lit: Vec::new(), tinted: false, f_toggles: false,
-                hull_loss: 0.0, hull_unread_until: 0.0, hull_gone_at: INF, back_after_a_moment: false, chat: None, ammo: None }
+                hull_loss: 0.0, hull_unread_until: 0.0, hull_gone_at: INF, back_after_a_moment: false, chat: None, dry: false }
     }
 
     fn hull(mut self, hull: f64) -> Scene {
@@ -212,7 +213,7 @@ impl Scene {
                         for slot in ROCKETS {
                             self.slots.remove(&slot);
                         }
-                    } else if !self.selected().unwrap().out_of_arc {
+                    } else if !self.selected().unwrap().out_of_arc && !self.dry {
                         self.lock_on(&ROCKETS);
                     }
                 }
@@ -231,9 +232,6 @@ impl Scene {
         self.seen_keys = keys.len();
         for (slot, point) in self.slots.clone() {
             if ROCKETS.contains(&slot) {
-                if let Some(ammo) = self.ammo.as_mut() {
-                    *ammo -= 20.0 * dt;
-                }
                 let target = self.targets.get_mut(&point).unwrap();
                 target.hp -= target.dps * dt / 3.0;
                 target.hit = true;
@@ -398,12 +396,6 @@ fn farm(directory: &Path, scene: &Shared, run: Run) -> Map<String, Value> {
     options.readers.slot_states = Arc::new(move |_, _| lock(&slots).slot_states());
     let squad = scene.clone();
     options.readers.squad = Arc::new(move |_, _| lock(&squad).squad());
-    let pool = scene.clone();
-    options.readers.ammo = Arc::new(move |_, _, _| {
-        let mut scene = lock(&pool);
-        scene.tick();
-        scene.ammo.map(|a| a.round() as i64)
-    });
     for adjust in run.adjust {
         adjust(&mut options);
     }
@@ -518,11 +510,12 @@ fn platforms_down_are_counted_and_a_small_drone_comes_next_not_a_strong_one() {
 fn a_drone_gets_its_rocket_budget_by_max_hp_then_the_launchers_go_to_the_next_drone() {
     // The user (2026-12-14): 800-900 HP needs 15 rockets, 1500-1800 HP needs 30; then switch target.
     let mut start = Scene::new(vec![((1500, 1100), t(825).dps(30.0).at(2500)), ((1700, 900), t(1650).dps(30.0).at(2700))]);
-    (start.ammo, start.f_toggles) = (Some(1000.0), true);
+    start.f_toggles = true;
     let scene = shared(start);
     let scratch = Scratch::new("spectris");
-    let result = farm(&scratch.0, &scene, run().timeout(6.0).no_platforms()
-        .until(|s| s.ammo.is_some_and(|a| a < 1000.0 - 60.0) && s.slots.is_empty()));
+    // 30 rockets a second here: the 15- and 30-rocket budgets take half a second and a second.
+    let result = farm(&scratch.0, &scene, run().timeout(6.0).no_platforms().set(|o| o.rockets_per_second = 30.0)
+        .until(|s| s.targets.values().all(|t| t.hp < t.max_hp as f64) && s.slots.is_empty()));
     let all = decisions(&scratch.0);
     let spent: Vec<&Value> = all.iter().filter(|d| d["decision"] == "drone_budget_spent").collect();
     assert_eq!(spent.iter().map(|d| (d["max_hp"].as_i64().unwrap(), d["budget"].as_i64().unwrap())).collect::<Vec<_>>(),
@@ -606,7 +599,7 @@ fn every_update_carries_the_watched_targets_hp() {
     // Live, the panel's Drone box read "HP -": the step update after each poll had no HP.
     let mut farm = SpectrisFarm::new(SpectrisFarmOptions::default()).unwrap();
     farm.target = Some(Target { what: "drone".into(), max_hp: json!(825), best: Some(620), drop_at: 0.0, fired_at: 0.0,
-                                ammo_at: None, budget: None,
+                                budget: None,
                                 distance: Value::Null, stalled: false });
     bsgo::program::Program::publish(&farm, Some("target"), vec![]);
     let result = bsgo::program::Program::core(&farm).result().clone();
@@ -836,25 +829,48 @@ fn a_drone_is_fired_at_when_the_red_damage_tint_hides_every_arc() {
 
 #[test]
 fn an_empty_rocket_pool_ends_the_run_when_restock_is_off() {
-    // F at targets with no rockets only invites fire: the run ends instead.
-    let scene = shared(Scene::new(vec![((1500, 1100), t(719).at(2100).blue())]));
+    // F that fires nothing gets the pool read; an empty one ends the run instead of inviting fire.
+    let mut start = Scene::new(vec![((1500, 1100), t(719).at(2100).blue())]);
+    start.dry = true;
+    let scene = shared(start);
     let scratch = Scratch::new("spectris");
-    let result = farm(&scratch.0, &scene, run().blue().timeout(3.0).set(|o| {
-        o.readers.ammo = Arc::new(|_, _, _| Some(0));
+    let reads = Arc::new(AtomicUsize::new(0));
+    let counter = reads.clone();
+    let result = farm(&scratch.0, &scene, run().blue().timeout(3.0).set(move |o| {
+        let counter = counter.clone();
+        o.readers.ammo = Arc::new(move |_, _, _| { counter.fetch_add(1, Ordering::SeqCst); Some(0) });
         o.restock_enabled = Arc::new(|| false);
     }));
     assert_eq!(result["reason"], json!("out_of_ammo"));
-    assert!(!lock(&scene).keys().contains(&"F".into()));
+    assert_eq!(reads.load(Ordering::SeqCst), 1, "the pool is read once, after F fired nothing");
+}
+
+#[test]
+fn the_rocket_pool_is_not_read_while_f_fires() {
+    // The user (2026-12-14): "we should NOT be checking the count of ammo before every single shot".
+    let scene = shared(Scene::new(vec![((1500, 1100), t(719).dps(6000.0).at(2100).blue()),
+                                       ((1300, 1000), t(719).dps(6000.0).at(2200).blue())]));
+    let scratch = Scratch::new("spectris");
+    let reads = Arc::new(AtomicUsize::new(0));
+    let counter = reads.clone();
+    farm(&scratch.0, &scene, run().blue().timeout(4.0).set(move |o| {
+        let counter = counter.clone();
+        o.readers.ammo = Arc::new(move |_, _, _| { counter.fetch_add(1, Ordering::SeqCst); Some(250) });
+    }).until(|s| s.targets.values().all(|t| t.hp <= 0.0)));
+    assert!(lock(&scene).targets.values().all(|t| t.hp <= 0.0), "both were shot");
+    assert_eq!(reads.load(Ordering::SeqCst), 0, "a low pool is never read while the rockets fire");
 }
 
 #[test]
 fn a_low_rocket_pool_starts_the_restock_with_a_right_click_on_a_rocket_slot() {
-    let scene = shared(Scene::new(vec![]));
+    let mut start = Scene::new(vec![((1500, 1100), t(719).at(2100).blue())]);
+    start.dry = true;
+    let scene = shared(start);
     let scratch = Scratch::new("spectris");
     farm(&scratch.0, &scene, run().blue().timeout(3.0).set(|o| o.readers.ammo = Arc::new(|_, _, _| Some(250)))
-        .until(|s| s.buttons.as_ref().is_some_and(|b| !b.lock().unwrap().is_empty())));
+        .until(|s| s.buttons.as_ref().is_some_and(|b| b.lock().unwrap().iter().any(|b| b.1 == "right"))));
     let buttons: Vec<String> = lock(&scene).buttons.as_ref().unwrap().lock().unwrap().iter().map(|b| b.1.clone()).collect();
-    assert_eq!(buttons, ["right"]);
+    assert_eq!(buttons, ["left", "right"], "the target is clicked, F fires nothing, then a rocket slot is right-clicked");
     assert!(journal(&scratch.0).contains("restock_no_panel"), "a blank test frame shows no panel: nothing more is clicked");
 }
 

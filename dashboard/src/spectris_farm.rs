@@ -16,8 +16,9 @@
 //!   dropping for `stall_seconds` is noted once; it stays watched (every weapon is on it).
 //!   A drone gets a rocket budget by its maximum HP (`drone_rockets`): the user (2026-12-14), "if
 //!   the drone has 800-900 hp then we need max 15 rockets (3 salvos), then we can switch target; if
-//!   the drone has 1500-1800 then we need 30 rockets (6 salvos)". Rockets fired are read off the
-//!   shared ammo pool; once the budget is spent F goes off, the rockets in flight finish it, and it
+//!   the drone has 1500-1800 then we need 30 rockets (6 salvos)". Rockets fired are counted from the
+//!   time F has been on at `rockets_per_second` (the plates' ammo reads nothing at 2560 px, live
+//!   2026-12-14); once the budget is spent F goes off, the rockets in flight finish it, and it
 //!   is left alone for `pass_seconds` (same maximum HP within `finishing_metres`). Platforms keep
 //!   every rocket until they are down.
 //! - waiting: nothing to shoot: look again after `look_interval`.
@@ -35,8 +36,9 @@
 //!
 //! Hull: below `hull_rest` nothing new starts unless something is hitting the ship (live in Gemino
 //! it rested while a 580-HP Elite Viper shot it to half). Repair: the shared auto-repair, when on.
-//! Ammo: every look reads the shared rocket pool off the slot plates; below `restock_below` the
-//! shared ammo restock buys a batch, when on. A pool that reads 0 ends the run.
+//! Ammo: read only when F fires nothing (the user 2026-12-14: "we should NOT be checking the count of
+//! ammo before every single shot"). Then the pool is read off the slot plates; below `restock_below`
+//! the shared ammo restock buys a batch, when on, and a pool that reads 0 ends the run.
 //!
 //! Deviations: the readers Python's tests patched (hostile_markers, slot_states,
 //! read_squad_targets, rocket_ammo) are fields of `Readers`, the real ones by default; markers are
@@ -93,6 +95,8 @@ pub struct SpectrisFarmOptions {
     pub drone_max_hp: i64,
     /// Rockets per drone: the first `(up_to_max_hp, rockets)` whose bound its maximum HP is within.
     pub drone_rockets: Vec<(i64, i64)>,
+    /// How fast the launchers fire together (live 2026-12-14 in Spectris: ~155 rockets in ~190 s).
+    pub rockets_per_second: f64,
     /// How far a drone left to its rockets may drift and still be known as that drone.
     pub finishing_metres: f64,
     pub platforms: bool,
@@ -127,7 +131,7 @@ impl Default for SpectrisFarmOptions {
     fn default() -> Self {
         SpectrisFarmOptions {
             platform_hp: PLATFORM_HP, drone_max_hp: 1800, drone_rockets: vec![(1000, 15), (1800, 30)],
-            finishing_metres: 400.0, platforms: true, drones: true, clicks_per_look: 8, look_interval: 5.0,
+            rockets_per_second: 0.8, finishing_metres: 400.0, platforms: true, drones: true, clicks_per_look: 8, look_interval: 5.0,
             poll: 2.0, stall_seconds: 120.0, settle: 0.4, follow: 40.0, rocket_range: crate::loadout::FARM_RANGE, hull_rest: 0.8,
             misclick: 200, pass_seconds: 30.0, pass_metres: 20.0, prey: "yellow".into(), hit: 20.0, hit_window: 8.0,
             repair_at: 1000.0, repair_wait: 60.0, repair_enabled: Arc::new(|| true), rocket_slots: (1..=8).collect(),
@@ -147,8 +151,7 @@ pub struct Target {
     pub fired_at: f64,
     pub distance: Value,
     pub stalled: bool,
-    /// The ammo pool when F went on, and the rockets this target gets (None: until it is down).
-    pub ammo_at: Option<i64>,
+    /// The rockets this target gets (None: until it is down), counted from `fired_at`.
     pub budget: Option<i64>,
 }
 
@@ -438,17 +441,6 @@ impl SpectrisFarm {
             return Ok(Some("waiting".into()));
         }
         let (image, scale) = self.view(ship)?;
-        self.ammo = (self.o.readers.ammo)(&image, scale, &self.o.rocket_slots);
-        if let Some(&slot) = self.o.rocket_slots.last()
-            && slot != 0 && self.restock(ship, scale, slot)? {
-            let count = self.restock.count as i64;
-            self.set_count("restocks", count);
-            return Ok(Some("look".into())); // a fresh look once the panel is closed
-        }
-        if self.ammo == Some(0) {
-            self.core.update(vec![("state", json!("recorded")), ("reason", json!("out_of_ammo"))]);
-            return Ok(None);
-        }
         // Out of rocket range by its label: not clicked. Three digits are a label partly hidden
         // by a neighbour (2532 read 258), so only four-digit readings are trusted for this.
         let at = now();
@@ -495,6 +487,12 @@ impl SpectrisFarm {
             let choosing_drone = uninspected.is_empty();
             if tried >= self.o.clicks_per_look && !platform_priority {
                 break;
+            }
+            if choosing_drone {
+                // The nearest scouted drone (live 2026-12-14 the last one clicked, at 2781 m, was
+                // taken over two at 1400 m); its rockets fly least.
+                let range = |marker: &Value| int(marker.get("distance")).unwrap_or(i64::MAX);
+                drones.sort_by_key(|(marker, _)| std::cmp::Reverse(range(marker)));
             }
             let (marker, id) = if choosing_drone { drones.pop().unwrap() } else { uninspected.pop_front().unwrap() };
             let reuse = choosing_drone && id.is_some() && last_clicked == id;
@@ -661,12 +659,27 @@ impl SpectrisFarm {
     fn fire(&mut self, ship: &Arc<Ship>, card: &Map<String, Value>, what: &str) -> Result<Option<String>, Exception> {
         let busy = self.rockets_firing();
         ship.press("F", Some(&format!("spectris_{what}_rockets")))?;
-        if busy {
+        sleep(self.o.settle);
+        let (mut image, mut scale) = self.view(ship)?;
+        if busy && !self.rockets_firing() {
+            ship.press("F", Some(&format!("spectris_{what}_rockets_again")))?;
+            self.decide("f_toggled_off", vec![]);
             sleep(self.o.settle);
-            self.view(ship)?;
-            if !self.rockets_firing() {
-                ship.press("F", Some(&format!("spectris_{what}_rockets_again")))?;
-                self.decide("f_toggled_off", vec![]);
+            (image, scale) = self.view(ship)?;
+        }
+        if !self.rockets_firing() {
+            // F fired nothing: now the pool is worth a read.
+            self.ammo = (self.o.readers.ammo)(&image, scale, &self.o.rocket_slots);
+            self.decide("rockets_silent", vec![("ammo", json!(self.ammo))]);
+            if let Some(&slot) = self.o.rocket_slots.last()
+                && slot != 0 && self.restock(ship, scale, slot)? {
+                let count = self.restock.count as i64;
+                self.set_count("restocks", count);
+                return Ok(Some("look".into())); // a fresh look once the panel is closed
+            }
+            if self.ammo == Some(0) {
+                self.core.update(vec![("state", json!("recorded")), ("reason", json!("out_of_ammo"))]);
+                return Ok(None);
             }
         }
         if !self.o.gun_slots.is_empty() && self.guns_firing() != Some(true) {
@@ -680,8 +693,7 @@ impl SpectrisFarm {
         let budget = (what == "drone").then(|| int(Some(&max_hp))).flatten()
             .and_then(|hp| self.o.drone_rockets.iter().find(|(up_to, _)| hp <= *up_to).map(|(_, rockets)| *rockets));
         self.target = Some(Target { what: what.into(), max_hp: max_hp.clone(), best: int(card.get("current_hp")),
-                                    drop_at: at, fired_at: at, distance: distance.clone(), stalled: false,
-                                    ammo_at: self.ammo, budget });
+                                    drop_at: at, fired_at: at, distance: distance.clone(), stalled: false, budget });
         self.decide(&format!("{what}_fired"), vec![("hp", card.get("current_hp").cloned().unwrap_or(Value::Null)),
                                                    ("max_hp", max_hp), ("distance", distance)]);
         Ok(Some("target".into()))
@@ -693,19 +705,19 @@ impl SpectrisFarm {
             return Ok(None);
         }
         let snapshot = ship.latest();
-        let (image, scale) = self.view(ship)?;
+        self.view(ship)?;
         let at = now();
         let Some(what) = self.target.as_ref().map(|t| t.what.clone()) else { return Ok(Some("look".into())) };
         if let Some(target) = self.target.clone()
-            && let (Some(budget), Some(start)) = (target.budget, target.ammo_at)
-            && let Some(ammo) = (self.o.readers.ammo)(&image, scale, &self.o.rocket_slots)
-            && start - ammo >= budget && self.rockets_firing() {
+            && let Some(budget) = target.budget
+            && ((at - target.fired_at) * self.o.rockets_per_second) as i64 >= budget && self.rockets_firing() {
+            let fired = ((at - target.fired_at) * self.o.rockets_per_second) as i64;
             // Enough rockets are on their way: F off, they finish it, the next target gets the launchers.
             ship.press("F", Some(&format!("spectris_{what}_budget_spent")))?;
             self.guns_off(ship)?;
             self.finishing.push((int(Some(&target.distance)).unwrap_or(0) as f64, target.max_hp.clone(), at + self.o.pass_seconds));
             self.add_count("budgets_spent");
-            self.decide(&format!("{what}_budget_spent"), vec![("rockets", json!(start - ammo)), ("budget", json!(budget)),
+            self.decide(&format!("{what}_budget_spent"), vec![("rockets", json!(fired)), ("budget", json!(budget)),
                                                               ("max_hp", target.max_hp.clone())]);
             self.target = None;
             return Ok(Some("look".into()));
