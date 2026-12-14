@@ -10,6 +10,8 @@
 mod key_dispatcher;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread::sleep;
+use std::time::Duration;
 use bsgo::combat_log::combat_log_tab_point;
 use bsgo::pil;
 use bsgo::program::RunOptions;
@@ -551,6 +553,64 @@ fn both_colours_are_hunted_one_at_a_time_when_the_budget_is_off() {
 }
 
 #[test]
+fn rockets_that_go_quiet_on_a_living_target_keep_it_and_nothing_else_is_clicked() {
+    // Live 2026-12-14 in Serpentos: rockets stopped on a living drone (out of range or arc), it was
+    // judged down, and the next look's clicks sent the still-toggled rockets into two strong NPCs.
+    let drone = (1500, 1100);
+    let strong = (1300, 1000);
+    let scene = shared(Scene::new(vec![(drone, t(880).dps(100.0).at(2200)), (strong, t(3000).at(2400).blue())]));
+    let quiet = scene.clone();
+    std::thread::spawn(move || {
+        while !lock(&quiet).slots.keys().any(|s| ROCKETS.contains(s)) {
+            sleep(Duration::from_millis(20));
+        }
+        sleep(Duration::from_millis(300));
+        let mut scene = lock(&quiet);
+        for slot in ROCKETS {
+            scene.slots.remove(&slot); // it drifted out of the arc: still selected, still alive
+        }
+    });
+    let scratch = Scratch::new("spectris");
+    farm(&scratch.0, &scene, run().timeout(3.0).no_platforms().set(|o| {
+        o.prey = "both".into();
+        o.drone_max_hp = 2000;
+        o.drone_rockets = vec![];
+    }));
+    let kinds: Vec<String> = decisions(&scratch.0).iter().filter_map(|d| d["decision"].as_str().map(str::to_string)).collect();
+    assert!(kinds.contains(&"rockets_paused".to_string()), "{kinds:?}");
+    assert!(!kinds.contains(&"drone_down".to_string()), "a drone the card shows alive is not down: {kinds:?}");
+    let scene = lock(&scene);
+    assert!(scene.hp(drone) > 0.0);
+    assert_eq!(scene.hp(strong), 3000.0, "the strong NPC is never fired at");
+    assert_eq!(scene.clicks.len(), 1, "only the drone was clicked: {:?}", scene.clicks);
+}
+
+#[test]
+fn a_drone_given_up_after_its_rockets_stay_quiet_lets_the_run_go_on() {
+    let drone = (1500, 1100);
+    let mut start = Scene::new(vec![(drone, t(880).dps(100.0).at(2200))]);
+    start.f_toggles = true;
+    let scene = shared(start);
+    let quiet = scene.clone();
+    std::thread::spawn(move || {
+        while !lock(&quiet).slots.keys().any(|s| ROCKETS.contains(s)) {
+            sleep(Duration::from_millis(20));
+        }
+        sleep(Duration::from_millis(300));
+        let mut scene = lock(&quiet);
+        scene.targets.get_mut(&drone).unwrap().out_of_arc = true;
+        for slot in ROCKETS {
+            scene.slots.remove(&slot);
+        }
+    });
+    let scratch = Scratch::new("spectris");
+    farm(&scratch.0, &scene, run().timeout(4.0).no_platforms().set(|o| o.silent_seconds = 1.0)
+        .until(|_| false));
+    let kinds: Vec<String> = decisions(&scratch.0).iter().filter_map(|d| d["decision"].as_str().map(str::to_string)).collect();
+    assert!(kinds.contains(&"drone_given_up".to_string()), "{kinds:?}");
+}
+
+#[test]
 fn a_target_that_takes_no_damage_is_noted_but_never_toggled_off() {
     let scene = shared(Scene::new(vec![((1500, 1100), t(800).dps(0.0))]));
     let scratch = Scratch::new("spectris");
@@ -620,7 +680,7 @@ fn every_update_carries_the_watched_targets_hp() {
     // Live, the panel's Drone box read "HP -": the step update after each poll had no HP.
     let mut farm = SpectrisFarm::new(SpectrisFarmOptions::default()).unwrap();
     farm.target = Some(Target { what: "drone".into(), max_hp: json!(825), best: Some(620), drop_at: 0.0, fired_at: 0.0,
-                                budget: None,
+                                budget: None, silent_since: None,
                                 distance: Value::Null, stalled: false });
     bsgo::program::Program::publish(&farm, Some("target"), vec![]);
     let result = bsgo::program::Program::core(&farm).result().clone();

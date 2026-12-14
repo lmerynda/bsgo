@@ -12,7 +12,11 @@
 //!   card. Platforms come first: with Platforms and Drones chosen, small drones are only kept aside
 //!   while the markers are scouted for a platform. A drone over `drone_max_hp` (1800 by default, the
 //!   user 2026-12-14) is passed over.
-//! - target: F and G are on it; its HP is watched on the card until its rockets stop. HP not
+//! - target: F and G are on it; its HP is watched on the card until it is gone from the card (or
+//!   reads 0). Rockets that stop on a target the card still shows alive (out of range or arc) do not
+//!   end it: nothing else is clicked, since toggled rockets fire at whatever is selected (live
+//!   2026-12-14 in Serpentos, a drone judged down while alive sent the next clicks' rockets into two
+//!   strong NPCs). After `silent_seconds` of quiet the target is given up. HP not
 //!   dropping for `stall_seconds` is noted once; it stays watched (every weapon is on it).
 //!   A drone gets a rocket budget by its maximum HP (`drone_rockets`): the user (2026-12-14), "if
 //!   the drone has 800-900 hp then we need max 15 rockets (3 salvos), then we can switch target; if
@@ -97,6 +101,8 @@ pub struct SpectrisFarmOptions {
     pub drone_rockets: Vec<(i64, i64)>,
     /// How fast the launchers fire together (live 2026-12-14 in Spectris: ~155 rockets in ~190 s).
     pub rockets_per_second: f64,
+    /// How long rockets may stay quiet on a target the card shows alive before it is given up.
+    pub silent_seconds: f64,
     /// How far a drone left to its rockets may drift and still be known as that drone.
     pub finishing_metres: f64,
     pub platforms: bool,
@@ -132,7 +138,7 @@ impl Default for SpectrisFarmOptions {
     fn default() -> Self {
         SpectrisFarmOptions {
             platform_hp: PLATFORM_HP, drone_max_hp: 1800, drone_rockets: vec![(1000, 15), (1800, 30)],
-            rockets_per_second: 0.8, finishing_metres: 400.0, platforms: true, drones: true, clicks_per_look: 8, look_interval: 5.0,
+            rockets_per_second: 0.8, silent_seconds: 60.0, finishing_metres: 400.0, platforms: true, drones: true, clicks_per_look: 8, look_interval: 5.0,
             poll: 2.0, stall_seconds: 120.0, settle: 0.4, follow: 40.0, rocket_range: crate::loadout::FARM_RANGE, hull_rest: 0.8,
             misclick: 200, pass_seconds: 30.0, pass_metres: 20.0, prey: "yellow".into(), hit: 20.0, hit_window: 8.0,
             repair_at: 1000.0, repair_wait: 60.0, repair_enabled: Arc::new(|| true), rocket_slots: (1..=8).collect(),
@@ -154,6 +160,8 @@ pub struct Target {
     pub stalled: bool,
     /// The rockets this target gets (None: until it is down), counted from `fired_at`.
     pub budget: Option<i64>,
+    /// When its rockets went quiet while the card still showed it alive.
+    pub silent_since: Option<f64>,
 }
 
 pub struct SpectrisFarm {
@@ -697,7 +705,8 @@ impl SpectrisFarm {
         let budget = (what == "drone").then(|| int(Some(&max_hp))).flatten()
             .and_then(|hp| self.o.drone_rockets.iter().find(|(up_to, _)| hp <= *up_to).map(|(_, rockets)| *rockets));
         self.target = Some(Target { what: what.into(), max_hp: max_hp.clone(), best: int(card.get("current_hp")),
-                                    drop_at: at, fired_at: at, distance: distance.clone(), stalled: false, budget });
+                                    drop_at: at, fired_at: at, distance: distance.clone(), stalled: false, budget,
+                                    silent_since: None });
         self.decide(&format!("{what}_fired"), vec![("hp", card.get("current_hp").cloned().unwrap_or(Value::Null)),
                                                    ("max_hp", max_hp), ("distance", distance)]);
         Ok(Some("target".into()))
@@ -725,6 +734,29 @@ impl SpectrisFarm {
                                                               ("max_hp", target.max_hp.clone())]);
             self.target = None;
             return Ok(Some("look".into()));
+        }
+        let card = ship.card(snapshot.as_deref());
+        let alive = card.get("present") == Some(&json!(true)) && int(card.get("current_hp")).is_some_and(|hp| hp > 0)
+            && self.target.as_ref().is_some_and(|t| card.get("max_hp") == Some(&t.max_hp));
+        if !self.rockets_firing() && alive {
+            let target = self.target.as_mut().expect("a target");
+            let since = *target.silent_since.get_or_insert(at);
+            if since == at {
+                self.decide("rockets_paused", vec![("hp", card.get("current_hp").cloned().unwrap_or(Value::Null)),
+                                                   ("distance", card.get("distance").cloned().unwrap_or(Value::Null))]);
+            }
+            if at - since < self.o.silent_seconds {
+                self.publish(None, vec![]);
+                return Ok(Some("target".into()));
+            }
+            self.add_count("targets_given_up");
+            self.decide(&format!("{what}_given_up"), vec![("quiet_seconds", json!((at - since).round()))]);
+            self.target = None;
+            self.guns_off(ship)?;
+            return Ok(Some("look".into()));
+        }
+        if let Some(target) = self.target.as_mut() {
+            target.silent_since = None;
         }
         if !self.rockets_firing() {
             self.add_count(&format!("{what}s"));
