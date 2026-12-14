@@ -120,6 +120,8 @@ struct Scene {
     hull_gone_at: f64,
     back_after_a_moment: bool,
     chat: Option<Chat>,
+    /// The shared rocket pool on the slot plates, 20 rockets a second per firing launcher; None reads nothing.
+    ammo: Option<f64>,
 }
 
 type Shared = Arc<Mutex<Scene>>;
@@ -137,7 +139,7 @@ impl Scene {
         Scene { targets: targets.into_iter().collect(), selected: None, hull: 5005.0, steers: 0, slots: BTreeMap::new(),
                 seen_keys: 0, clock: now(), hud_scale: 1.0, sequence: 0, keys: None, buttons: None, repair_point: None,
                 repair_to: None, repairs: None, clicks: Vec::new(), lit: Vec::new(), tinted: false, f_toggles: false,
-                hull_loss: 0.0, hull_unread_until: 0.0, hull_gone_at: INF, back_after_a_moment: false, chat: None }
+                hull_loss: 0.0, hull_unread_until: 0.0, hull_gone_at: INF, back_after_a_moment: false, chat: None, ammo: None }
     }
 
     fn hull(mut self, hull: f64) -> Scene {
@@ -229,6 +231,9 @@ impl Scene {
         self.seen_keys = keys.len();
         for (slot, point) in self.slots.clone() {
             if ROCKETS.contains(&slot) {
+                if let Some(ammo) = self.ammo.as_mut() {
+                    *ammo -= 20.0 * dt;
+                }
                 let target = self.targets.get_mut(&point).unwrap();
                 target.hp -= target.dps * dt / 3.0;
                 target.hit = true;
@@ -393,6 +398,12 @@ fn farm(directory: &Path, scene: &Shared, run: Run) -> Map<String, Value> {
     options.readers.slot_states = Arc::new(move |_, _| lock(&slots).slot_states());
     let squad = scene.clone();
     options.readers.squad = Arc::new(move |_, _| lock(&squad).squad());
+    let pool = scene.clone();
+    options.readers.ammo = Arc::new(move |_, _, _| {
+        let mut scene = lock(&pool);
+        scene.tick();
+        scene.ammo.map(|a| a.round() as i64)
+    });
     for adjust in run.adjust {
         adjust(&mut options);
     }
@@ -497,10 +508,32 @@ fn platforms_down_are_counted_and_a_small_drone_comes_next_not_a_strong_one() {
     let result = farm(&scratch.0, &scene, run().until(|s| s.hp((1500, 1100)) <= 0.0));
     assert_eq!(lock(&scene).hp((1300, 1000)), 3000.0, "the strong drone is never fired at");
     let strong: Vec<&Value> = result["loop"]["decisions"].as_array().unwrap().iter().filter(|d| d["kind"] == "drone_too_strong").collect();
-    assert!(!strong.is_empty() && strong[0]["max_hp"] == 3000 && strong[0]["limit"] == 1000);
+    assert!(!strong.is_empty() && strong[0]["max_hp"] == 3000 && strong[0]["limit"] == 1800);
     assert_eq!(result["counts"]["platforms"], json!(1));
     assert!(loop_kinds(&result).contains(&"drone_fired".to_string()));
     assert_eq!(lock(&scene).steers, 0);
+}
+
+#[test]
+fn a_drone_gets_its_rocket_budget_by_max_hp_then_the_launchers_go_to_the_next_drone() {
+    // The user (2026-12-14): 800-900 HP needs 15 rockets, 1500-1800 HP needs 30; then switch target.
+    let mut start = Scene::new(vec![((1500, 1100), t(825).dps(30.0).at(2500)), ((1700, 900), t(1650).dps(30.0).at(2700))]);
+    (start.ammo, start.f_toggles) = (Some(1000.0), true);
+    let scene = shared(start);
+    let scratch = Scratch::new("spectris");
+    let result = farm(&scratch.0, &scene, run().timeout(6.0).no_platforms()
+        .until(|s| s.ammo.is_some_and(|a| a < 1000.0 - 60.0) && s.slots.is_empty()));
+    let all = decisions(&scratch.0);
+    let spent: Vec<&Value> = all.iter().filter(|d| d["decision"] == "drone_budget_spent").collect();
+    assert_eq!(spent.iter().map(|d| (d["max_hp"].as_i64().unwrap(), d["budget"].as_i64().unwrap())).collect::<Vec<_>>(),
+               [(825, 15), (1650, 30)], "{spent:?}");
+    assert!(spent.iter().all(|d| d["rockets"].as_i64().unwrap() >= d["budget"].as_i64().unwrap()));
+    let fired: Vec<i64> = all.iter().filter(|d| d["decision"] == "drone_fired")
+        .map(|d| d["max_hp"].as_i64().unwrap()).collect();
+    assert_eq!(fired, [825, 1650], "each drone fired at once: one left to its rockets is not taken again");
+    let scene = lock(&scene);
+    assert!(scene.hp((1500, 1100)) > 0.0 && scene.hp((1700, 900)) > 0.0, "the run moved on before either died");
+    assert_eq!(result["counts"]["budgets_spent"], json!(2));
 }
 
 #[test]
@@ -573,6 +606,7 @@ fn every_update_carries_the_watched_targets_hp() {
     // Live, the panel's Drone box read "HP -": the step update after each poll had no HP.
     let mut farm = SpectrisFarm::new(SpectrisFarmOptions::default()).unwrap();
     farm.target = Some(Target { what: "drone".into(), max_hp: json!(825), best: Some(620), drop_at: 0.0, fired_at: 0.0,
+                                ammo_at: None, budget: None,
                                 distance: Value::Null, stalled: false });
     bsgo::program::Program::publish(&farm, Some("target"), vec![]);
     let result = bsgo::program::Program::core(&farm).result().clone();
@@ -847,10 +881,10 @@ fn f_that_turned_the_rockets_off_is_pressed_again_for_the_next_target() {
 fn a_drone_over_the_limit_is_clicked_once_then_passed_over_while_remembered() {
     // Live: eleven clicks on 1650-HP drones in a row cost two minutes between kills.
     let scratch = Scratch::new("spectris");
-    let scene = shared(Scene::new(vec![((1300, 1000), t(1650).at(2461))]));
+    let scene = shared(Scene::new(vec![((1300, 1000), t(2400).at(2461))]));
     let result = farm(&scratch.0, &scene, run().no_platforms().timeout(1.5));
     assert_eq!(result["counts"]["clicks"], json!(1));
-    let scene = shared(Scene::new(vec![((1300, 1000), t(1650).at(2461))]));
+    let scene = shared(Scene::new(vec![((1300, 1000), t(2400).at(2461))]));
     // Until the second click (a loaded machine is slow to make it), at most 4 s.
     let result = farm(&scratch.0.join("again"), &scene, run().no_platforms().timeout(4.0).set(|o| o.pass_seconds = 0.2)
         .until(|s| s.clicks.len() > 1));
@@ -860,7 +894,7 @@ fn a_drone_over_the_limit_is_clicked_once_then_passed_over_while_remembered() {
 #[test]
 fn a_small_drone_near_a_remembered_strong_one_is_still_clicked() {
     // Live: an 80 m memory band hid small drones bunched at the same range; gaps grew to 99 s.
-    let scene = shared(Scene::new(vec![((1300, 1000), t(1650).at(2461)), ((1500, 1100), t(800).at(2495))]));
+    let scene = shared(Scene::new(vec![((1300, 1000), t(2400).at(2461)), ((1500, 1100), t(800).at(2495))]));
     let scratch = Scratch::new("spectris");
     let result = farm(&scratch.0, &scene, run().no_platforms().until(|s| s.hp((1500, 1100)) <= 0.0));
     assert_eq!(result["counts"]["drones"], json!(1));
@@ -923,7 +957,7 @@ fn a_platform_that_appears_later_comes_before_a_waiting_drone() {
 #[test]
 fn a_deferred_drone_can_be_reselected_after_the_platform_search() {
     let (drone, strong) = ((1500, 1100), (1200, 1400));
-    let scene = shared(Scene::new(vec![(drone, t(800).at(2100)), (strong, t(1650).at(2400))]));
+    let scene = shared(Scene::new(vec![(drone, t(800).at(2100)), (strong, t(2400).at(2400))]));
     let scratch = Scratch::new("spectris");
     let result = farm(&scratch.0, &scene, run().until(move |s| s.hp(drone) <= 0.0));
     let outcomes: Vec<Value> = first_look(&scratch.0, &result).into_iter().filter(|p| p["event"] == "spectris_target_probe")

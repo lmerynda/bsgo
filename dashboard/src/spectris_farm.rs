@@ -10,9 +10,16 @@
 //! - look: click yellow markers within rocket range (squadmates' targets first), each re-found in a
 //!   fresh image just before the click (a click on empty space turns the ship), and read the target
 //!   card. Platforms come first: with Platforms and Drones chosen, small drones are only kept aside
-//!   while the markers are scouted for a platform. A drone over `drone_max_hp` is passed over.
+//!   while the markers are scouted for a platform. A drone over `drone_max_hp` (1800 by default, the
+//!   user 2026-12-14) is passed over.
 //! - target: F and G are on it; its HP is watched on the card until its rockets stop. HP not
 //!   dropping for `stall_seconds` is noted once; it stays watched (every weapon is on it).
+//!   A drone gets a rocket budget by its maximum HP (`drone_rockets`): the user (2026-12-14), "if
+//!   the drone has 800-900 hp then we need max 15 rockets (3 salvos), then we can switch target; if
+//!   the drone has 1500-1800 then we need 30 rockets (6 salvos)". Rockets fired are read off the
+//!   shared ammo pool; once the budget is spent F goes off, the rockets in flight finish it, and it
+//!   is left alone for `pass_seconds` (same maximum HP within `finishing_metres`). Platforms keep
+//!   every rocket until they are down.
 //! - waiting: nothing to shoot: look again after `look_interval`.
 //!
 //! F and G are toggles. Live in Gemino (2026-11-13), F with rockets firing turned them all off: an F
@@ -84,6 +91,10 @@ impl Default for Readers {
 pub struct SpectrisFarmOptions {
     pub platform_hp: i64,
     pub drone_max_hp: i64,
+    /// Rockets per drone: the first `(up_to_max_hp, rockets)` whose bound its maximum HP is within.
+    pub drone_rockets: Vec<(i64, i64)>,
+    /// How far a drone left to its rockets may drift and still be known as that drone.
+    pub finishing_metres: f64,
     pub platforms: bool,
     pub drones: bool,
     pub clicks_per_look: usize,
@@ -115,7 +126,8 @@ pub struct SpectrisFarmOptions {
 impl Default for SpectrisFarmOptions {
     fn default() -> Self {
         SpectrisFarmOptions {
-            platform_hp: PLATFORM_HP, drone_max_hp: 1000, platforms: true, drones: true, clicks_per_look: 8, look_interval: 5.0,
+            platform_hp: PLATFORM_HP, drone_max_hp: 1800, drone_rockets: vec![(1000, 15), (1800, 30)],
+            finishing_metres: 400.0, platforms: true, drones: true, clicks_per_look: 8, look_interval: 5.0,
             poll: 2.0, stall_seconds: 120.0, settle: 0.4, follow: 40.0, rocket_range: crate::loadout::FARM_RANGE, hull_rest: 0.8,
             misclick: 200, pass_seconds: 30.0, pass_metres: 20.0, prey: "yellow".into(), hit: 20.0, hit_window: 8.0,
             repair_at: 1000.0, repair_wait: 60.0, repair_enabled: Arc::new(|| true), rocket_slots: (1..=8).collect(),
@@ -135,6 +147,9 @@ pub struct Target {
     pub fired_at: f64,
     pub distance: Value,
     pub stalled: bool,
+    /// The ammo pool when F went on, and the rockets this target gets (None: until it is down).
+    pub ammo_at: Option<i64>,
+    pub budget: Option<i64>,
 }
 
 pub struct SpectrisFarm {
@@ -150,6 +165,8 @@ pub struct SpectrisFarm {
     look_id: i64,
     inspected: VecDeque<Map<String, Value>>,
     passed: Vec<(f64, f64)>,
+    /// Drones whose rocket budget is spent: (range, maximum HP, left alone until).
+    finishing: Vec<(f64, Value, f64)>,
     squad_passed: BTreeMap<i64, f64>,
     reset_view: bool,
     pub target: Option<Target>,
@@ -216,7 +233,7 @@ impl SpectrisFarm {
         }
         core.update(vec![("counts", Value::Object(counts.clone()))]);
         Ok(SpectrisFarm { core, o, colour, hulls: VecDeque::new(), guns: false, auto_repair, restock, ammo: None,
-                          slots: BTreeMap::new(), look_id: 0, inspected: VecDeque::new(), passed: Vec::new(),
+                          slots: BTreeMap::new(), look_id: 0, inspected: VecDeque::new(), passed: Vec::new(), finishing: Vec::new(),
                           squad_passed: BTreeMap::new(), reset_view: false, target: None, counts, marker_ids: 0 })
     }
 
@@ -386,7 +403,7 @@ impl SpectrisFarm {
         if maximum == self.o.platform_hp {
             return Some(if truthy(card.get("current_hp")) { "platform" } else { "dead" });
         }
-        Some(if maximum < self.o.drone_max_hp { "drone" } else { "strong" })
+        Some(if maximum <= self.o.drone_max_hp { "drone" } else { "strong" })
     }
 
     fn record_probe(&mut self, probe: &Map<String, Value>, marker: &Value, outcome: &str, detail: Vec<(&str, Value)>) {
@@ -556,7 +573,12 @@ impl SpectrisFarm {
                     return self.fire(ship, &card, "platform");
                 }
                 Some("drone") => {
-                    let why = if !self.o.drones { Some("drones_off") } else if out_of_range { Some("out_of_rocket_range") } else { None };
+                    let at = now();
+                    self.finishing.retain(|(_, _, until)| *until > at);
+                    let finishing = self.finishing.iter().any(|(metres, max_hp, _)| card.get("max_hp") == Some(max_hp)
+                        && (range - metres).abs() <= self.o.finishing_metres);
+                    let why = if !self.o.drones { Some("drones_off") } else if out_of_range { Some("out_of_rocket_range") }
+                        else if finishing { Some("drone_finishing") } else { None };
                     if let Some(why) = why {
                         if let Some(last) = self.inspected.back_mut() {
                             last.insert("skipped".into(), json!(why));
@@ -655,8 +677,11 @@ impl SpectrisFarm {
         let at = now();
         let max_hp = card.get("max_hp").cloned().unwrap_or(Value::Null);
         let distance = card.get("distance").cloned().unwrap_or(Value::Null);
+        let budget = (what == "drone").then(|| int(Some(&max_hp))).flatten()
+            .and_then(|hp| self.o.drone_rockets.iter().find(|(up_to, _)| hp <= *up_to).map(|(_, rockets)| *rockets));
         self.target = Some(Target { what: what.into(), max_hp: max_hp.clone(), best: int(card.get("current_hp")),
-                                    drop_at: at, fired_at: at, distance: distance.clone(), stalled: false });
+                                    drop_at: at, fired_at: at, distance: distance.clone(), stalled: false,
+                                    ammo_at: self.ammo, budget });
         self.decide(&format!("{what}_fired"), vec![("hp", card.get("current_hp").cloned().unwrap_or(Value::Null)),
                                                    ("max_hp", max_hp), ("distance", distance)]);
         Ok(Some("target".into()))
@@ -668,9 +693,23 @@ impl SpectrisFarm {
             return Ok(None);
         }
         let snapshot = ship.latest();
-        self.view(ship)?;
+        let (image, scale) = self.view(ship)?;
         let at = now();
         let Some(what) = self.target.as_ref().map(|t| t.what.clone()) else { return Ok(Some("look".into())) };
+        if let Some(target) = self.target.clone()
+            && let (Some(budget), Some(start)) = (target.budget, target.ammo_at)
+            && let Some(ammo) = (self.o.readers.ammo)(&image, scale, &self.o.rocket_slots)
+            && start - ammo >= budget && self.rockets_firing() {
+            // Enough rockets are on their way: F off, they finish it, the next target gets the launchers.
+            ship.press("F", Some(&format!("spectris_{what}_budget_spent")))?;
+            self.guns_off(ship)?;
+            self.finishing.push((int(Some(&target.distance)).unwrap_or(0) as f64, target.max_hp.clone(), at + self.o.pass_seconds));
+            self.add_count("budgets_spent");
+            self.decide(&format!("{what}_budget_spent"), vec![("rockets", json!(start - ammo)), ("budget", json!(budget)),
+                                                              ("max_hp", target.max_hp.clone())]);
+            self.target = None;
+            return Ok(Some("look".into()));
+        }
         if !self.rockets_firing() {
             self.add_count(&format!("{what}s"));
             self.decide(&format!("{what}_down"), vec![]);
