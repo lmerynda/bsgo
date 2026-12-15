@@ -339,6 +339,10 @@ pub struct MiningOptions {
     pub transit_range: f64,
     pub clear_wait: f64,
     pub scan_reach: f64,
+    /// Rocks to scan at a spot before one is chosen: passes scan their whole view, the ship
+    /// turns for more, and the wanted rock with the most wanted ones around it goes first.
+    /// 0: a pass ends on the first wanted rock in range, which is mined at once.
+    pub survey: i64,
     pub world: Arc<dyn World>,
 }
 
@@ -359,7 +363,7 @@ impl MiningOptions {
             laser_slots: Vec::new(), read_slots: None, rock_seconds: 180., brake_at: None, scan_while_mining: true,
             scan_every: 20., galaxy_look: true, map_settle: 2.5, max_reaims: 2, dry_seconds: 300., mend_seconds: 600.,
             move_on_distance: 2500., move_ons: 3, yellow_resumes: 3, cruise_speed: None, beacon_jumps: 20,
-            jump_seconds: 45., dialog_seconds: 600., transit_range: 10000., clear_wait: 60., scan_reach: 4000.,
+            jump_seconds: 45., dialog_seconds: 600., transit_range: 10000., clear_wait: 60., scan_reach: 4000., survey: 0,
             world: Arc::new(Live),
         }
     }
@@ -586,6 +590,8 @@ impl FarRow {
 struct Spot {
     turns: i64,
     scanned: i64,
+    /// Rocks a scan was sent to here (verified or not): the survey's count.
+    surveyed: i64,
     first: Option<Vec<u8>>,
     turning: bool,
     dark_turns: i64,
@@ -599,6 +605,7 @@ impl Spot {
     /// `spot.update(turns=0, scanned=0, first=None, turning=True, dark_turns=0, pitches=0, skip=[])`.
     fn reset(&mut self) {
         (self.turns, self.scanned, self.first, self.turning, self.dark_turns, self.pitches) = (0, 0, None, true, 0, 0);
+        self.surveyed = 0;
         self.skip.clear();
     }
 }
@@ -729,6 +736,7 @@ struct Limits {
     roam_moves: i64,
     turn_views: i64,
     turn_settle: f64,
+    survey: i64,
     lost_seconds: f64,
     yield_delay: f64,
     focus_wait: f64,
@@ -1637,6 +1645,14 @@ impl Mining {
                 rows.insert(0, Row { x: px, y: py, resource: prefer.get("resource").cloned().unwrap_or(Value::Null), box_: Value::Null });
             }
         }
+        if self.l.survey > 0 && self.prefer.is_none() {
+            // After a survey, the wanted rock with the most wanted ones near it on screen first: the
+            // lasers then have the next rocks in reach.
+            let near = |a: &Row| rows.iter().filter(|b| (a.x - b.x).powi(2) + (a.y - b.y).powi(2) < (400.0 * unit).powi(2)).count();
+            let mut ranked: Vec<(usize, Row)> = rows.iter().map(|row| (near(row), row.clone())).collect();
+            ranked.sort_by(|a, b| b.0.cmp(&a.0));
+            rows = ranked.into_iter().map(|(_, row)| row).collect();
+        }
         // One in firing range is taken at once; a farther one only once no other in view is nearer
         // (fewer and shorter flights: live in Hatir, flights 1.7-2 km long rammed rocks on the way).
         let mut nearest: Option<Target> = None;
@@ -2501,6 +2517,8 @@ impl Mining {
         self.spot.far = far.iter().filter(|row| truthy(&row.get("point").cloned()))
             .map(|row| FarRow { point: point_of(&row["point"]).unwrap_or((0, 0)), distance: row["distance"].clone(), around: 0 }).collect();
         self.spot.scanned += rows.iter().filter(|row| ["scan_color_observed", "already_scanned"].contains(&status(row).as_str())).count() as i64;
+        self.spot.surveyed += rows.iter().filter(|row| ["scan_color_observed", "already_scanned", "scan_sent_result_unverified"]
+            .contains(&status(row).as_str())).count() as i64;
         let found = rows.iter().filter(|row| status(row) == "scan_color_observed").count();
         let far = far.len();
         self.decide("scanned", vec![("found", json!(found)), ("far", json!(far))]);
@@ -2947,9 +2965,10 @@ impl Mining {
             }
             self.publish("scanning", Vec::new());
             // A wanted rock scanned in firing range ends the pass: mine it now, scan the rest later.
-            let (resources, fire_from) = (self.resources.clone(), self.l.fire_from);
+            // A survey scans the whole view instead.
+            let (resources, fire_from, survey) = (self.resources.clone(), self.l.fire_from, self.l.survey > 0);
             let stop_when = move |row: &Value| {
-                row.get("resource").and_then(Value::as_str).is_some_and(|r| resources.iter().any(|n| n == r))
+                !survey && row.get("resource").and_then(Value::as_str).is_some_and(|r| resources.iter().any(|n| n == r))
                     && distance_or_far(row) <= fire_from
             };
             let outcome = self.scan_pass(Box::new(stop_when), Vec::new())?;
@@ -2977,6 +2996,15 @@ impl Mining {
             *rescanned = true;
             if reason == json!("cancel_requested") {
                 return Ok(Flow::Break);
+            }
+            if self.l.survey > 0 && self.spot.surveyed < self.l.survey && self.spot.turning && self.spot.turns < self.l.turn_views {
+                // The survey goes on in the next view: choose once enough rocks here are scanned.
+                self.decide("surveying", vec![("surveyed", json!(self.spot.surveyed)), ("of", json!(self.l.survey))]);
+                if self.turn(Toward::Turn, false)? {
+                    *rescanned = false;
+                    return Ok(Flow::Continue);
+                }
+                self.spot.turning = false;
             }
             // Far rocks in this view, nothing wanted found, no rock for half the dry time:
             // fly there now, while the pass's points still match the view (a turn makes
@@ -3045,6 +3073,7 @@ enum Flow {
 }
 
 /// A scanned rock's row to click: from scanned_rocks, or a pass's point.
+#[derive(Clone)]
 struct Row {
     x: f64,
     y: f64,
@@ -3180,7 +3209,7 @@ pub fn run_mining(output: &Path, mut options: MiningOptions) -> Result<Map<Strin
                          ("weapons_left_on", json!(false)), ("unverified", json!(["cargo", "flight_corridor"]))] {
         result.insert(key.into(), value);
     }
-    let limits = obj(vec![("resources", json!(resources)), ("fire_on", float(o.fire_on)), ("stop_at", float(o.stop_at)),
+    let limits = obj(vec![("resources", json!(resources)), ("survey", json!(o.survey)), ("fire_on", float(o.fire_on)), ("stop_at", float(o.stop_at)),
                           ("max_target_distance", float(o.max_target_distance)), ("roam_distance", float(o.roam_distance)),
                           ("turn_views", json!(o.turn_views)), ("laser_slots", json!(laser_slots)),
                           ("brake_at", o.brake_at.map_or(Value::Null, float))]);
@@ -3197,7 +3226,7 @@ pub fn run_mining(output: &Path, mut options: MiningOptions) -> Result<Map<Strin
         max_reaims: o.max_reaims, dry_seconds: o.dry_seconds, mend_seconds: o.mend_seconds, move_on_distance: o.move_on_distance,
         move_ons: o.move_ons, yellow_resumes: o.yellow_resumes, cruise_speed: o.cruise_speed, beacon_jumps: o.beacon_jumps,
         jump_seconds: o.jump_seconds, dialog_seconds: o.dialog_seconds, transit_range: o.transit_range, clear_wait: o.clear_wait,
-        scan_reach: o.scan_reach,
+        scan_reach: o.scan_reach, survey: o.survey,
     };
     let factory = std::mem::replace(&mut options.dispatcher_factory,
                                     Box::new(|_, _| Err(Exception::runtime("dispatcher_factory_taken"))));

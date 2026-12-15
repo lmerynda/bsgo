@@ -586,6 +586,7 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
             (options.scope, options.weapons_state, options.moving_state) = (self.scope.clone(), Some(guns), Some(moving));
             (options.fire_from, options.fire_on, options.stop_at) = (mine_fire_from(), mine_fire_on(), mine_stop_at());
             options.laser_slots = MINE_LASER_SLOTS.to_vec();
+            options.survey = args.assessment.get("survey").and_then(Value::as_i64).unwrap_or(0);
             (options.brake_at, options.cruise_speed) = (Some(1000.0), Some(15.0));
             options.focused = self.focused();
             return run_mining(&output, options).map(Value::Object);

@@ -1034,6 +1034,14 @@ impl ManualAssistController {
                 None => rejection = rejection.or(Some("mining_resources_required".into())),
                 Some(resources) => assessment = [("resources".to_string(), Value::Array(resources))].into_iter().collect(),
             }
+            // How many rocks to scan at a spot before choosing one (none: mine the first wanted).
+            match get("survey").cloned().unwrap_or(Value::Null) {
+                Value::Null => {}
+                Value::Number(n) if n.as_i64().is_some_and(|n| (1..=100).contains(&n)) => {
+                    assessment.insert("survey".into(), Value::Number(n));
+                }
+                _ => rejection = rejection.or(Some("survey_invalid".into())),
+            }
         }
         if name == "ship_change" {
             let chosen = get("ship").cloned().unwrap_or(Value::Null);

@@ -176,6 +176,8 @@ pub struct Start {
     pub targets: Option<Vec<String>>,
     pub prey: Option<String>,
     pub max_hp: Option<i64>,
+    /// Auto-mine: scan this many rocks at a spot before choosing one (0 or none: mine the first).
+    pub survey: Option<i64>,
     pub ship: Option<String>,
     pub sector: Option<String>,
     pub steps: Option<Value>,
@@ -191,7 +193,7 @@ impl Start {
         let list = |key: &str| request.get(key).and_then(Value::as_array)
             .map(|items| items.iter().map(pyjson::py_str).collect::<Vec<_>>());
         Start { resources: list("resources"), targets: list("targets"), prey: text("prey"),
-                max_hp: request.get("max_hp").and_then(Value::as_i64), ship: text("ship"), sector: text("sector"),
+                max_hp: request.get("max_hp").and_then(Value::as_i64), survey: request.get("survey").and_then(Value::as_i64), ship: text("ship"), sector: text("sector"),
                 steps: request.get("steps").cloned().filter(|v| !v.is_null()), ops: request.get("ops").cloned().filter(|v| !v.is_null()),
                 stay: request.get("stay").is_some_and(truthy), undock: request.get("undock").is_some_and(truthy) }
     }
@@ -369,6 +371,9 @@ impl Wingman {
                 "auto_mine" => {
                     if let Some(resources) = args.resources.as_ref().filter(|r| !r.is_empty()) {
                         request = json!({"resources": resources});
+                    }
+                    if let Some(survey) = args.survey.filter(|n| *n > 0) {
+                        request["survey"] = json!(survey);
                     }
                 }
                 "spectris_farm" => {
@@ -552,7 +557,7 @@ struct Args {
     flags: std::collections::HashSet<String>,
 }
 
-const VALUED: [&str; 14] = ["--port", "--wait", "--resources", "--targets", "--prey", "--max-hp", "--ship", "--steps", "--ops",
+const VALUED: [&str; 15] = ["--port", "--wait", "--resources", "--targets", "--prey", "--max-hp", "--survey", "--ship", "--steps", "--ops",
                             "--sector", "--last", "--run", "--file", "--note"];
 const MANY: [&str; 3] = ["--resources", "--targets", "--crop"];
 
@@ -762,6 +767,8 @@ fn start_command(w: &Wingman, args: &Args) -> Outcome {
         targets: list("--targets", &["Platforms", "Drones"])?,
         prey: choice(option("--prey"), "--prey", &["yellow", "blue", "both"]).map_err(Ok)?,
         max_hp: option("--max-hp").map(|v| v.parse::<i64>().map_err(|_| Ok(format!("argument --max-hp: invalid int value: '{v}'"))))
+            .transpose()?,
+        survey: option("--survey").map(|v| v.parse::<i64>().map_err(|_| Ok(format!("argument --survey: invalid int value: '{v}'"))))
             .transpose()?,
         ship: choice(option("--ship"), "--ship", &["Hel", "Jormung", "Nidhogg"]).map_err(Ok)?,
         sector: option("--sector").cloned(),
