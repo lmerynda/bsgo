@@ -127,6 +127,14 @@ fn a_ram_line_over_a_lit_rock_is_a_ram() {
 }
 
 #[test]
+fn a_ram_line_over_the_chat_frame_is_a_ram() {
+    // Live 2026-12-15 in Hatir, HUD 1.0: the input box's red frame under the newest line.
+    let mut image = RgbImage::new(2560, 1440);
+    pil::paste(&mut image, &data("ram-asteroid-2467-over-the-chat-frame-2560.png"), 0, 880);
+    assert!(rammed(&image, Some(1.0)));
+}
+
+#[test]
 fn a_ram_line_under_a_newer_red_line_or_no_log_is_not() {
     // The newer red line is damage taken from something else: the same line, its first word gone.
     let log = data("ram-asteroid-2462-2560.png");
