@@ -610,6 +610,8 @@ struct Guard {
     drain: VecDeque<(f64, Value)>,
     looked: f64,
     enemies: Vec<Marker>,
+    /// The newest image the threat look read, kept as the evidence of a stop it did not see.
+    seen: Option<RgbImage>,
 }
 
 /// What the delivery gate (`allowed`) reads, shared with the dispatcher's thread.
@@ -960,6 +962,7 @@ impl Mining {
                 self.guard.drain.pop_front();
             }
             if max_value(&self.guard.drain).as_f64().unwrap_or(0.0) - hull > self.l.hull_drain {
+                self.keep_seen("attack-drain");
                 return Err(Fault::Threat(Threat { reason: "under_attack".into(), marker: None }));
             }
         }
@@ -984,6 +987,7 @@ impl Mining {
                             || stopped && m.distance <= seen.distance - 50)
                 })).cloned().collect();
                 self.guard.enemies = markers.clone();
+                self.guard.seen = Some(image.clone());
                 if !again.is_empty() {
                     markers = again;
                     self.keep_threat_frame(&image, &markers);
@@ -1005,13 +1009,21 @@ impl Mining {
             return false;
         }
         let scale = hud_scale(Some(snapshot));
+        let mut last = None;
         for _ in 0..3 {
             let image = self.frame().ok().flatten();
-            if let Some(image) = image
-                && self.world.rammed(&image, scale_or(scale, &image)) {
-                return true;
+            if let Some(image) = image {
+                if self.world.rammed(&image, scale_or(scale, &image)) {
+                    return true;
+                }
+                last = Some(image);
             }
             self.sleep(0.3);
+        }
+        // The frame the hull drop was judged an attack on: live 2026-12-15, two such stops (one a
+        // rock hit the log reader missed) left nothing to tell which it was. Evidence only.
+        if let Some(image) = last {
+            let _ = image.save(self.diagnostic.directory.join("attack.png"));
         }
         false
     }
@@ -1163,6 +1175,13 @@ impl Mining {
         }
     }
 
+    /// The threat look's newest image, saved as `name`.png: evidence only, no capture of its own.
+    fn keep_seen(&self, name: &str) {
+        if let Some(image) = &self.guard.seen {
+            let _ = image.save(self.diagnostic.directory.join(format!("{name}.png")));
+        }
+    }
+
     /// The one image a threat stop was judged on, with the labels found, beside the run's
     /// report: the only frame a run keeps. Live, a stop on a player at 673 m left nothing
     /// to tell a hostile from a friendly ship passing.
@@ -1198,6 +1217,10 @@ impl Mining {
     /// click ended the run. False on a stop, or when the hull does not come back in `mend_seconds`.
     fn mend(&mut self) -> R<bool> {
         let hull = field(self.latest().as_deref(), "hull_current");
+        if hull.is_none() {
+            // Live 2026-12-14 and -15: both ships lost mended with no hull read, and nothing said why.
+            self.keep_seen("hull-unread");
+        }
         self.decide("mending", vec![("hull", opt(hull))]);
         let until = self.monotonic() + self.l.mend_seconds;
         while !self.canceled() && self.monotonic() < until {
@@ -3190,7 +3213,7 @@ pub fn run_mining(output: &Path, mut options: MiningOptions) -> Result<Map<Strin
         diagnostic: diagnostic.clone(), backend: backend.clone(), dispatcher: None, rewards, gate, weapons_state, moving_state,
         resources: resources.clone(), laser_slots, mined: IndexMap::new(), skipped: IndexMap::new(), yields: IndexMap::new(), result,
         entries: Vec::new(), tried: Vec::new(),
-        guard: Guard { on: true, hull: VecDeque::new(), drain: VecDeque::new(), looked: 0., enemies: Vec::new() },
+        guard: Guard { on: true, hull: VecDeque::new(), drain: VecDeque::new(), looked: 0., enemies: Vec::new(), seen: None },
         clicks: VecDeque::new(), speeds: VecDeque::new(), kept: HashMap::new(), docked_looked: 0., prefer: None,
         spot: Spot { turning: true, ..Spot::default() }, passed: Vec::new(), decisions: VecDeque::new(), current: Value::Null,
         shown: None, rocks: Vec::new(), bumped: false, no_card: 0, jumps: 0, jumped_with: 0, transits: 0, transited_with: 0,
