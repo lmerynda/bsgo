@@ -413,17 +413,15 @@ static RAM_WORD: LazyLock<Shape> = LazyLock::new(|| Shape::from_plane(&gray(&dat
 /// you" is a collision, not an attack. Live in Hatir, an approach braked at 998 m at 30 m/s
 /// hit a rock for 2462 and the run retreated, at full throttle, through the field.
 /// Damage taken is red, an attacker's too, so a newer red line means the hit was not the
-/// rock. Lines in other colours under it say nothing: live 2026-12-15, a rock hit the ship
+/// rock (a red nebula's patch is no word: the run stops as before). Lines in other colours
+/// under it say nothing: live 2026-12-15, a rock hit the ship
 /// for 2290 while it mined and scanned in place, three "You deal" and four scan lines came in
 /// before the hull was read, and the run ended as under attack.
 pub fn rammed(image: &RgbImage, scale: Option<f64>) -> bool {
-    let crop = log_crop(image, scale);
-    let (ink, _) = ink(&crop);
-    let red = red(&crop);
-    let either = ink.or(&red);
-    let newest_red = lines(&either, 12).into_iter().rev()
-        .find(|&(top, bottom)| red.rows(top, bottom).count() as f64 >= 0.6 * either.rows(top, bottom).count() as f64);
-    let Some((top, bottom)) = newest_red else { return false };
+    let red = red(&log_crop(image, scale));
+    // Lines are found on the red pixels alone: over a lit rock the log's rows of all colours run
+    // together into one band too tall for a line (live 2026-12-15, "Asteroid deals 2741").
+    let Some(&(top, bottom)) = lines(&red, 12).last() else { return false };
     let words = words(&red, top, bottom);
     let shape = words.first().and_then(|w| word_shape(&red.slice(top, bottom, w[0].0, w[w.len() - 1].1)));
     shape.is_some_and(|s| RAM_WORD.difference(&s) <= WORD_MATCH)
