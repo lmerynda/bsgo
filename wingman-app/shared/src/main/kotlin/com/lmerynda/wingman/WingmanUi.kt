@@ -73,6 +73,8 @@ class Controller(
     val busy: Boolean,
     val farmTargets: Set<String>,
     val setFarmTargets: (Set<String>) -> Unit,
+    val mineMethod: MineMethod,
+    val setMineMethod: (MineMethod) -> Unit,
     val notify: (String) -> Unit,
     val run: (Command) -> Unit,
     val toggle: (Toggle, Mode) -> Unit,
@@ -92,6 +94,7 @@ fun WingmanApp(platform: Platform, initialOrigin: String, screen: Screen, onScre
     var panel by remember { mutableStateOf(Panel.EMPTY) }
     var settingsOpen by remember { mutableStateOf(false) }
     var farmTargets by remember { mutableStateOf(platform.stringSet("farm", FARM_TARGETS.toSet())) }
+    var mineMethod by remember { mutableStateOf(runCatching { MineMethod.valueOf(platform.string("mine-method", "FIRST_FOUND")) }.getOrDefault(MineMethod.FIRST_FOUND)) }
     var farmKind by remember { mutableStateOf(runCatching { Mode.valueOf(platform.string("farm-kind", "GEMINO")) }.getOrDefault(Mode.GEMINO)) }
     var dock by remember { mutableStateOf<Dock?>(null) }
     val scope = rememberCoroutineScope()
@@ -110,6 +113,8 @@ fun WingmanApp(platform: Platform, initialOrigin: String, screen: Screen, onScre
     val controller = Controller(
         panel = panel, busy = sender.busy, farmTargets = farmTargets,
         setFarmTargets = { farmTargets = it; platform.putStringSet("farm", it) },
+        mineMethod = mineMethod,
+        setMineMethod = { mineMethod = it; platform.putString("mine-method", it.name) },
         notify = { sender.notice = it },
         run = sender::run,
         toggle = { t, mode ->
@@ -117,7 +122,7 @@ fun WingmanApp(platform: Platform, initialOrigin: String, screen: Screen, onScre
             when {
                 ready.running -> sender.run(stopCommand(t.routine))
                 !ready.ok -> sender.notice = ready.why ?: ""
-                else -> startCommand(panel, t, mode, farmTargets)?.let { sender.run(it) } ?: run { sender.notice = "Waiting for a still view. Stop the ship." }
+                else -> startCommand(panel, t, mode, farmTargets, mineMethod)?.let { sender.run(it) } ?: run { sender.notice = "Waiting for a still view. Stop the ship." }
             }
         },
     )
@@ -231,6 +236,7 @@ private fun ScreenColumn(content: @Composable ColumnScope.() -> Unit) {
         verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MiningScreen(c: Controller) = ScreenColumn {
     ToggleRow(c, Toggle.SCAN_VIEW, Mode.MINING)
@@ -244,6 +250,15 @@ private fun MiningScreen(c: Controller) = ScreenColumn {
                 val chosen = if (r in c.panel.resources) c.panel.resources - r else c.panel.resources + r
                 if (chosen.isEmpty()) c.notify("Pick at least one resource to mine.") else c.run(resourcesCommand(chosen))
             })
+        }
+    }
+    Text("Auto-mine picks", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val methods = MineMethod.entries
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        methods.forEachIndexed { i, m ->
+            // A run keeps the method it started with: the choice applies to the next start.
+            SegmentedButton(selected = c.mineMethod == m, onClick = { c.setMineMethod(m) },
+                shape = SegmentedButtonDefaults.itemShape(i, methods.size)) { Text(m.label) }
         }
     }
     ShipCard(c.panel.ship)

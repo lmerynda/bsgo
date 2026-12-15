@@ -19,6 +19,13 @@ enum class Toggle(val routine: String, val label: String, val running: String, v
 }
 
 val MINE_RESOURCES = listOf("Tylium", "Water", "Titanium")
+
+/**
+ * How Auto-mine picks a rock, to compare by rocks per hour: mine the first wanted rock a scan
+ * finds, or scan `survey` rocks around first and go where the wanted ones are densest
+ * (`wingman start auto_mine --survey 25`). 0 is the first.
+ */
+enum class MineMethod(val label: String, val survey: Int) { FIRST_FOUND("First found", 0), SURVEY("Survey 25 first", 25) }
 val FARM_TARGETS = listOf("Platforms", "Drones")
 
 /** A tap, as one POST: path and body. */
@@ -50,9 +57,10 @@ private fun token(panel: Panel, toggle: Toggle) = when (toggle.token) {
     Toggle.Token.NONE -> null
 }
 
-fun startCommand(panel: Panel, toggle: Toggle, mode: Mode, farmTargets: Set<String>): Command? {
+fun startCommand(panel: Panel, toggle: Toggle, mode: Mode, farmTargets: Set<String>, method: MineMethod): Command? {
     val request = when (toggle) {
         Toggle.AUTO_MINE -> JSONObject().put("resources", JSONArray(MINE_RESOURCES.filter { it in panel.resources }))
+            .also { if (method.survey > 0) it.put("survey", method.survey) }
         Toggle.AUTO_FIGHT -> JSONObject()
         Toggle.FARM -> when (mode) {
             // Gemino farm is Spectris farm on blue (Colonial) NPCs of any HP.

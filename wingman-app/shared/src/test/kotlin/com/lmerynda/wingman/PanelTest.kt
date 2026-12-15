@@ -36,22 +36,30 @@ class PanelTest {
         val idle = Panel.parse(live.getJSONObject("startup"),
             live.getJSONObject("actions").put("ownership", JSONObject().put("owner", JSONObject.NULL)),
             live.getJSONObject("game"), live.getJSONObject("activity"))
-        val start = startCommand(idle, Toggle.SCAN_RUN, Mode.MINING, emptySet())!!.body
+        val start = startCommand(idle, Toggle.SCAN_RUN, Mode.MINING, emptySet(), MineMethod.FIRST_FOUND)!!.body
         assertEquals("visible", start.getJSONObject("request").getString("assessment_token"))
         val stale = Panel.parse(live.getJSONObject("startup"),
             live.getJSONObject("actions").put("server_monotonic", 1e12), live.getJSONObject("game"), live.getJSONObject("activity"))
         assertNull(stale.visibleToken)
-        assertNull(startCommand(stale, Toggle.SCAN_RUN, Mode.MINING, emptySet()))
+        assertNull(startCommand(stale, Toggle.SCAN_RUN, Mode.MINING, emptySet(), MineMethod.FIRST_FOUND))
     }
 
     @Test fun `each farm mode sends its own request`() {
-        val gemino = startCommand(panel, Toggle.FARM, Mode.GEMINO, emptySet())!!.body.getJSONObject("request")
+        val gemino = startCommand(panel, Toggle.FARM, Mode.GEMINO, emptySet(), MineMethod.FIRST_FOUND)!!.body.getJSONObject("request")
         assertEquals("blue", gemino.getString("prey"))
-        val bonamist = startCommand(panel, Toggle.FARM, Mode.BONAMIST, emptySet())!!.body.getJSONObject("request")
+        val bonamist = startCommand(panel, Toggle.FARM, Mode.BONAMIST, emptySet(), MineMethod.FIRST_FOUND)!!.body.getJSONObject("request")
         assertEquals(4250, bonamist.getInt("platform_hp"))
-        val spectris = startCommand(panel, Toggle.FARM, Mode.SPECTRIS, setOf("Drones"))!!.body.getJSONObject("request")
+        val spectris = startCommand(panel, Toggle.FARM, Mode.SPECTRIS, setOf("Drones"), MineMethod.FIRST_FOUND)!!.body.getJSONObject("request")
         assertEquals("""["Drones"]""", spectris.getJSONArray("targets").toString())
         assertEquals("Pick what to fire at.", readiness(panel.copy(owner = null, routines = emptyMap()), Toggle.FARM, Mode.SPECTRIS, emptySet()).why)
+    }
+
+    @Test fun `auto-mine sends a survey only when surveying first`() {
+        val first = startCommand(panel, Toggle.AUTO_MINE, Mode.MINING, emptySet(), MineMethod.FIRST_FOUND)!!.body.getJSONObject("request")
+        assertFalse(first.has("survey"))
+        val survey = startCommand(panel, Toggle.AUTO_MINE, Mode.MINING, emptySet(), MineMethod.SURVEY)!!.body.getJSONObject("request")
+        assertEquals(25, survey.getInt("survey"))
+        assertEquals(first.getJSONArray("resources").toString(), survey.getJSONArray("resources").toString())
     }
 
     @Test fun `no answer reads plainly`() {
