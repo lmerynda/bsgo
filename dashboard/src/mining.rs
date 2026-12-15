@@ -2890,7 +2890,12 @@ impl Mining {
         self.publish("choosing", Vec::new());
         self.refresh_resources();
         self.ensure_tab();
-        let Some(target) = self.pick_target()? else {
+        // A survey with views left scans this one before it picks: live 2026-12-15, after its
+        // first turn rocks tinted earlier were in view and it engaged at 13 of 25.
+        let surveying = self.l.survey > 0 && self.spot.surveyed < self.l.survey && self.spot.turning
+            && self.spot.turns < self.l.turn_views && !*rescanned;
+        let picked = if surveying { None } else { self.pick_target()? };
+        let Some(target) = picked else {
             let now = self.monotonic();
             if now - self.last_rock > self.l.dry_seconds {
                 // The user: when we run out of asteroids, jump to the beacon (they reset); with
