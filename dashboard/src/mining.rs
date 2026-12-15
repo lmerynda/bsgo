@@ -1157,6 +1157,7 @@ impl Mining {
                     if !self.in_range(self.world.enemy_markers(&image, scale_or(scale, &image))).is_empty() {
                         calm = self.monotonic();
                     }
+                    self.guard.seen = Some(image);
                 }
             }
             if self.monotonic() - calm >= self.l.retreat_calm && travelled >= need {
@@ -1165,6 +1166,11 @@ impl Mining {
             self.publish("retreating", vec![("hull", opt(hull.clone())), ("travelled_m", json!(round_int(travelled)))]);
         }
         let seconds = round_int(self.monotonic() - started);
+        if travelled < 100.0 {
+            // Live 2026-12-15 a retreat from a Revenant recorded 0 m in 61 s and left no frame
+            // to tell an unread speed from a ship that never flew.
+            self.keep_seen("retreat-still");
+        }
         self.decide("retreated", vec![("seconds", json!(seconds)), ("hull", opt(hull)), ("travelled_m", json!(round_int(travelled)))]);
         Ok(())
     }
