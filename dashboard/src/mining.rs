@@ -921,6 +921,15 @@ impl Mining {
         Ok(())
     }
 
+    /// The speeds read in the last 3 s fall: the ship is slowing.
+    fn slowing(&self) -> bool {
+        let now = self.world.time();
+        let recent: Vec<f64> = self.speeds.iter()
+            .filter(|row| row["at"].as_f64().is_some_and(|at| now - at <= 3.0))
+            .filter_map(|row| row["speed"].as_f64()).collect();
+        recent.len() >= 2 && recent.windows(2).all(|pair| pair[1] < pair[0])
+    }
+
     fn note_speed(&mut self, speed: &Option<Value>) {
         if let Some(value) = num(speed) {
             let last = self.speeds.back().and_then(|row| row["speed"].as_f64());
@@ -1495,12 +1504,23 @@ impl Mining {
         }
         let mut pressed = self.press("PageDown")?;
         let mut at = pressed;
-        let (deadline, mut zero) = (self.monotonic() + self.l.stop_timeout, 0);
+        let (mut deadline, mut zero) = (self.monotonic() + self.l.stop_timeout, 0);
+        let last_chance = deadline + self.l.stop_timeout;
         // (distance, since): live 2026-12-08 in Hatir the speed sat over a bright planetoid and
         // did not read for a minute after braking; the run ended stop_not_observed. With the
         // speed unread, a distance to the selected rock that holds for 3 s is a stop.
         let mut held: Option<(f64, f64)> = None;
-        while self.monotonic() < deadline {
+        loop {
+            if self.monotonic() >= deadline {
+                // A stop still under way is waited out (live 2026-12-16 in Hatir: after a turn's
+                // right-click the speed fell 17.2 to 10.8 m/s in the last 3 s of the 30 and was 0
+                // 13 s later; the run ended stop_not_observed).
+                if self.monotonic() < last_chance && self.slowing() {
+                    deadline = self.monotonic() + 3.0;
+                } else {
+                    break;
+                }
+            }
             let snapshot = self.fresh(at, 2.0)?;
             if self.monotonic() - pressed >= 4.0 {
                 // PageDown again while no stop shows (nothing when the throttle is already at idle):
