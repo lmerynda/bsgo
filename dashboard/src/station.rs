@@ -107,7 +107,67 @@ pub fn command_offered(image: Option<&RgbImage>, scale: Option<f64>) -> bool {
 }
 
 pub fn scale_of(image: &RgbImage, scale: Option<f64>) -> f64 {
-    scale.filter(|s| *s != 0.0).unwrap_or(image.height() as f64 / 1665.0)
+    let rule = image.height() as f64 / 1665.0;
+    // The bar measured within 2% of the height rule is HUD 1.0, where the rule was calibrated.
+    scale.filter(|s| *s != 0.0)
+        .or_else(|| bar_scale(image).filter(|measured| (measured / rule - 1.0).abs() > 0.02))
+        .unwrap_or(rule)
+}
+
+/// The docked bar's button pitch in HUD units: separators 285 px apart at 0.8649 (2560 x 1440,
+/// HUD 1.0).
+const BUTTON_PITCH: f64 = 285.0 / (1440.0 / 1665.0);
+
+/// The station scale off the docked button bar: the spacing of the thin separators between its
+/// red button faces, on the lowest row that shows two or more of them evenly spaced, over
+/// BUTTON_PITCH; None with no bar (in flight, or a window over it). Live 2026-12-16 on 1440 at
+/// HUD 0.72 the bar was 0.73 as wide as the height rule put it: the HANGAR click fell beside
+/// the button and ship_change ended hangar_not_opened. Separators, not face widths: an open
+/// window lights or covers the outer faces.
+pub fn bar_scale(image: &RgbImage) -> Option<f64> {
+    let (width, height) = (image.width(), image.height());
+    let red = |x: u32, y: u32| {
+        let p = image.get_pixel(x, y);
+        p[0] > 90 && p[0] as f64 > 2.2 * p[1] as f64 && p[0] as f64 > 2.2 * p[2] as f64
+    };
+    // A face is a twentieth of the frame or more (a ninth at HUD 1.0); in flight smaller red
+    // shapes line up near the bottom.
+    let shortest = (0.05 * width as f64) as u32;
+    let thin = (0.004 * width as f64).max(3.0) as u32;
+    for y in (height - height / 8..height).rev() {
+        let mut faces: Vec<(u32, u32)> = Vec::new();
+        let mut x = 0;
+        while x < width {
+            if !red(x, y) {
+                x += 1;
+                continue;
+            }
+            let left = x;
+            while x < width && red(x, y) {
+                x += 1;
+            }
+            if x - left >= shortest {
+                faces.push((left, x));
+            }
+        }
+        // Separators of the bar: a thin gap between two faces, each face under a button's width
+        // (a seventh of the frame: 0.11 at HUD 1.0).
+        let widest = width / 7;
+        let separators: Vec<f64> = faces.windows(2)
+            .filter(|pair| pair[1].0 - pair[0].1 <= thin && pair.iter().all(|(l, r)| r - l <= widest))
+            .map(|pair| (pair[0].1 + pair[1].0) as f64 / 2.0).collect();
+        if separators.len() < 2 {
+            continue;
+        }
+        let pitches: Vec<f64> = separators.windows(2).map(|pair| pair[1] - pair[0]).collect();
+        let (low, high) = pitches.iter().fold((f64::MAX, 0f64), |(l, h), p| (l.min(*p), h.max(*p)));
+        // Evenly spaced and one button apart.
+        if high > 1.1 * low || low < shortest as f64 || high > widest as f64 * 1.1 {
+            continue;
+        }
+        return Some(pitches.iter().sum::<f64>() / pitches.len() as f64 / BUTTON_PITCH);
+    }
+    None
 }
 
 /// `place` (HUD units from `anchor`) as a pixel.
