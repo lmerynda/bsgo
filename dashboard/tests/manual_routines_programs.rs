@@ -295,7 +295,7 @@ fn auto_mine_runs_run_mining_with_the_assessment_and_the_mining_loadout() {
     assert_eq!(result["resources_enabled"], json!(["Water"]));
     // Python's keyword arguments: loadout's mining ranges and laser slots, brake at 1 km.
     let limits = &result["loop"]["limits"];
-    assert_eq!((&limits["fire_on"], &limits["stop_at"], &limits["brake_at"]), (&json!(717.8), &json!(506.7), &json!(1000.0)));
+    assert_eq!((&limits["fire_on"], &limits["stop_at"], &limits["brake_at"]), (&json!(844.4), &json!(717.8), &json!(1000.0)));
     assert_eq!(limits["laser_slots"], json!([2, 3, 4, 5, 6, 7]));
     assert_eq!(result["shutdown"]["input_idle"], json!(true));
     assert!(!lock(&made).is_empty(), "the gated dispatcher was made");

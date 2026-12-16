@@ -14,26 +14,26 @@ pub const MINE_LASER_SLOTS: [u8; 6] = [2, 3, 4, 5, 6, 7];
 pub const MINE_REACH: f64 = 1595.0;
 pub const MINE_OPTIMAL: f64 = 844.44;
 
-/// Fire from where the ship is up to 85% of the lasers' reach.
+/// The user (2026-12-16): mine from the lasers' optimal range, about 850 m; past it they were
+/// firing from 1.1-1.35 km. Fire from where the ship is up to the optimal range...
 pub fn mine_fire_from() -> f64 {
-    round_to(0.85 * MINE_REACH, 1)
+    round_to(MINE_OPTIMAL, 1)
 }
 
-/// When a flight is needed, lasers on at 85% of the optimal range.
+/// ... a rock farther out is approached, lasers on at the optimal range...
 pub fn mine_fire_on() -> f64 {
-    round_to(0.85 * MINE_OPTIMAL, 1)
+    round_to(MINE_OPTIMAL, 1)
 }
 
-/// ... and the stop aimed at 60% of it.
+/// ... and the stop aimed at 85% of it, to end 720-850 m out.
 pub fn mine_stop_at() -> f64 {
-    round_to(0.6 * MINE_OPTIMAL, 1)
+    round_to(0.85 * MINE_OPTIMAL, 1)
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
-    fn derived_ranges_match_python() {
-        // MINE_FIRE_FROM, MINE_FIRE_ON, MINE_STOP_AT as Python computes them.
-        assert_eq!((super::mine_fire_from(), super::mine_fire_on(), super::mine_stop_at()), (1355.8, 717.8, 506.7));
+    fn mining_sits_at_the_optimal_range() {
+        assert_eq!((super::mine_fire_from(), super::mine_fire_on(), super::mine_stop_at()), (844.4, 844.4, 717.8));
     }
 }
