@@ -588,7 +588,9 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
             options.laser_slots = MINE_LASER_SLOTS.to_vec();
             options.survey = args.assessment.get("survey").and_then(Value::as_i64).unwrap_or(0);
             options.in_place = args.assessment.get("in_place") == Some(&Value::Bool(true));
-            (options.brake_at, options.cruise_speed) = (Some(1000.0), Some(15.0));
+            // Brake at the optimal range: at 15 m/s the ship coasts ~45 m and settles about 800 m
+            // out (at 1 km it settled at 985 m, live 2026-12-16).
+            (options.brake_at, options.cruise_speed) = (Some(mine_fire_from()), Some(15.0));
             options.focused = self.focused();
             return run_mining(&output, options).map(Value::Object);
         }
