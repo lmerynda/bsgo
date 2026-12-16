@@ -88,9 +88,11 @@ fn tokenless_routines_send_only_their_own_request() {
     wingman.start("travel", &Start { sector: Some("HATIR".into()), ..Start::default() }).unwrap();
     wingman.start("auto_mine", &Start::default()).unwrap();
     wingman.start("auto_mine", &Start { resources: Some(vec!["Water".into()]), ..Start::default() }).unwrap();
+    wingman.start("auto_mine", &Start { resources: Some(vec!["Water".into()]), in_place: true, ..Start::default() }).unwrap();
     let requests: Vec<Value> = seen.lock().unwrap().iter().filter(|r| r.0 == "POST").map(|r| r.2["request"].clone()).collect();
     assert_eq!(requests, [json!({"ship": "Hel", "undock": false}), json!({"dock": true, "undock": true}), json!({"sector": "HATIR"}),
-                          json!({}), json!({"resources": ["Water"]})]);
+                          json!({}), json!({"resources": ["Water"]}),
+                          json!({"resources": ["Water"], "in_place": true})]);
 }
 
 #[test]

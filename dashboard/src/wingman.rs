@@ -178,6 +178,8 @@ pub struct Start {
     pub max_hp: Option<i64>,
     /// Auto-mine: scan this many rocks at a spot before choosing one (0 or none: mine the first).
     pub survey: Option<i64>,
+    /// Auto-mine: stay where the ship is (no jumps or moves).
+    pub in_place: bool,
     pub ship: Option<String>,
     pub sector: Option<String>,
     pub steps: Option<Value>,
@@ -193,7 +195,8 @@ impl Start {
         let list = |key: &str| request.get(key).and_then(Value::as_array)
             .map(|items| items.iter().map(pyjson::py_str).collect::<Vec<_>>());
         Start { resources: list("resources"), targets: list("targets"), prey: text("prey"),
-                max_hp: request.get("max_hp").and_then(Value::as_i64), survey: request.get("survey").and_then(Value::as_i64), ship: text("ship"), sector: text("sector"),
+                max_hp: request.get("max_hp").and_then(Value::as_i64), survey: request.get("survey").and_then(Value::as_i64),
+                in_place: request.get("in_place").is_some_and(truthy), ship: text("ship"), sector: text("sector"),
                 steps: request.get("steps").cloned().filter(|v| !v.is_null()), ops: request.get("ops").cloned().filter(|v| !v.is_null()),
                 stay: request.get("stay").is_some_and(truthy), undock: request.get("undock").is_some_and(truthy) }
     }
@@ -374,6 +377,9 @@ impl Wingman {
                     }
                     if let Some(survey) = args.survey.filter(|n| *n > 0) {
                         request["survey"] = json!(survey);
+                    }
+                    if args.in_place {
+                        request["in_place"] = json!(true);
                     }
                 }
                 "spectris_farm" => {
@@ -583,7 +589,7 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
                 } else {
                     args.options.insert(name.to_string(), values);
                 }
-            } else if ["--why", "--stay-docked", "--undock"].contains(&name) {
+            } else if ["--why", "--stay-docked", "--undock", "--in-place"].contains(&name) {
                 args.flags.insert(name.to_string());
             } else {
                 return Err(format!("unrecognized arguments: {name}"));
@@ -774,6 +780,7 @@ fn start_command(w: &Wingman, args: &Args) -> Outcome {
         sector: option("--sector").cloned(),
         steps: option("--steps").map(|t| json_argument(t)).transpose().map_err(Err)?,
         ops: option("--ops").map(|t| json_argument(t)).transpose().map_err(Err)?,
+        in_place: args.flags.contains("--in-place"),
         stay: args.flags.contains("--stay-docked"),
         undock: args.flags.contains("--undock"),
     };

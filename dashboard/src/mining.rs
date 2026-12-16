@@ -343,6 +343,9 @@ pub struct MiningOptions {
     /// turns for more, and the wanted rock with the most wanted ones around it goes first.
     /// 0: a pass ends on the first wanted rock in range, which is mined at once.
     pub survey: i64,
+    /// Stay where the user put the ship: no beacon jumps, moves or long flights (only hops to
+    /// wanted rocks within the scanner's reach); a dry spot is waited out for respawns.
+    pub in_place: bool,
     pub world: Arc<dyn World>,
 }
 
@@ -364,7 +367,7 @@ impl MiningOptions {
             scan_every: 20., galaxy_look: true, map_settle: 2.5, max_reaims: 2, dry_seconds: 300., mend_seconds: 600.,
             move_on_distance: 2500., move_ons: 3, yellow_resumes: 3, cruise_speed: None, beacon_jumps: 20,
             jump_seconds: 45., dialog_seconds: 600., transit_range: 10000., clear_wait: 60., scan_reach: 4000., survey: 0,
-            world: Arc::new(Live),
+            in_place: false, world: Arc::new(Live),
         }
     }
 }
@@ -737,6 +740,7 @@ struct Limits {
     turn_views: i64,
     turn_settle: f64,
     survey: i64,
+    in_place: bool,
     lost_seconds: f64,
     yield_delay: f64,
     focus_wait: f64,
@@ -2263,6 +2267,19 @@ impl Mining {
         self.spot.reset();
     }
 
+    /// In place, nothing to mine here: wait for respawns, then look all around again.
+    fn wait_in_place(&mut self, rescanned: &mut bool, empty_moves: &mut i64) -> R<Flow> {
+        self.decide("waiting_in_place", vec![("seconds", json!(60))]);
+        self.publish("waiting_in_place", Vec::new());
+        self.stop_ship()?;
+        self.sleep(60.0);
+        self.check_threats()?;
+        self.reset_spot();
+        self.last_rock = self.monotonic();
+        (*rescanned, *empty_moves) = (false, 0);
+        Ok(Flow::Continue)
+    }
+
     /// The user: "when we run out of asteroids we should jump back to the same sector or
     /// beacon, that way they reset". Galaxy map (N), a click on the own sector, its card's
     /// Beacon row (free), the map closed; then the jump is waited out and the run mines on.
@@ -2901,6 +2918,9 @@ impl Mining {
                 // The user: when we run out of asteroids, jump to the beacon (they reset); with
                 // no beacon, move on in the sector.
                 self.decide("field_dry", vec![("minutes", float(round_to((now - self.last_rock) / 60.0, 1)))]);
+                if self.l.in_place {
+                    return self.wait_in_place(rescanned, empty_moves);
+                }
                 if self.transit(None)? || self.beacon_jump()? || self.move_on()? {
                     (*rescanned, *empty_moves) = (false, 0);
                     return Ok(Flow::Continue);
@@ -2924,6 +2944,9 @@ impl Mining {
                         return Ok(Flow::Continue);
                     }
                     self.spot.turning = false; // all around, or turning does not change the view here
+                }
+                if self.l.in_place {
+                    return self.wait_in_place(rescanned, empty_moves);
                 }
                 if *empty_moves >= self.l.roam_moves {
                     if self.transit(None)? || self.beacon_jump()? || self.move_on()? {
@@ -3020,7 +3043,7 @@ impl Mining {
             // Far rocks in this view, nothing wanted found, no rock for half the dry time:
             // fly there now, while the pass's points still match the view (a turn makes
             // them stale; live, the last views before a dry end showed none).
-            if (!self.spot.far.is_empty() || !self.spot.far_wanted.is_empty()) && self.prefer.is_none()
+            if !self.l.in_place && (!self.spot.far.is_empty() || !self.spot.far_wanted.is_empty()) && self.prefer.is_none()
                 && self.monotonic() - self.last_rock > self.l.dry_seconds / 2.0 && self.transit(None)? {
                 (*rescanned, *empty_moves) = (false, 0);
             }
@@ -3237,7 +3260,7 @@ pub fn run_mining(output: &Path, mut options: MiningOptions) -> Result<Map<Strin
         max_reaims: o.max_reaims, dry_seconds: o.dry_seconds, mend_seconds: o.mend_seconds, move_on_distance: o.move_on_distance,
         move_ons: o.move_ons, yellow_resumes: o.yellow_resumes, cruise_speed: o.cruise_speed, beacon_jumps: o.beacon_jumps,
         jump_seconds: o.jump_seconds, dialog_seconds: o.dialog_seconds, transit_range: o.transit_range, clear_wait: o.clear_wait,
-        scan_reach: o.scan_reach, survey: o.survey,
+        scan_reach: o.scan_reach, survey: o.survey, in_place: o.in_place,
     };
     let factory = std::mem::replace(&mut options.dispatcher_factory,
                                     Box::new(|_, _| Err(Exception::runtime("dispatcher_factory_taken"))));

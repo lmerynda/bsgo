@@ -1042,6 +1042,10 @@ impl ManualAssistController {
                 }
                 _ => rejection = rejection.or(Some("survey_invalid".into())),
             }
+            // Stay where the user put the ship (no jumps or moves; a dry spot waits for respawns).
+            if get("in_place") == Some(&json!(true)) {
+                assessment.insert("in_place".into(), json!(true));
+            }
         }
         if name == "ship_change" {
             let chosen = get("ship").cloned().unwrap_or(Value::Null);
