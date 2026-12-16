@@ -44,6 +44,17 @@ pub const OK: Point = (-81, 143); // CENTRE: the confirm dialog's Ok
 /// CENTRE: the chosen ship's name atop its description (a hover tooltip covers the one under the picture).
 pub const NAME_BOX: BoxHud = (-988, -541, -555, -506);
 pub const NAME_MATCH: f64 = 0.92; // live: the same name 1.0; "Advanced Spectre" against the Hel 0.77
+/// Below NAME_MATCH (a small HUD) the best slot is taken when it scores this and leads every
+/// other slot by NAME_LEAD (live 2026-12-16 at HUD 0.72: own names 0.71-0.81, others 0.64 at most).
+pub const NAME_BEST: f64 = 0.7;
+pub const NAME_LEAD: f64 = 0.1;
+
+/// The index of the clearly best score: at least NAME_BEST and NAME_LEAD above every other.
+pub fn clear_best(scores: &[f64]) -> Option<usize> {
+    let (index, best) = scores.iter().copied().enumerate().max_by(|a, b| a.1.total_cmp(&b.1))?;
+    let next = scores.iter().enumerate().filter(|(i, _)| *i != index).map(|(_, s)| *s).fold(f64::MIN, f64::max);
+    (best >= NAME_BEST && best - next >= NAME_LEAD).then_some(index)
+}
 /// CENTRE: the two thin red rails of the hangar description's scrollbar, its positive proof (live
 /// 2026-11-29: 0.67-0.73 red on every hangar frame, whichever ship is chosen; 0.0 on the Item Shop,
 /// an upgrade window and the station lobby).
@@ -294,11 +305,28 @@ pub fn rail_share(rgb: &RgbImage) -> f64 {
 /// How well the chosen ship's name matches `ship`'s learnt crop (-1..1); None unlearnt.
 pub fn name_score(image: &RgbImage, ship: &str, scale: Option<f64>, names: &Path) -> Option<f64> {
     let known = learnt(&names.join(format!("{}.png", ship.to_lowercase())))?;
-    let seen = name_crop(image, scale);
-    if (known.width, known.height) != (seen.width, seen.height) {
+    if (known.width, known.height) != ((NAME_BOX.2 - NAME_BOX.0) as usize, (NAME_BOX.3 - NAME_BOX.1) as usize) {
         return None;
     }
-    Some(correlation(&known, &seen).unwrap_or(0.0))
+    // The best fit a few pixels around the box: at a small HUD the name is a dozen pixels high
+    // and one pixel off the measured scale halves the correlation (live 2026-12-16 at HUD 0.72:
+    // "Advanced Hel" scored 0.43 against its own learnt crop and the ship change missed it).
+    let (left, top) = point(image, (NAME_BOX.0, NAME_BOX.1), Anchor::Centre, scale);
+    let (right, bottom) = point(image, (NAME_BOX.2, NAME_BOX.3), Anchor::Centre, scale);
+    let mut best = f64::MIN;
+    for dx in -3..=3 {
+        for dy in -2..=2 {
+            for grow in (-12..=12).step_by(2) {
+                // The learnt crop brought down to the frame's size: shrinking keeps the letters the
+                // game draws there, enlarging the frame's would blur them.
+                let (w, h) = ((right - left + grow).max(1), (bottom - top + grow * (bottom - top) / (right - left).max(1)).max(1));
+                let seen = channel_mean(&pil::crop(image, left + dx, top + dy, left + dx + w, top + dy + h));
+                let small = pil::resize(&known, seen.width, seen.height, Filter::Bicubic);
+                best = best.max(correlation(&small, &seen).unwrap_or(0.0));
+            }
+        }
+    }
+    Some(best)
 }
 
 pub fn learn_name(image: &RgbImage, ship: &str, scale: Option<f64>, names: &Path) -> std::io::Result<()> {

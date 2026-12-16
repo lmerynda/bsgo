@@ -410,9 +410,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.11761216074228287,
-    "Jormung": -0.02467343956232071,
-    "Nidhogg": -0.15187589824199677,
+    "Hel": -0.1155586838722229,
+    "Jormung": -0.016352282837033272,
+    "Nidhogg": -0.15401630103588104,
     "Surtur": null
    },
    "name_bright": 0.0,
@@ -602,9 +602,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.1157020777463913,
-    "Jormung": -0.02428402379155159,
-    "Nidhogg": -0.152500718832016,
+    "Hel": -0.11975675821304321,
+    "Jormung": -0.013469797559082508,
+    "Nidhogg": -0.1601322591304779,
     "Surtur": null
    },
    "name_bright": 0.0,
@@ -1562,9 +1562,9 @@
    "command_offered": false,
    "hangar_open": true,
    "names": {
-    "Hel": 0.19764962792396545,
-    "Jormung": 0.15518076717853546,
-    "Nidhogg": 0.4004753828048706,
+    "Hel": 0.3007858991622925,
+    "Jormung": 0.2469535917043686,
+    "Nidhogg": 0.42952632904052734,
     "Surtur": null
    },
    "name_bright": 0.03114483668756186,
@@ -1754,9 +1754,9 @@
    "command_offered": false,
    "hangar_open": true,
    "names": {
-    "Hel": 0.20514990389347076,
-    "Jormung": 0.16008396446704865,
-    "Nidhogg": 0.40877237915992737,
+    "Hel": 0.31744763255119324,
+    "Jormung": 0.26012668013572693,
+    "Nidhogg": 0.45741966366767883,
     "Surtur": null
    },
    "name_bright": 0.02929726162982514,
@@ -2330,9 +2330,9 @@
    "command_offered": false,
    "hangar_open": true,
    "names": {
-    "Hel": 0.23154057562351227,
-    "Jormung": 0.18449336290359497,
-    "Nidhogg": 0.4427349865436554,
+    "Hel": 0.2368038445711136,
+    "Jormung": 0.19196243584156036,
+    "Nidhogg": 0.5118446946144104,
     "Surtur": null
    },
    "name_bright": 0.029957109864731112,
@@ -2522,9 +2522,9 @@
    "command_offered": false,
    "hangar_open": true,
    "names": {
-    "Hel": 0.24540461599826813,
-    "Jormung": 0.19498901069164276,
-    "Nidhogg": 0.49091461300849915,
+    "Hel": 0.27250057458877563,
+    "Jormung": 0.22170907258987427,
+    "Nidhogg": 0.5281233191490173,
     "Surtur": null
    },
    "name_bright": 0.02837347410095678,
@@ -2714,9 +2714,9 @@
    "command_offered": false,
    "hangar_open": true,
    "names": {
-    "Hel": 0.7695075273513794,
-    "Jormung": 0.6767082214355469,
-    "Nidhogg": 0.23303525149822235,
+    "Hel": 0.7577778100967407,
+    "Jormung": 0.686711311340332,
+    "Nidhogg": 0.2484036535024643,
     "Surtur": null
    },
    "name_bright": 0.0767403497195645,
@@ -2906,9 +2906,9 @@
    "command_offered": false,
    "hangar_open": true,
    "names": {
-    "Hel": 0.7130702137947083,
-    "Jormung": 0.6195228695869446,
-    "Nidhogg": 0.24408359825611115,
+    "Hel": 0.7435958385467529,
+    "Jormung": 0.700541615486145,
+    "Nidhogg": 0.3005409836769104,
     "Surtur": null
    },
    "name_bright": 0.07040580666446718,
@@ -3098,9 +3098,9 @@
    "command_offered": true,
    "hangar_open": true,
    "names": {
-    "Hel": 1.0,
-    "Jormung": 0.6660212874412537,
-    "Nidhogg": 0.2877146601676941,
+    "Hel": 0.9893407225608826,
+    "Jormung": 0.658325731754303,
+    "Nidhogg": 0.3057848811149597,
     "Surtur": null
    },
    "name_bright": 0.056087099967007586,
@@ -3290,9 +3290,9 @@
    "command_offered": true,
    "hangar_open": true,
    "names": {
-    "Hel": 0.9128273129463196,
-    "Jormung": 0.6046419739723206,
-    "Nidhogg": 0.301382839679718,
+    "Hel": 0.9548704624176025,
+    "Jormung": 0.6509944796562195,
+    "Nidhogg": 0.3694711923599243,
     "Surtur": null
    },
    "name_bright": 0.04942263279445727,
@@ -3482,9 +3482,9 @@
    "command_offered": true,
    "hangar_open": true,
    "names": {
-    "Hel": 0.6660212874412537,
-    "Jormung": 1.0,
-    "Nidhogg": 0.23130278289318085,
+    "Hel": 0.6582689881324768,
+    "Jormung": 0.989589512348175,
+    "Nidhogg": 0.24838049709796906,
     "Surtur": null
    },
    "name_bright": 0.07806004618937644,
@@ -3674,9 +3674,9 @@
    "command_offered": true,
    "hangar_open": true,
    "names": {
-    "Hel": 0.6123090982437134,
-    "Jormung": 0.9197602868080139,
-    "Nidhogg": 0.24204327166080475,
+    "Hel": 0.6422485113143921,
+    "Jormung": 0.9361638426780701,
+    "Nidhogg": 0.30109071731567383,
     "Surtur": null
    },
    "name_bright": 0.07027383701748598,
@@ -3866,9 +3866,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.04252679646015167,
-    "Jormung": -0.014895050786435604,
-    "Nidhogg": -0.07998745143413544,
+    "Hel": -0.012869380414485931,
+    "Jormung": 0.06207675114274025,
+    "Nidhogg": -0.06730997562408447,
     "Surtur": null
    },
    "name_bright": 0.031474760805014844,
@@ -4058,9 +4058,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.044935960322618484,
-    "Jormung": -0.03019835613667965,
-    "Nidhogg": -0.08998024463653564,
+    "Hel": -0.008795334957540035,
+    "Jormung": 0.0717809721827507,
+    "Nidhogg": -0.07569762319326401,
     "Surtur": null
    },
    "name_bright": 0.03187066974595843,
@@ -4634,9 +4634,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.06449611485004425,
-    "Jormung": -0.009212429635226727,
-    "Nidhogg": -0.13656800985336304,
+    "Hel": -0.05573434755206108,
+    "Jormung": -0.002863982692360878,
+    "Nidhogg": -0.13688062131404877,
     "Surtur": null
    },
    "name_bright": 0.0,
@@ -4826,9 +4826,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.06579646468162537,
-    "Jormung": -0.010080015286803246,
-    "Nidhogg": -0.14184428751468658,
+    "Hel": -0.0576433390378952,
+    "Jormung": -0.0030813319608569145,
+    "Nidhogg": -0.1431901901960373,
     "Surtur": null
    },
    "name_bright": 0.0,
@@ -5018,9 +5018,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.042532049119472504,
-    "Jormung": -0.01493889931589365,
-    "Nidhogg": -0.07996387779712677,
+    "Hel": -0.012893013656139374,
+    "Jormung": 0.06205229461193085,
+    "Nidhogg": -0.06738985329866409,
     "Surtur": null
    },
    "name_bright": 0.031474760805014844,
@@ -5210,9 +5210,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.04488751292228699,
-    "Jormung": -0.030190300196409225,
-    "Nidhogg": -0.08995617926120758,
+    "Hel": -0.008819838985800743,
+    "Jormung": 0.07177335768938065,
+    "Nidhogg": -0.07577395439147949,
     "Surtur": null
    },
    "name_bright": 0.03180468492246783,
@@ -5402,9 +5402,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.04252679646015167,
-    "Jormung": -0.014895050786435604,
-    "Nidhogg": -0.07998745143413544,
+    "Hel": -0.012869380414485931,
+    "Jormung": 0.06207675114274025,
+    "Nidhogg": -0.06730997562408447,
     "Surtur": null
    },
    "name_bright": 0.031474760805014844,
@@ -5594,9 +5594,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.044935960322618484,
-    "Jormung": -0.03019835613667965,
-    "Nidhogg": -0.08998024463653564,
+    "Hel": -0.008795334957540035,
+    "Jormung": 0.0717809721827507,
+    "Nidhogg": -0.07569762319326401,
     "Surtur": null
    },
    "name_bright": 0.03187066974595843,
@@ -6170,9 +6170,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.0424160473048687,
-    "Jormung": -0.014792212285101414,
-    "Nidhogg": -0.07988499104976654,
+    "Hel": -0.012803081423044205,
+    "Jormung": 0.06213921308517456,
+    "Nidhogg": -0.0673137977719307,
     "Surtur": null
    },
    "name_bright": 0.031474760805014844,
@@ -6362,9 +6362,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.04479983448982239,
-    "Jormung": -0.030098462477326393,
-    "Nidhogg": -0.08988796174526215,
+    "Hel": -0.008728960528969765,
+    "Jormung": 0.07185124605894089,
+    "Nidhogg": -0.07570943981409073,
     "Surtur": null
    },
    "name_bright": 0.03187066974595843,
@@ -6938,9 +6938,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.11866448819637299,
-    "Jormung": -0.024798307567834854,
-    "Nidhogg": -0.15320777893066406,
+    "Hel": -0.11669375747442245,
+    "Jormung": -0.018382662907242775,
+    "Nidhogg": -0.15566042065620422,
     "Surtur": null
    },
    "name_bright": 0.0,
@@ -7130,9 +7130,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.11691831797361374,
-    "Jormung": -0.024183260276913643,
-    "Nidhogg": -0.154608353972435,
+    "Hel": -0.12050383538007736,
+    "Jormung": -0.01960662007331848,
+    "Nidhogg": -0.16274550557136536,
     "Surtur": null
    },
    "name_bright": 0.0,
@@ -7322,9 +7322,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.04801008477807045,
-    "Jormung": -0.02608700655400753,
-    "Nidhogg": -0.0773652195930481,
+    "Hel": -0.01989850215613842,
+    "Jormung": 0.04241876304149628,
+    "Nidhogg": -0.06688589602708817,
     "Surtur": null
    },
    "name_bright": 0.04473771032662487,
@@ -7514,9 +7514,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.05030142515897751,
-    "Jormung": -0.040465760976076126,
-    "Nidhogg": -0.0863877534866333,
+    "Hel": -0.01668631099164486,
+    "Jormung": 0.04960641637444496,
+    "Nidhogg": -0.07307640463113785,
     "Surtur": null
    },
    "name_bright": 0.0394589244473771,
@@ -7706,9 +7706,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.04131865128874779,
-    "Jormung": -0.014723521657288074,
-    "Nidhogg": -0.07659412175416946,
+    "Hel": -0.01037412229925394,
+    "Jormung": 0.06339611113071442,
+    "Nidhogg": -0.06533660739660263,
     "Surtur": null
    },
    "name_bright": 0.031474760805014844,
@@ -7898,9 +7898,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.0431608185172081,
-    "Jormung": -0.029629630967974663,
-    "Nidhogg": -0.08614090830087662,
+    "Hel": -0.005949276499450207,
+    "Jormung": 0.07303119450807571,
+    "Nidhogg": -0.07295682281255722,
     "Surtur": null
    },
    "name_bright": 0.03180468492246783,
@@ -8090,9 +8090,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.04801008477807045,
-    "Jormung": -0.02608700655400753,
-    "Nidhogg": -0.0773652195930481,
+    "Hel": -0.01989850215613842,
+    "Jormung": 0.04241876304149628,
+    "Nidhogg": -0.06688589602708817,
     "Surtur": null
    },
    "name_bright": 0.04473771032662487,
@@ -8282,9 +8282,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.05030142515897751,
-    "Jormung": -0.040465760976076126,
-    "Nidhogg": -0.0863877534866333,
+    "Hel": -0.01668631099164486,
+    "Jormung": 0.04960641637444496,
+    "Nidhogg": -0.07307640463113785,
     "Surtur": null
    },
    "name_bright": 0.0394589244473771,
@@ -8474,9 +8474,9 @@
    "command_offered": false,
    "hangar_open": true,
    "names": {
-    "Hel": 0.2877146601676941,
-    "Jormung": 0.23130278289318085,
-    "Nidhogg": 1.0,
+    "Hel": 0.30539289116859436,
+    "Jormung": 0.24731852114200592,
+    "Nidhogg": 0.9881812334060669,
     "Surtur": null
    },
    "name_bright": 0.035499835037941276,
@@ -8666,9 +8666,9 @@
    "command_offered": false,
    "hangar_open": true,
    "names": {
-    "Hel": 0.2818458676338196,
-    "Jormung": 0.2244688868522644,
-    "Nidhogg": 0.8960872888565063,
+    "Hel": 0.3741617798805237,
+    "Jormung": 0.3051600754261017,
+    "Nidhogg": 0.9521895051002502,
     "Surtur": null
    },
    "name_bright": 0.03352029033322336,
@@ -8858,9 +8858,9 @@
    "command_offered": false,
    "hangar_open": true,
    "names": {
-    "Hel": 0.9999421238899231,
-    "Jormung": 0.6666538119316101,
-    "Nidhogg": 0.28768351674079895,
+    "Hel": 0.9892484545707703,
+    "Jormung": 0.6588779091835022,
+    "Nidhogg": 0.3056625425815582,
     "Surtur": null
    },
    "name_bright": 0.056087099967007586,
@@ -9050,9 +9050,9 @@
    "command_offered": false,
    "hangar_open": true,
    "names": {
-    "Hel": 0.9127740859985352,
-    "Jormung": 0.6051432490348816,
-    "Nidhogg": 0.3012374937534332,
+    "Hel": 0.9548262357711792,
+    "Jormung": 0.6516137719154358,
+    "Nidhogg": 0.3690968155860901,
     "Surtur": null
    },
    "name_bright": 0.04942263279445727,
@@ -9242,9 +9242,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.11839300394058228,
-    "Jormung": -0.024814017117023468,
-    "Nidhogg": -0.15236897766590118,
+    "Hel": -0.11624927818775177,
+    "Jormung": -0.018353024497628212,
+    "Nidhogg": -0.15491029620170593,
     "Surtur": null
    },
    "name_bright": 0.0,
@@ -9434,9 +9434,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.11652816087007523,
-    "Jormung": -0.024112742394208908,
-    "Nidhogg": -0.1538202464580536,
+    "Hel": -0.1199004277586937,
+    "Jormung": -0.019750826060771942,
+    "Nidhogg": -0.1616266965866089,
     "Surtur": null
    },
    "name_bright": 0.0,
@@ -9626,9 +9626,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.04252679646015167,
-    "Jormung": -0.014895050786435604,
-    "Nidhogg": -0.07998745143413544,
+    "Hel": -0.012869380414485931,
+    "Jormung": 0.06207675114274025,
+    "Nidhogg": -0.06730997562408447,
     "Surtur": null
    },
    "name_bright": 0.031474760805014844,
@@ -9818,9 +9818,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.044935960322618484,
-    "Jormung": -0.03019835613667965,
-    "Nidhogg": -0.08998024463653564,
+    "Hel": -0.008795334957540035,
+    "Jormung": 0.0717809721827507,
+    "Nidhogg": -0.07569762319326401,
     "Surtur": null
    },
    "name_bright": 0.03187066974595843,
@@ -10010,9 +10010,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.11949373036623001,
-    "Jormung": -0.026044167578220367,
-    "Nidhogg": -0.1477876603603363,
+    "Hel": -0.11651908606290817,
+    "Jormung": -0.01956607587635517,
+    "Nidhogg": -0.14950929582118988,
     "Surtur": null
    },
    "name_bright": 0.0,
@@ -10207,9 +10207,9 @@
    "command_offered": false,
    "hangar_open": false,
    "names": {
-    "Hel": -0.1174766793847084,
-    "Jormung": -0.025279656052589417,
-    "Nidhogg": -0.14892801642417908,
+    "Hel": -0.11979103833436966,
+    "Jormung": -0.019031738862395287,
+    "Nidhogg": -0.15583328902721405,
     "Surtur": null
    },
    "name_bright": 0.0,

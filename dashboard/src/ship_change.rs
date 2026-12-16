@@ -319,6 +319,7 @@ impl ShipChange {
         let wanted = self.ship_name.clone().unwrap_or_default();
         let mut found = None;
         let mut scores: Vec<Value> = Vec::new();
+        let mut raw: Vec<f64> = Vec::new();
         for (index, slot) in slots.iter().enumerate() {
             if !station::hangar_open(Some(&ship.capture(30.0)?), scale) {
                 // Each click only on the hangar: a thumbnail's place is an UPGRADE button elsewhere.
@@ -332,16 +333,34 @@ impl ShipChange {
             let shown = ship.capture(30.0)?;
             let score = station::name_score(&shown, &wanted, scale, &self.options.names);
             scores.push(score.map_or(Value::Null, |s| crate::pyjson::float(round_to(s, 2))));
+            raw.push(score.unwrap_or(f64::MIN));
             self.keep(&shown, &format!("slot-{index:02}"));
             if score.is_some_and(|s| s >= station::NAME_MATCH) {
                 found = Some((index, shown));
                 break;
             }
         }
+        if found.is_none() {
+            // At a small HUD no name reaches NAME_MATCH: the wanted ship's slot is the one whose
+            // name fits it clearly best (live 2026-12-16 at HUD 0.72: the Hel 0.80, the next 0.64).
+            if let Some(index) = station::clear_best(&raw) {
+                if !station::hangar_open(Some(&ship.capture(30.0)?), scale) {
+                    let gone = ship.capture(30.0)?;
+                    self.keep(&gone, "hangar-gone");
+                    return Ok(self.fail("hangar_not_open", vec![("slot", json!(index))]));
+                }
+                let (x, y) = station::point(&image, slots[index], Anchor::Centre, scale);
+                ship.click(x, y, "hangar_ship", "left")?;
+                self.sleep(self.options.settle);
+                let shown = ship.capture(30.0)?;
+                self.keep(&shown, &format!("best-slot-{index:02}"));
+                found = Some((index, shown));
+            }
+        }
         let Some((index, shown)) = found else {
             return Ok(self.fail("ship_not_in_hangar", vec![("scores", Value::Array(scores))]));
         };
-        self.decide("ship_found", vec![("slot", json!(index)), ("score", scores.last().cloned().unwrap_or(Value::Null))]);
+        self.decide("ship_found", vec![("slot", json!(index)), ("score", scores[index].clone())]);
         if !station::command_offered(Some(&shown), scale) {
             // The ship flown now: DONE where COMMAND would be, and no confirm. Nothing to click.
             self.decide("ship_flown_now", Vec::new());

@@ -42,3 +42,33 @@ fn an_open_hangar_reads_open_at_a_small_hud() {
     assert!(hangar_open(Some(&frame), None));
     assert!(!hangar_open(Some(&bottom("station-bar-hud-072-2560.png")), None), "the bar alone is no hangar");
 }
+
+#[test]
+fn the_clearly_best_slot_is_taken_below_the_full_match() {
+    use bsgo::station::clear_best;
+    assert_eq!(clear_best(&[0.27, 0.57, 0.64, 0.80, 0.54]), Some(3));
+    assert_eq!(clear_best(&[0.27, 0.75, 0.70]), None, "no clear lead");
+    assert_eq!(clear_best(&[0.6, 0.65]), None, "too low");
+    assert_eq!(clear_best(&[0.8]), Some(0), "one slot leads nothing");
+    assert_eq!(clear_best(&[]), None);
+}
+
+#[test]
+fn a_small_hud_ship_name_fits_its_own_learnt_name_best() {
+    // Live 2026-12-16 at HUD 0.72 (bar scale 0.630): "Advanced Hel" scored 0.43 against its own
+    // learnt crop and the ship change clicked past it.
+    let frame = |name: &str| {
+        let part = bsgo::fixtures::image(&format!("dashboard/assets/data/{name}"));
+        let mut frame = RgbImage::new(2560, 1440);
+        bsgo::pil::paste(&mut frame, &part, 600, 340);
+        frame
+    };
+    let names = bsgo::station::names();
+    let score = |image: &RgbImage, ship: &str| bsgo::station::name_score(image, ship, Some(0.6304), &names).unwrap();
+    let hel = frame("hangar-name-hel-hud-072-2560-at-600-340.png");
+    let nidhogg = frame("hangar-name-nidhogg-hud-072-2560-at-600-340.png");
+    assert!(score(&hel, "Hel") >= bsgo::station::NAME_BEST, "{}", score(&hel, "Hel"));
+    assert!(score(&nidhogg, "Nidhogg") >= bsgo::station::NAME_BEST, "{}", score(&nidhogg, "Nidhogg"));
+    assert!(score(&hel, "Hel") - score(&nidhogg, "Hel") >= bsgo::station::NAME_LEAD);
+    assert!(score(&hel, "Nidhogg") < score(&hel, "Hel") && score(&nidhogg, "Hel") < score(&nidhogg, "Nidhogg"));
+}
