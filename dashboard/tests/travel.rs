@@ -164,7 +164,7 @@ fn hatir_out_of_range_is_reached_through_muninn_and_its_beacon() {
     assert_eq!(galaxy.jumps, [("51 BONAMIST", "MUNINN", "sector"), ("MUNINN", "HATIR", "beacon")]);
     let hops = result["hops"].as_array().unwrap();
     assert_eq!(hops.iter().map(|hop| hop["to"].as_str().unwrap()).collect::<Vec<_>>(), ["MUNINN", "HATIR"]);
-    assert_eq!(hops.last().unwrap()["read"], "H?IR");
+    assert_eq!(hops.last().unwrap()["read"], "HATIR");
     assert!(!galaxy.map_open, "the map closed behind each jump");
 }
 
