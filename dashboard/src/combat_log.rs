@@ -427,9 +427,32 @@ pub fn rammed(image: &RgbImage, scale: Option<f64>) -> bool {
             red.fill(row, row + 1, 0, width, false);
         }
     }
+    // Nor is the log box's red border at its left edge: red running down a column for over three
+    // line heights is no glyph (live 2026-12-15, the border kept every row inked, the log read
+    // as one band, "Asteroid deals 2801" went unread and a ram ended the run as under attack).
+    let (height, tall) = (red.height, 3 * 12);
+    for column in 0..width {
+        let mut start = None;
+        for row in 0..=height {
+            let inked = row < height && red.data[row * width + column];
+            match (inked, start) {
+                (true, None) => start = Some(row),
+                (false, Some(from)) => {
+                    if row - from > tall {
+                        red.fill(from, row, column, column + 1, false);
+                    }
+                    start = None;
+                }
+                _ => {}
+            }
+        }
+    }
     // Lines are found on the red pixels alone: over a lit rock the log's rows of all colours run
     // together into one band too tall for a line (live 2026-12-15, "Asteroid deals 2741").
-    let Some(&(top, bottom)) = lines(&red, 12).last() else { return false };
+    // A line is ink across the log: the chat box's frame under it shows as short red bits of
+    // line height at its left edge (live 2026-12-15, under "Asteroid deals 2801").
+    let wide = |&&(top, bottom): &&(usize, usize)| red.rows(top, bottom).any_columns().iter().filter(|c| **c).count() * 10 >= width;
+    let Some(&(top, bottom)) = lines(&red, 12).iter().filter(wide).last() else { return false };
     let words = words(&red, top, bottom);
     let shape = words.first().and_then(|w| word_shape(&red.slice(top, bottom, w[0].0, w[w.len() - 1].1)));
     shape.is_some_and(|s| RAM_WORD.difference(&s) <= WORD_MATCH)

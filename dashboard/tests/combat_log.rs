@@ -135,6 +135,18 @@ fn a_ram_line_over_the_chat_frame_is_a_ram() {
 }
 
 #[test]
+fn a_ram_line_beside_the_log_border_and_over_the_chat_frame_is_a_ram() {
+    // Live 2026-12-15 in Hatir: the log box's red left border ran down every row and the chat
+    // frame's bits came last; "Asteroid deals 2801" went unread and the run ended under attack.
+    let mut image = RgbImage::new(2560, 1440);
+    pil::paste(&mut image, &data("ram-asteroid-2801-beside-the-log-border-2560.png"), 0, 880);
+    assert!(rammed(&image, Some(0.866)));
+    // The border and frame alone, the line gone: nothing.
+    fill(&mut image, [0, 0, 0], (78, 1262, 660, 1300));
+    assert!(!rammed(&image, Some(0.866)));
+}
+
+#[test]
 fn a_ram_line_under_a_newer_red_line_or_no_log_is_not() {
     // The newer red line is damage taken from something else: the same line, its first word gone.
     let log = data("ram-asteroid-2462-2560.png");
