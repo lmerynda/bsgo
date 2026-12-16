@@ -262,12 +262,25 @@ pub fn red(image: &image::RgbImage) -> crate::np::Mask {
     })
 }
 
-/// The map's red area (left, top, right, bottom): the rows red across the middle columns and
-/// the columns red across the middle rows. None without a map.
+/// The frame's top and bottom lines: red, but dimmer than `red` at a small HUD.
+pub const BORDER_RED: i16 = 130;
+
+fn border_red(image: &image::RgbImage) -> crate::np::Mask {
+    crate::np::Mask::from_fn(image.width() as usize, image.height() as usize, |x, y| {
+        let [r, g, b] = image.get_pixel(x as u32, y as u32).0.map(i16::from);
+        r > BORDER_RED && r > g + 50 && r > b + 50
+    })
+}
+
+/// The map's red area (left, top, right, bottom): the rows red across the middle columns (the
+/// frame's border lines, by `border_red`) and the columns red across the middle rows. None without
+/// a map. Live 2026-12-16 at HUD 0.72 on 1440 the bottom line was r 138-144, under `red`'s 150:
+/// the bottom fell on the nebula 130 px higher, Hatir's point 80 px left of its circle, no card.
 pub fn map_area(image: Option<&image::RgbImage>) -> Option<(i64, i64, i64, i64)> {
     let mask = red(image?);
+    let border = border_red(image?);
     let (height, width) = mask.shape();
-    let middle_columns = mask.slice(0, height, width * 3 / 8, width * 5 / 8);
+    let middle_columns = border.slice(0, height, width * 3 / 8, width * 5 / 8);
     let middle_rows = mask.slice(height * 3 / 8, height * 5 / 8, 0, width);
     let rows: Vec<usize> = middle_columns.row_counts().iter().enumerate()
         .filter(|&(_, &n)| n as f64 / middle_columns.width as f64 > 0.5).map(|(i, _)| i).collect();

@@ -219,3 +219,17 @@ fn a_sector_never_measured_is_refused_before_any_input() {
     let error = travel(&scratch.0, &galaxy, "NOWHERE").unwrap_err();
     assert_eq!(error.described(), "ValueError: sector_unknown: NOWHERE");
 }
+
+#[test]
+fn a_small_hud_map_finds_its_frame_and_the_own_sector_circle() {
+    // Live 2026-12-16 at HUD 0.72 on 1440: the map's bottom line was too dim for the red mask, the
+    // bottom fell on the nebula, Hatir's point landed 80 px left of its circle and no card opened.
+    let panel = fixtures::image("dashboard/assets/data/map-hatir-hud-072-2560-at-699-288.png");
+    let mut frame = RgbImage::from_pixel(2560, 1440, image::Rgb([0, 0, 0]));
+    bsgo::pil::paste(&mut frame, &panel, 699, 288);
+    let (left, top, _, bottom) = bsgo::galaxy_map::map_area(Some(&frame)).unwrap();
+    assert_eq!((left, top, bottom), (699, 288, 1096));
+    let (x, y) = sector_point(Some(&frame), Some("HATIR")).unwrap();
+    // Hatir's circle on this map is centred near (1187, 448), radius ~28 px.
+    assert!((x - 1187).abs() <= 10 && (y - 448).abs() <= 10, "({x}, {y})");
+}
