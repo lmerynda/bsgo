@@ -290,23 +290,27 @@ impl ShipChange {
     fn state_hangar(&mut self, ship: &Arc<Ship>) -> Result<Option<String>, Exception> {
         let crops = crate::gear::crops();
         let mut image = ship.capture(30.0)?;
-        if crate::gear::shop_open(Some(&image), None, &crops) {
+        // The station's scale, measured once on the docked bar: a thumbnail's hover tooltip covers
+        // the bar later (live 2026-12-16 at HUD 0.72 the scale fell back to the height rule after
+        // the first thumbnail click and the open hangar read gone, hangar_not_open).
+        let scale = Some(station::scale_of(&image, None));
+        if crate::gear::shop_open(Some(&image), scale, &crops) {
             // Its own bar button shuts it (a toggle); the hangar is not looked for under it.
-            let (x, y) = station::point(&image, crate::gear::ITEM_SHOP, Anchor::Bottom, None);
+            let (x, y) = station::point(&image, crate::gear::ITEM_SHOP, Anchor::Bottom, scale);
             ship.click(x, y, "close_item_shop", "left")?;
             self.sleep(self.options.settle);
             image = ship.capture(30.0)?;
-            if crate::gear::shop_open(Some(&image), None, &crops) {
+            if crate::gear::shop_open(Some(&image), scale, &crops) {
                 self.keep(&image, "shop-open");
                 return Ok(self.fail("item_shop_not_closed", Vec::new()));
             }
         }
-        if !station::hangar_open(Some(&image), None) {
-            let (x, y) = station::point(&image, station::HANGAR, Anchor::Bottom, None);
+        if !station::hangar_open(Some(&image), scale) {
+            let (x, y) = station::point(&image, station::HANGAR, Anchor::Bottom, scale);
             ship.click(x, y, "hangar", "left")?; // a toggle: it would shut an open hangar
             self.sleep(self.options.settle);
             image = ship.capture(30.0)?;
-            if !station::hangar_open(Some(&image), None) {
+            if !station::hangar_open(Some(&image), scale) {
                 self.keep(&image, "no-hangar");
                 return Ok(self.fail("hangar_not_opened", Vec::new()));
             }
@@ -316,17 +320,17 @@ impl ShipChange {
         let mut found = None;
         let mut scores: Vec<Value> = Vec::new();
         for (index, slot) in slots.iter().enumerate() {
-            if !station::hangar_open(Some(&ship.capture(30.0)?), None) {
+            if !station::hangar_open(Some(&ship.capture(30.0)?), scale) {
                 // Each click only on the hangar: a thumbnail's place is an UPGRADE button elsewhere.
                 let gone = ship.capture(30.0)?;
                 self.keep(&gone, "hangar-gone");
                 return Ok(self.fail("hangar_not_open", vec![("slot", json!(index))]));
             }
-            let (x, y) = station::point(&image, *slot, Anchor::Centre, None);
+            let (x, y) = station::point(&image, *slot, Anchor::Centre, scale);
             ship.click(x, y, "hangar_ship", "left")?;
             self.sleep(self.options.settle);
             let shown = ship.capture(30.0)?;
-            let score = station::name_score(&shown, &wanted, None, &self.options.names);
+            let score = station::name_score(&shown, &wanted, scale, &self.options.names);
             scores.push(score.map_or(Value::Null, |s| crate::pyjson::float(round_to(s, 2))));
             self.keep(&shown, &format!("slot-{index:02}"));
             if score.is_some_and(|s| s >= station::NAME_MATCH) {
@@ -338,7 +342,7 @@ impl ShipChange {
             return Ok(self.fail("ship_not_in_hangar", vec![("scores", Value::Array(scores))]));
         };
         self.decide("ship_found", vec![("slot", json!(index)), ("score", scores.last().cloned().unwrap_or(Value::Null))]);
-        if !station::command_offered(Some(&shown), None) {
+        if !station::command_offered(Some(&shown), scale) {
             // The ship flown now: DONE where COMMAND would be, and no confirm. Nothing to click.
             self.decide("ship_flown_now", Vec::new());
             self.done("ship");
@@ -348,12 +352,12 @@ impl ShipChange {
             }
             return Ok(Some("undock".into()));
         }
-        let (x, y) = station::point(&shown, station::COMMAND, Anchor::Centre, None);
+        let (x, y) = station::point(&shown, station::COMMAND, Anchor::Centre, scale);
         ship.click(x, y, "command_ship", "left")?;
         self.sleep(self.options.settle);
         let confirm = ship.capture(30.0)?;
         self.keep(&confirm, "confirm");
-        let (x, y) = station::point(&shown, station::OK, Anchor::Centre, None);
+        let (x, y) = station::point(&shown, station::OK, Anchor::Centre, scale);
         ship.click(x, y, "command_ok", "left")?;
         self.sleep(self.options.settle);
         let commanded = ship.capture(30.0)?;
