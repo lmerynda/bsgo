@@ -271,12 +271,15 @@ pub type PassRunner = Box<dyn FnMut(PassRequest) -> Result<Value, Exception> + S
 /// The panel's resource toggles now (`resources_now()`), None for none given.
 pub type ResourcesNow = Arc<dyn Fn() -> Result<Option<Vec<String>>, Exception> + Send + Sync>;
 pub type Choose = Box<dyn FnMut(usize) -> usize + Send>;
+/// Called with each decision's kind as it is taken (live runs keep a frame of it).
+pub type OnDecision = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// `run_mining(...)`'s keyword arguments, with Python's defaults.
 pub struct MiningOptions {
     pub resources: Vec<String>,
     pub dispatcher_factory: DispatcherFactory,
     pub resources_now: Option<ResourcesNow>,
+    pub on_decision: Option<OnDecision>,
     pub observe: Observe,
     pub frame: Option<FrameFn>,
     pub pass_runner: PassRunner,
@@ -355,7 +358,7 @@ impl MiningOptions {
                pass_runner: PassRunner, configuration: Map<String, Value>, profile: &str, frame_size: (u32, u32),
                cancel_file: impl Into<PathBuf>) -> Self {
         MiningOptions {
-            resources, dispatcher_factory, resources_now: None, observe, frame, pass_runner, configuration,
+            resources, dispatcher_factory, resources_now: None, on_decision: None, observe, frame, pass_runner, configuration,
             profile: profile.into(), frame_size, cancel_file: cancel_file.into(), scope: "native".into(), targets: None,
             fire_from: 1200., fire_on: 1000., stop_at: 700., max_target_distance: 2000., stall_seconds: 12.,
             approach_seconds: 120., stop_timeout: 30., turn_seconds: 4., deceleration: 2.75, roam_distance: 1000.,
@@ -786,6 +789,7 @@ struct Mining {
     focused: Option<Check>,
     read_slots: SlotStatesFn,
     resources_now: Option<ResourcesNow>,
+    on_decision: Option<OnDecision>,
     pass_runner: PassRunner,
     choose: Choose,
     output: PathBuf,
@@ -1297,6 +1301,9 @@ impl Mining {
         self.decisions.push_back(Value::Object(decision));
         self.record(row);
         event_log::emit("auto_mine", "decision", None, Value::Object(event));
+        if let Some(on_decision) = &self.on_decision {
+            on_decision(kind);
+        }
     }
 
     fn publish(&mut self, step: &str, extra: Vec<(&str, Value)>) {
@@ -3292,7 +3299,7 @@ pub fn run_mining(output: &Path, mut options: MiningOptions) -> Result<Map<Strin
     let started = world.monotonic();
     let mut run = Mining {
         l, world, observe: options.observe.clone(), raw_frame: options.frame.clone(), focused: options.focused.clone(), read_slots,
-        resources_now: options.resources_now.clone(), pass_runner, choose, output: output.to_path_buf(), cancel_path: cancel_path.clone(),
+        resources_now: options.resources_now.clone(), on_decision: options.on_decision.clone(), pass_runner, choose, output: output.to_path_buf(), cancel_path: cancel_path.clone(),
         diagnostic: diagnostic.clone(), backend: backend.clone(), dispatcher: None, rewards, gate, weapons_state, moving_state,
         resources: resources.clone(), laser_slots, mined: IndexMap::new(), skipped: IndexMap::new(), yields: IndexMap::new(), result,
         entries: Vec::new(), tried: Vec::new(),

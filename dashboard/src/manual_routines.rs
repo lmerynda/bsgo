@@ -56,6 +56,29 @@ use std::sync::{Arc, Mutex};
 /// Where `bring_game_forward` may click, as fractions of the client: top middle, then out.
 pub const FORWARD_SPOTS: [(f64, f64); 5] = [(0.5, 0.22), (0.38, 0.28), (0.62, 0.28), (0.3, 0.4), (0.7, 0.4)];
 
+/// Each decision's frame, half size, as decisions/<UTC time>-<decision>.jpg, so a run's log
+/// lines can be matched to what the screen showed (the user, 2026-12-16). One worker takes the
+/// frames; a decision taken while it is still saving the last one is skipped, never waited on.
+fn decision_frames(frame: FrameFn, directory: std::path::PathBuf) -> crate::mining::OnDecision {
+    let (send, receive) = std::sync::mpsc::sync_channel::<(String, String)>(1);
+    std::thread::spawn(move || {
+        let _ = std::fs::create_dir_all(&directory);
+        for (at, kind) in receive {
+            let Ok(Some(image)) = frame() else { continue };
+            let half = image::imageops::resize(&image, image.width() / 2, image.height() / 2, image::imageops::FilterType::Triangle);
+            let path = directory.join(format!("{at}-{kind}.jpg"));
+            if let Ok(file) = std::fs::File::create(&path) {
+                let mut writer = std::io::BufWriter::new(file);
+                let _ = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut writer, 75).encode_image(&half); // evidence only
+            }
+        }
+    });
+    Arc::new(move |kind: &str| {
+        let at = chrono::Utc::now().format("%H-%M-%S%.3f").to_string();
+        let _ = send.try_send((at, kind.to_string()));
+    })
+}
+
 fn monotonic() -> f64 {
     crate::clock::monotonic()
 }
@@ -592,6 +615,7 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
             // out (at 1 km it settled at 985 m, live 2026-12-16).
             (options.brake_at, options.cruise_speed) = (Some(mine_fire_from()), Some(15.0));
             options.focused = self.focused();
+            options.on_decision = Some(decision_frames(self.frame_fn(&args.cancel_file, 0.0), output.join("decisions")));
             return run_mining(&output, options).map(Value::Object);
         }
         if name == "scan_field" {
