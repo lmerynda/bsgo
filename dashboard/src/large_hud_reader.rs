@@ -528,12 +528,17 @@ impl LargeHudReader {
 
     /// The measured player hull ratio: (current, maximum, reason, confidence, maximum confidence).
     pub fn hull(&self, image: &RgbImage) -> (Option<i64>, Option<i64>, Option<&'static str>, f64, f64) {
-        let a = mask(image, self.hull_box, 160);
+        // Read MARGIN wider each side than the calibrated box: a leading 4 reaches its edge and
+        // was rejected as clipped (live 2026-12-15, hull 4128-4962 of 5005 read as nothing after
+        // every hit, the guard went blind and a retreat never moved). The centre rule is the box's.
+        const MARGIN: i64 = 4;
+        let b = self.hull_box;
+        let a = mask(image, (b.0 - MARGIN, b.1, b.2 + MARGIN, b.3), 160);
         let gs = pieces(&a);
         let rejected = (None, None, Some("hull_ratio_geometry_incomplete"), 0.0, 0.0);
         if gs.len() != 9 || a.rows(0, 2).any() || a.rows(a.height - 2, a.height).any()
             || a.columns(0, 2).any() || a.columns(a.width - 2, a.width).any()
-            || ((gs[0].0 + gs[8].1) as f64 / 2.0 - 75.5).abs() > 0.5 {
+            || ((gs[0].0 + gs[8].1) as f64 / 2.0 - 75.5 - MARGIN as f64).abs() > 0.5 {
             return rejected;
         }
         let (current, separator, maximum) = (&gs[..4], &gs[4], &gs[5..]);

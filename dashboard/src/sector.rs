@@ -28,8 +28,9 @@ static FONT: LazyLock<Option<ScaledFont>> = LazyLock::new(|| {
     path.exists().then(|| ScaledFont::new(Some(&path)).expect("sector-font.json"))
 });
 
-/// [(gap before, glyph raster)] of the sector label, measured at 4K (k = height / 2160).
-pub fn glyphs(image: &RgbImage) -> Vec<(Option<f64>, Mask)> {
+/// The label's letter mask and its column runs [(gap before in 4K px, left, right)], up to
+/// the wide gap before the red outpost line; nothing joined.
+fn letter_runs(image: &RgbImage) -> (Mask, Vec<(Option<f64>, usize, usize)>) {
     let k = image.height() as f64 / 2160.;
     let band = crate::pil::crop(image, 0, round_int(18. * k), round_int(900. * k), round_int(58. * k));
     let (width, height) = (band.width() as usize, band.height() as usize);
@@ -57,32 +58,71 @@ pub fn glyphs(image: &RgbImage) -> Vec<(Option<f64>, Mask)> {
     }
     let letters = Mask { width, height, data: components.labels.iter().map(|&l| seeded[l as usize]).collect() };
     let mask = despeckle(&letters, round_int(6. * k * k), 0);
-    let mut found: Vec<(Option<f64>, Mask)> = Vec::new();
-    let (mut last, mut start): (Option<usize>, usize) = (None, 0);
+    let mut found = Vec::new();
+    let mut last: Option<usize> = None;
     for (left, right) in runs(&mask.any_columns()) {
-        let mut left = left;
-        let mut gap = last.map(|last| (left as f64 - last as f64) / k);
+        let gap = last.map(|last| (left as f64 - last as f64) / k);
         if gap.is_some_and(|g| g > 60.) {
             break; // the red outpost line sits in this gap: the name ended
         }
-        if gap.is_some_and(|g| g <= 2.) {
-            // One empty column inside a letter (the 1080 M): letters stand 4 or more apart.
-            gap = found.pop().unwrap().0;
-            left = start;
-        }
-        let rows: Vec<usize> = mask.columns(left, right).any_rows().iter().enumerate().filter(|(_, v)| **v).map(|(i, _)| i).collect();
-        found.push((gap, mask.slice(rows[0], rows[rows.len() - 1] + 1, left, right)));
+        found.push((gap, left, right));
         last = Some(right);
-        start = left;
     }
-    found
+    (mask, found)
+}
+
+/// The rows a column span holds, cropped to its ink.
+fn raster(mask: &Mask, left: usize, right: usize) -> Mask {
+    let rows: Vec<usize> = mask.columns(left, right).any_rows().iter().enumerate().filter(|(_, v)| **v).map(|(i, _)| i).collect();
+    mask.slice(rows[0], rows[rows.len() - 1] + 1, left, right)
+}
+
+/// One empty column apart (4K gap 2 or less): one empty column inside a letter (the 1080 M),
+/// or two letters drawn small (HATIR's AT at HUD 0.72 on 1440, live 2026-12-16).
+fn close(gap: Option<f64>) -> bool {
+    gap.is_some_and(|g| g <= 2.)
+}
+
+/// [(gap before, glyph raster)] of the sector label, measured at 4K (k = height / 2160), runs
+/// one empty column apart joined into one glyph.
+pub fn glyphs(image: &RgbImage) -> Vec<(Option<f64>, Mask)> {
+    let (mask, runs) = letter_runs(image);
+    let mut spans: Vec<(Option<f64>, usize, usize)> = Vec::new();
+    for (gap, left, right) in runs {
+        match spans.last_mut() {
+            Some(span) if close(gap) => span.2 = right,
+            _ => spans.push((gap, left, right)),
+        }
+    }
+    spans.into_iter().map(|(gap, left, right)| (gap, raster(&mask, left, right))).collect()
+}
+
+/// [(gap before, glyph raster)] with each close pair joined only where the joined glyph is a
+/// learnt letter and its parts are not, else kept apart.
+fn letters(image: &RgbImage, font: &ScaledFont) -> Vec<(Option<f64>, Mask)> {
+    let (mask, runs) = letter_runs(image);
+    let known = |left: usize, right: usize| font.classify(&raster(&mask, left, right), LETTERS, 0.).is_some();
+    let mut spans: Vec<(Option<f64>, usize, usize)> = Vec::new();
+    for (gap, left, right) in runs {
+        if let Some(span) = spans.last_mut()
+            && close(gap)
+            && known(span.1, right)
+            && !(known(span.1, span.2) && known(left, right)) {
+            span.2 = right;
+            continue;
+        }
+        spans.push((gap, left, right));
+    }
+    spans.into_iter().map(|(gap, left, right)| (gap, raster(&mask, left, right))).collect()
 }
 
 /// The sector's name, "?" for letters not learnt yet; None when no label shows.
 pub fn read_sector(image: &RgbImage, font: Option<&ScaledFont>) -> Option<String> {
-    let font = font.or(FONT.as_ref());
-    let found = glyphs(image);
-    let font = font.filter(|_| !found.is_empty())?;
+    let font = font.or(FONT.as_ref())?;
+    let found = letters(image, font);
+    if found.is_empty() {
+        return None;
+    }
     let mut text = String::new();
     for (gap, raster) in &found {
         if gap.is_some_and(|g| g > 9.) {
@@ -102,7 +142,12 @@ pub fn learn(samples: &[(RgbImage, String)], path: &Path) -> Result<(), String> 
     };
     for (image, name) in samples {
         let letters: Vec<char> = name.chars().filter(|&c| c != ' ').collect();
-        let found = glyphs(image);
+        // Close runs joined, or apart when that gives one glyph per letter (HATIR's AT drawn small).
+        let joined = glyphs(image);
+        let found = if joined.len() == letters.len() { joined } else {
+            let (mask, runs) = letter_runs(image);
+            runs.into_iter().map(|(gap, left, right)| (gap, raster(&mask, left, right))).collect()
+        };
         if found.len() != letters.len() {
             return Err(format!("ValueError: {}: {} glyphs for {} letters", pyjson::str_repr(name), found.len(), letters.len()));
         }

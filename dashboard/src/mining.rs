@@ -339,6 +339,10 @@ pub struct MiningOptions {
     pub transit_range: f64,
     pub clear_wait: f64,
     pub scan_reach: f64,
+    /// Rocks to scan at a spot before one is chosen: passes scan their whole view, the ship
+    /// turns for more, and the wanted rock with the most wanted ones around it goes first.
+    /// 0: a pass ends on the first wanted rock in range, which is mined at once.
+    pub survey: i64,
     pub world: Arc<dyn World>,
 }
 
@@ -359,7 +363,7 @@ impl MiningOptions {
             laser_slots: Vec::new(), read_slots: None, rock_seconds: 180., brake_at: None, scan_while_mining: true,
             scan_every: 20., galaxy_look: true, map_settle: 2.5, max_reaims: 2, dry_seconds: 300., mend_seconds: 600.,
             move_on_distance: 2500., move_ons: 3, yellow_resumes: 3, cruise_speed: None, beacon_jumps: 20,
-            jump_seconds: 45., dialog_seconds: 600., transit_range: 10000., clear_wait: 60., scan_reach: 4000.,
+            jump_seconds: 45., dialog_seconds: 600., transit_range: 10000., clear_wait: 60., scan_reach: 4000., survey: 0,
             world: Arc::new(Live),
         }
     }
@@ -586,6 +590,8 @@ impl FarRow {
 struct Spot {
     turns: i64,
     scanned: i64,
+    /// Rocks a scan was sent to here (verified or not): the survey's count.
+    surveyed: i64,
     first: Option<Vec<u8>>,
     turning: bool,
     dark_turns: i64,
@@ -599,6 +605,7 @@ impl Spot {
     /// `spot.update(turns=0, scanned=0, first=None, turning=True, dark_turns=0, pitches=0, skip=[])`.
     fn reset(&mut self) {
         (self.turns, self.scanned, self.first, self.turning, self.dark_turns, self.pitches) = (0, 0, None, true, 0, 0);
+        self.surveyed = 0;
         self.skip.clear();
     }
 }
@@ -610,6 +617,8 @@ struct Guard {
     drain: VecDeque<(f64, Value)>,
     looked: f64,
     enemies: Vec<Marker>,
+    /// The newest image the threat look read, kept as the evidence of a stop it did not see.
+    seen: Option<RgbImage>,
 }
 
 /// What the delivery gate (`allowed`) reads, shared with the dispatcher's thread.
@@ -727,6 +736,7 @@ struct Limits {
     roam_moves: i64,
     turn_views: i64,
     turn_settle: f64,
+    survey: i64,
     lost_seconds: f64,
     yield_delay: f64,
     focus_wait: f64,
@@ -960,6 +970,7 @@ impl Mining {
                 self.guard.drain.pop_front();
             }
             if max_value(&self.guard.drain).as_f64().unwrap_or(0.0) - hull > self.l.hull_drain {
+                self.keep_seen("attack-drain");
                 return Err(Fault::Threat(Threat { reason: "under_attack".into(), marker: None }));
             }
         }
@@ -984,6 +995,7 @@ impl Mining {
                             || stopped && m.distance <= seen.distance - 50)
                 })).cloned().collect();
                 self.guard.enemies = markers.clone();
+                self.guard.seen = Some(image.clone());
                 if !again.is_empty() {
                     markers = again;
                     self.keep_threat_frame(&image, &markers);
@@ -1005,13 +1017,21 @@ impl Mining {
             return false;
         }
         let scale = hud_scale(Some(snapshot));
+        let mut last = None;
         for _ in 0..3 {
             let image = self.frame().ok().flatten();
-            if let Some(image) = image
-                && self.world.rammed(&image, scale_or(scale, &image)) {
-                return true;
+            if let Some(image) = image {
+                if self.world.rammed(&image, scale_or(scale, &image)) {
+                    return true;
+                }
+                last = Some(image);
             }
             self.sleep(0.3);
+        }
+        // The frame the hull drop was judged an attack on: live 2026-12-15, two such stops (one a
+        // rock hit the log reader missed) left nothing to tell which it was. Evidence only.
+        if let Some(image) = last {
+            let _ = image.save(self.diagnostic.directory.join("attack.png"));
         }
         false
     }
@@ -1137,6 +1157,7 @@ impl Mining {
                     if !self.in_range(self.world.enemy_markers(&image, scale_or(scale, &image))).is_empty() {
                         calm = self.monotonic();
                     }
+                    self.guard.seen = Some(image);
                 }
             }
             if self.monotonic() - calm >= self.l.retreat_calm && travelled >= need {
@@ -1145,6 +1166,11 @@ impl Mining {
             self.publish("retreating", vec![("hull", opt(hull.clone())), ("travelled_m", json!(round_int(travelled)))]);
         }
         let seconds = round_int(self.monotonic() - started);
+        if travelled < 100.0 {
+            // Live 2026-12-15 a retreat from a Revenant recorded 0 m in 61 s and left no frame
+            // to tell an unread speed from a ship that never flew.
+            self.keep_seen("retreat-still");
+        }
         self.decide("retreated", vec![("seconds", json!(seconds)), ("hull", opt(hull)), ("travelled_m", json!(round_int(travelled)))]);
         Ok(())
     }
@@ -1160,6 +1186,13 @@ impl Mining {
         };
         if let Ok(Some(image)) = self.capture() {
             let _ = image.save(self.diagnostic.directory.join(format!("{name}-{count:02}.png"))); // evidence only
+        }
+    }
+
+    /// The threat look's newest image, saved as `name`.png: evidence only, no capture of its own.
+    fn keep_seen(&self, name: &str) {
+        if let Some(image) = &self.guard.seen {
+            let _ = image.save(self.diagnostic.directory.join(format!("{name}.png")));
         }
     }
 
@@ -1198,6 +1231,10 @@ impl Mining {
     /// click ended the run. False on a stop, or when the hull does not come back in `mend_seconds`.
     fn mend(&mut self) -> R<bool> {
         let hull = field(self.latest().as_deref(), "hull_current");
+        if hull.is_none() {
+            // Live 2026-12-14 and -15: both ships lost mended with no hull read, and nothing said why.
+            self.keep_seen("hull-unread");
+        }
         self.decide("mending", vec![("hull", opt(hull))]);
         let until = self.monotonic() + self.l.mend_seconds;
         while !self.canceled() && self.monotonic() < until {
@@ -1613,6 +1650,14 @@ impl Mining {
                 // No tint seen where the pass read the colour: click there all the same.
                 rows.insert(0, Row { x: px, y: py, resource: prefer.get("resource").cloned().unwrap_or(Value::Null), box_: Value::Null });
             }
+        }
+        if self.l.survey > 0 && self.prefer.is_none() {
+            // After a survey, the wanted rock with the most wanted ones near it on screen first: the
+            // lasers then have the next rocks in reach.
+            let near = |a: &Row| rows.iter().filter(|b| (a.x - b.x).powi(2) + (a.y - b.y).powi(2) < (400.0 * unit).powi(2)).count();
+            let mut ranked: Vec<(usize, Row)> = rows.iter().map(|row| (near(row), row.clone())).collect();
+            ranked.sort_by(|a, b| b.0.cmp(&a.0));
+            rows = ranked.into_iter().map(|(_, row)| row).collect();
         }
         // One in firing range is taken at once; a farther one only once no other in view is nearer
         // (fewer and shorter flights: live in Hatir, flights 1.7-2 km long rammed rocks on the way).
@@ -2478,6 +2523,8 @@ impl Mining {
         self.spot.far = far.iter().filter(|row| truthy(&row.get("point").cloned()))
             .map(|row| FarRow { point: point_of(&row["point"]).unwrap_or((0, 0)), distance: row["distance"].clone(), around: 0 }).collect();
         self.spot.scanned += rows.iter().filter(|row| ["scan_color_observed", "already_scanned"].contains(&status(row).as_str())).count() as i64;
+        self.spot.surveyed += rows.iter().filter(|row| ["scan_color_observed", "already_scanned", "scan_sent_result_unverified"]
+            .contains(&status(row).as_str())).count() as i64;
         let found = rows.iter().filter(|row| status(row) == "scan_color_observed").count();
         let far = far.len();
         self.decide("scanned", vec![("found", json!(found)), ("far", json!(far))]);
@@ -2843,7 +2890,12 @@ impl Mining {
         self.publish("choosing", Vec::new());
         self.refresh_resources();
         self.ensure_tab();
-        let Some(target) = self.pick_target()? else {
+        // A survey with views left scans this one before it picks: live 2026-12-15, after its
+        // first turn rocks tinted earlier were in view and it engaged at 13 of 25.
+        let surveying = self.l.survey > 0 && self.spot.surveyed < self.l.survey && self.spot.turning
+            && self.spot.turns < self.l.turn_views && !*rescanned;
+        let picked = if surveying { None } else { self.pick_target()? };
+        let Some(target) = picked else {
             let now = self.monotonic();
             if now - self.last_rock > self.l.dry_seconds {
                 // The user: when we run out of asteroids, jump to the beacon (they reset); with
@@ -2924,9 +2976,10 @@ impl Mining {
             }
             self.publish("scanning", Vec::new());
             // A wanted rock scanned in firing range ends the pass: mine it now, scan the rest later.
-            let (resources, fire_from) = (self.resources.clone(), self.l.fire_from);
+            // A survey scans the whole view instead.
+            let (resources, fire_from, survey) = (self.resources.clone(), self.l.fire_from, self.l.survey > 0);
             let stop_when = move |row: &Value| {
-                row.get("resource").and_then(Value::as_str).is_some_and(|r| resources.iter().any(|n| n == r))
+                !survey && row.get("resource").and_then(Value::as_str).is_some_and(|r| resources.iter().any(|n| n == r))
                     && distance_or_far(row) <= fire_from
             };
             let outcome = self.scan_pass(Box::new(stop_when), Vec::new())?;
@@ -2954,6 +3007,15 @@ impl Mining {
             *rescanned = true;
             if reason == json!("cancel_requested") {
                 return Ok(Flow::Break);
+            }
+            if self.l.survey > 0 && self.spot.surveyed < self.l.survey && self.spot.turning && self.spot.turns < self.l.turn_views {
+                // The survey goes on in the next view: choose once enough rocks here are scanned.
+                self.decide("surveying", vec![("surveyed", json!(self.spot.surveyed)), ("of", json!(self.l.survey))]);
+                if self.turn(Toward::Turn, false)? {
+                    *rescanned = false;
+                    return Ok(Flow::Continue);
+                }
+                self.spot.turning = false;
             }
             // Far rocks in this view, nothing wanted found, no rock for half the dry time:
             // fly there now, while the pass's points still match the view (a turn makes
@@ -3022,6 +3084,7 @@ enum Flow {
 }
 
 /// A scanned rock's row to click: from scanned_rocks, or a pass's point.
+#[derive(Clone)]
 struct Row {
     x: f64,
     y: f64,
@@ -3157,7 +3220,7 @@ pub fn run_mining(output: &Path, mut options: MiningOptions) -> Result<Map<Strin
                          ("weapons_left_on", json!(false)), ("unverified", json!(["cargo", "flight_corridor"]))] {
         result.insert(key.into(), value);
     }
-    let limits = obj(vec![("resources", json!(resources)), ("fire_on", float(o.fire_on)), ("stop_at", float(o.stop_at)),
+    let limits = obj(vec![("resources", json!(resources)), ("survey", json!(o.survey)), ("fire_on", float(o.fire_on)), ("stop_at", float(o.stop_at)),
                           ("max_target_distance", float(o.max_target_distance)), ("roam_distance", float(o.roam_distance)),
                           ("turn_views", json!(o.turn_views)), ("laser_slots", json!(laser_slots)),
                           ("brake_at", o.brake_at.map_or(Value::Null, float))]);
@@ -3174,7 +3237,7 @@ pub fn run_mining(output: &Path, mut options: MiningOptions) -> Result<Map<Strin
         max_reaims: o.max_reaims, dry_seconds: o.dry_seconds, mend_seconds: o.mend_seconds, move_on_distance: o.move_on_distance,
         move_ons: o.move_ons, yellow_resumes: o.yellow_resumes, cruise_speed: o.cruise_speed, beacon_jumps: o.beacon_jumps,
         jump_seconds: o.jump_seconds, dialog_seconds: o.dialog_seconds, transit_range: o.transit_range, clear_wait: o.clear_wait,
-        scan_reach: o.scan_reach,
+        scan_reach: o.scan_reach, survey: o.survey,
     };
     let factory = std::mem::replace(&mut options.dispatcher_factory,
                                     Box::new(|_, _| Err(Exception::runtime("dispatcher_factory_taken"))));
@@ -3190,7 +3253,7 @@ pub fn run_mining(output: &Path, mut options: MiningOptions) -> Result<Map<Strin
         diagnostic: diagnostic.clone(), backend: backend.clone(), dispatcher: None, rewards, gate, weapons_state, moving_state,
         resources: resources.clone(), laser_slots, mined: IndexMap::new(), skipped: IndexMap::new(), yields: IndexMap::new(), result,
         entries: Vec::new(), tried: Vec::new(),
-        guard: Guard { on: true, hull: VecDeque::new(), drain: VecDeque::new(), looked: 0., enemies: Vec::new() },
+        guard: Guard { on: true, hull: VecDeque::new(), drain: VecDeque::new(), looked: 0., enemies: Vec::new(), seen: None },
         clicks: VecDeque::new(), speeds: VecDeque::new(), kept: HashMap::new(), docked_looked: 0., prefer: None,
         spot: Spot { turning: true, ..Spot::default() }, passed: Vec::new(), decisions: VecDeque::new(), current: Value::Null,
         shown: None, rocks: Vec::new(), bumped: false, no_card: 0, jumps: 0, jumped_with: 0, transits: 0, transited_with: 0,

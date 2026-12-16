@@ -334,6 +334,16 @@ fn bands(mask: &Mask, scale: f64, font: &ScaledFont) -> Vec<(i64, Vec<Label>)> {
 }
 
 /// `mask[int(top * h):int(bottom * h), int(left * w):int(right * w)] = False` per rectangle.
+/// The chat box at this HUD factor, as a fraction rectangle: the combat log's box with a line's
+/// room above it. Its top line sits above the fixed 0.66 at a HUD of 1.0: live 2026-12-15 in
+/// Hatir, "Sector Update: 227 Gemino upgraded to Level 1" read as a blue enemy at 227 m.
+fn chat(image: &RgbImage, scale: f64) -> (f64, f64, f64, f64) {
+    let k = crate::combat_log::factor(image, Some(scale));
+    let (_, top, right, _) = crate::combat_log::LOG_BOX;
+    let (width, height) = (image.width() as f64, image.height() as f64);
+    (0., (1. - (top + 60.) * k / height).max(0.), (right * k / width).min(1.), 1.)
+}
+
 fn clear(mask: &mut Mask, rects: &[(f64, f64, f64, f64)]) {
     let (width, height) = (mask.width as f64, mask.height as f64);
     for &(left, top, right, bottom) in rects {
@@ -372,7 +382,7 @@ pub fn colour_markers(image: &RgbImage, scale: f64, colour: Colour, font: Option
     let mut mask = image_mask(image, |p| colour.text(p));
     // The radar and throttle controls too: live in Spectris, a blue there stopped the farm for a
     // "player at 392 m" nobody could see.
-    let masked: Vec<_> = PANELS.iter().chain(&NO_CLICK).copied().collect();
+    let masked: Vec<_> = PANELS.iter().chain(&NO_CLICK).copied().chain([chat(image, scale)]).collect();
     clear(&mut mask, &masked);
     let edged: Vec<_> = masked.iter().chain(&EDGES).copied().collect();
     let mut found = Vec::new();
@@ -411,8 +421,9 @@ pub fn hostile_markers(image: &RgbImage, scale: f64, font: Option<&ScaledFont>, 
     let (width, height) = (image.width() as usize, image.height() as usize);
     let (w, h) = (width as f64, height as f64);
     let mut mask = image_mask(image, |p| colour.text(p));
-    clear(&mut mask, &PANELS);
-    let edged: Vec<_> = PANELS.iter().chain(&EDGES).copied().collect();
+    let masked: Vec<_> = PANELS.iter().copied().chain([chat(image, scale)]).collect();
+    clear(&mut mask, &masked);
+    let edged: Vec<_> = masked.iter().chain(&EDGES).copied().collect();
     let mut found = Vec::new();
     let (mut labels_read, mut clipped_at_hud, mut icon_missing, mut selected_bracket, mut no_click_zone) = (0, 0, 0, 0, 0);
     for (top, read) in bands(&mask, scale, font) {

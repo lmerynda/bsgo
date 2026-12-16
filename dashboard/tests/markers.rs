@@ -214,3 +214,14 @@ fn a_red_label_reads_but_is_never_an_enemy() {
     assert_eq!(distances(&vision::colour_markers(&red, 1.2972, Colour::Red, None)), [449]);
     assert!(enemy_markers(&red, 1.2972, None).is_empty());
 }
+
+#[test]
+fn a_blue_chat_line_above_the_log_is_no_enemy() {
+    // Live 2026-12-15 in Hatir, HUD 1.0: "Sector Update: 227 Gemino upgraded to Level 1", the
+    // chat's top line, read as a blue enemy at 227 m and ended a mining run.
+    let path = bsgo::fixtures::repo_root().join("dashboard/assets/data/combat-log/chat-sector-update-227-2560.png");
+    let line = image::open(&path).unwrap().to_rgb8();
+    let mut frame = RgbImage::new(2560, 1440);
+    pil::paste(&mut frame, &line, 0, 880);
+    assert_eq!(distances(&enemy_markers(&frame, 1.0, None)), Vec::<i64>::new());
+}

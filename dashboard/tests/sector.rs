@@ -62,3 +62,13 @@ fn a_label_tinted_by_a_red_nebula_reads() {
 fn no_label_reads_none() {
     assert_eq!(read_sector(&RgbImage::new(3840, 2160), None), None);
 }
+
+#[test]
+fn a_small_hud_top_bar_reads_letters_one_column_apart() {
+    // Live 2026-12-16 at HUD 0.72 on 1440: HATIR's A and T stand one empty column apart, were
+    // joined as one glyph, and the jump and the ship change read "MOS?E??" and "N?I?".
+    let top = bsgo::fixtures::image("dashboard/assets/data/sector-hatir-hud-072-top-bar-2560.png");
+    let mut frame = RgbImage::from_pixel(2560, 1440, Rgb([0, 0, 0]));
+    bsgo::pil::paste(&mut frame, &top, 0, 0);
+    assert_eq!(read_sector(&frame, None).as_deref(), Some("HATIR"));
+}

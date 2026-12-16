@@ -31,7 +31,7 @@ class SenderTest {
         d.answers.values.forEach { it.complete(JSONObject()) }
     }
 
-    private val start = startCommand(Panel.EMPTY, Toggle.AUTO_MINE, Mode.MINING, emptySet())!!
+    private val start = startCommand(Panel.EMPTY, Toggle.AUTO_MINE, Mode.MINING, emptySet(), MineMethod.FIRST_FOUND)!!
     private val accepted = JSONObject().put("accepted", true)
 
     @Test fun `Stop everything goes out at once while another command waits, and says Stopping first`() = scenario { s, d ->

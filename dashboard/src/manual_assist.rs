@@ -1006,15 +1006,21 @@ impl ManualAssistController {
                 None => rejection = rejection.or(Some("farm_targets_required".into())),
                 Some(targets) => { assessment.insert("targets".into(), Value::Array(targets)); }
             }
-            // Optional: blue prey hunts Colonial NPCs; max_hp bounds what is fired at; platform_hp
-            // is the spot's platform (Bonamist's Medium Interdiction Platform: 4250).
+            // Optional: blue prey hunts Colonial NPCs, both hunts yellow and blue; max_hp bounds what
+            // is fired at; platform_hp is the spot's platform (Bonamist's Medium Interdiction
+            // Platform: 4250); one_at_a_time keeps every rocket on a target until it is down.
             let prey = get("prey").cloned().unwrap_or(json!("yellow"));
+            let one_at_a_time = get("one_at_a_time").cloned().unwrap_or(Value::Null);
             let limits: Vec<(&str, Value)> = ["max_hp", "platform_hp"].iter().map(|k| (*k, get(k).cloned().unwrap_or(Value::Null))).collect();
-            if !(prey == json!("yellow") || prey == json!("blue"))
+            if !["yellow", "blue", "both"].iter().any(|p| prey == json!(p))
+                || !(one_at_a_time.is_null() || one_at_a_time.is_boolean())
                 || limits.iter().any(|(_, v)| !v.is_null() && !(is_int(v) && v.as_i64().is_some_and(|v| v >= 1))) {
                 rejection = rejection.or(Some("farm_options_invalid".into()));
             } else {
                 assessment.insert("prey".into(), prey);
+                if one_at_a_time == json!(true) {
+                    assessment.insert("one_at_a_time".into(), json!(true));
+                }
                 for (key, value) in limits {
                     if truthy(Some(&value)) {
                         assessment.insert(key.into(), value);
@@ -1027,6 +1033,14 @@ impl ManualAssistController {
             match chosen_list("resources", &MINING_RESOURCES) {
                 None => rejection = rejection.or(Some("mining_resources_required".into())),
                 Some(resources) => assessment = [("resources".to_string(), Value::Array(resources))].into_iter().collect(),
+            }
+            // How many rocks to scan at a spot before choosing one (none: mine the first wanted).
+            match get("survey").cloned().unwrap_or(Value::Null) {
+                Value::Null => {}
+                Value::Number(n) if n.as_i64().is_some_and(|n| (1..=100).contains(&n)) => {
+                    assessment.insert("survey".into(), Value::Number(n));
+                }
+                _ => rejection = rejection.or(Some("survey_invalid".into())),
             }
         }
         if name == "ship_change" {

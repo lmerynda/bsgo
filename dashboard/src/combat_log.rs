@@ -409,19 +409,27 @@ pub fn red(crop: &RgbImage) -> Mask {
 
 static RAM_WORD: LazyLock<Shape> = LazyLock::new(|| Shape::from_plane(&gray(&data_dir().join("ram-words").join("asteroid.png"))));
 
-/// Whether the log's newest line is red and starts with "Asteroid": "Asteroid deals 2462
-/// damage to you" is a collision, not an attack. Live in Hatir, an approach braked at 998 m at
-/// 30 m/s hit a rock for 2462 and the run retreated, at full throttle, through the field.
-/// Damage taken is red; a line under it in another colour (a reward, a scan) means it is old.
+/// Whether the log's newest red line starts with "Asteroid": "Asteroid deals 2462 damage to
+/// you" is a collision, not an attack. Live in Hatir, an approach braked at 998 m at 30 m/s
+/// hit a rock for 2462 and the run retreated, at full throttle, through the field.
+/// Damage taken is red, an attacker's too, so a newer red line means the hit was not the
+/// rock (a red nebula's patch is no word: the run stops as before). Lines in other colours
+/// under it say nothing: live 2026-12-15, a rock hit the ship
+/// for 2290 while it mined and scanned in place, three "You deal" and four scan lines came in
+/// before the hull was read, and the run ended as under attack.
 pub fn rammed(image: &RgbImage, scale: Option<f64>) -> bool {
-    let crop = log_crop(image, scale);
-    let (ink, _) = ink(&crop);
-    let red = red(&crop);
-    let either = ink.or(&red);
-    let Some(&(top, bottom)) = lines(&either, 12).last() else { return false };
-    if (red.rows(top, bottom).count() as f64) < 0.6 * either.rows(top, bottom).count() as f64 {
-        return false;
+    let mut red = red(&log_crop(image, scale));
+    // The chat's red frame under the log is no line: a row red nearly all across is cleared
+    // (live 2026-12-15, the input box's frame came last and "Asteroid deals 2467" went unread).
+    let width = red.width;
+    for (row, count) in red.row_counts().into_iter().enumerate() {
+        if count as f64 > 0.8 * width as f64 {
+            red.fill(row, row + 1, 0, width, false);
+        }
     }
+    // Lines are found on the red pixels alone: over a lit rock the log's rows of all colours run
+    // together into one band too tall for a line (live 2026-12-15, "Asteroid deals 2741").
+    let Some(&(top, bottom)) = lines(&red, 12).last() else { return false };
     let words = words(&red, top, bottom);
     let shape = words.first().and_then(|w| word_shape(&red.slice(top, bottom, w[0].0, w[w.len() - 1].1)));
     shape.is_some_and(|s| RAM_WORD.difference(&s) <= WORD_MATCH)

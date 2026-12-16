@@ -111,13 +111,39 @@ fn a_red_asteroid_line_last_in_the_log_is_a_ram() {
 }
 
 #[test]
-fn an_old_ram_line_under_a_newer_line_or_no_log_is_not() {
+fn a_ram_line_under_newer_scan_and_damage_dealt_lines_is_still_a_ram() {
+    // Live 2026-12-15 in Hatir's red nebula, HUD 1.0: seven blue and white lines under it.
+    let mut image = RgbImage::new(2560, 1440);
+    pil::paste(&mut image, &data("ram-asteroid-2290-under-scans-2560.png"), 0, 880);
+    assert!(rammed(&image, Some(1.0)));
+}
+
+#[test]
+fn a_ram_line_over_a_lit_rock_is_a_ram() {
+    // Live 2026-12-15 in Hatir, HUD 1.0: a sunlit rock behind the log ran its lines together.
+    let mut image = RgbImage::new(2560, 1440);
+    pil::paste(&mut image, &data("ram-asteroid-2741-over-a-lit-rock-2560.png"), 0, 880);
+    assert!(rammed(&image, Some(1.0)));
+}
+
+#[test]
+fn a_ram_line_over_the_chat_frame_is_a_ram() {
+    // Live 2026-12-15 in Hatir, HUD 1.0: the input box's red frame under the newest line.
+    let mut image = RgbImage::new(2560, 1440);
+    pil::paste(&mut image, &data("ram-asteroid-2467-over-the-chat-frame-2560.png"), 0, 880);
+    assert!(rammed(&image, Some(1.0)));
+}
+
+#[test]
+fn a_ram_line_under_a_newer_red_line_or_no_log_is_not() {
+    // The newer red line is damage taken from something else: the same line, its first word gone.
     let log = data("ram-asteroid-2462-2560.png");
     let (row, (w, h)) = (24i64, (log.width() as i64, log.height() as i64));
-    let white = pil::crop(&log, 0, 281, w, 305);
+    let mut other = pil::crop(&log, 0, h - row - 12, w, h - 12);
+    fill(&mut other, [0, 0, 0], (0, 0, 90, row as u32));
     let mut scrolled = RgbImage::new(w as u32, h as u32);
     pil::paste(&mut scrolled, &pil::crop(&log, 0, row, w, h), 0, 0);
-    pil::paste(&mut scrolled, &white, 0, h - row - 12);
+    pil::paste(&mut scrolled, &other, 0, h - row - 12);
     let mut image = RgbImage::new(2560, 1440);
     pil::paste(&mut image, &scrolled, 70, 986);
     assert!(!rammed(&image, Some(0.866)));
