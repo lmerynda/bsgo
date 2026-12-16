@@ -155,11 +155,14 @@ fn a_platform_farm_stops_the_running_routine_changes_ship_and_asks_for_the_spot(
 }
 
 #[test]
-fn hatir_mining_in_hatir_starts_auto_mine_after_the_hel() {
+fn hatir_mining_in_hatir_changes_to_the_hel_and_names_the_mining_spot() {
+    // The user (2026-12-15): Hatir mining starts at 73.8, -69.1, 0.8, facing the first planetoid.
     let dashboard = Dashboard::in_sector("HATIR");
     let out = run(&dashboard, "hatir_mining");
-    assert_eq!(dashboard.calls(), [call("start", "ship_change", json!({"ship": "Hel"})), call("start", "auto_mine", json!({}))]);
-    assert_eq!(out["accepted"], json!(true));
+    assert_eq!(dashboard.calls(), [call("start", "ship_change", json!({"ship": "Hel"}))]);
+    assert_eq!(outcome(&out), (json!(true), json!("fly_to_the_spot")));
+    let next = out["next"].as_str().unwrap();
+    assert!(next.contains("73.8, -69.1, 0.8") && next.contains("planetoid") && next.contains("F9"), "{next}");
 }
 
 #[test]
@@ -168,8 +171,8 @@ fn another_sector_changes_ship_here_first_then_jumps_there_and_starts() {
     let dashboard = Dashboard::in_sector("51 BONAMIST");
     let out = run(&dashboard, "hatir_mining");
     assert_eq!(dashboard.calls(), [call("start", "ship_change", json!({"ship": "Hel"})),
-                                   call("start", "travel", json!({"sector": "HATIR"})), call("start", "auto_mine", json!({}))]);
-    assert_eq!(out["accepted"], json!(true));
+                                   call("start", "travel", json!({"sector": "HATIR"}))]);
+    assert_eq!(outcome(&out), (json!(true), json!("fly_to_the_spot")));
     assert!(out["steps"].as_array().unwrap().contains(&json!({"travelled": "arrived", "hops": ["MUNINN", "HATIR"]})));
 }
 

@@ -25,7 +25,7 @@ An activity is a preset, the way Gemino and Bonamist farms already are (wingman.
 
 | Activity | Sector | Ship | Arrive at | Routine |
 |---|---|---|---|---|
-| Hatir asteroid farm | HATIR | Hel | sector beacon | auto_mine (resources) |
+| Hatir asteroid farm | HATIR | Hel | user places ship at 73.8, -69.1, 0.8, facing the first planetoid ([plan](../design/hatir-mining-position.md)) | auto_mine (resources) |
 | Bonamist farm | 51 BONAMIST | Jormung | user places ship | spectris_farm, Bonamist preset |
 | Spectris farm | SPECTRIS | Jormung | user places ship | spectris_farm |
 | Gemino farm | GEMINO | Jormung | user places ship | spectris_farm, Gemino preset |
@@ -51,8 +51,10 @@ assumes:
    rows (red distance), pick the in-range sector nearest the destination by map distance, jump,
    repeat. The last hop takes the destination's Beacon row. Each sector's map position is
    measured once and kept (galaxy_map.SECTORS has Hatir ✅). ~40 s per jump; Tylium paid as shown.
-5. **arrive** — Hatir: at the beacon, Auto-mine's own transit finds rocks ✅. Platform spots: stop
-   with "fly to the spot, then press F9" and wait.
+5. **arrive** — Hatir (the user, 2026-12-15): the mining spot is 73.8, -69.1, 0.8 on the sector
+   map, facing the first planetoid right of the outpost; the beacon's side of the field ran dry.
+   Until auto positioning ([plan](../design/hatir-mining-position.md)) lands, the switch stops with
+   "fly the Hel to <spot>, then press F9", as on platform spots.
 6. **start** the routine with the activity's request ✅.
 
 If the current sector has no outpost, the chain jumps first (step 4) to the nearest sector with
