@@ -1752,7 +1752,7 @@
    "docked": true,
    "dock_offered": false,
    "command_offered": false,
-   "hangar_open": false,
+   "hangar_open": true,
    "names": {
     "Hel": 0.20514990389347076,
     "Jormung": 0.16008396446704865,
@@ -2520,7 +2520,7 @@
    "docked": false,
    "dock_offered": false,
    "command_offered": false,
-   "hangar_open": false,
+   "hangar_open": true,
    "names": {
     "Hel": 0.24540461599826813,
     "Jormung": 0.19498901069164276,
@@ -2904,7 +2904,7 @@
    "docked": true,
    "dock_offered": false,
    "command_offered": false,
-   "hangar_open": false,
+   "hangar_open": true,
    "names": {
     "Hel": 0.7130702137947083,
     "Jormung": 0.6195228695869446,
@@ -3288,7 +3288,7 @@
    "docked": false,
    "dock_offered": false,
    "command_offered": true,
-   "hangar_open": false,
+   "hangar_open": true,
    "names": {
     "Hel": 0.9128273129463196,
     "Jormung": 0.6046419739723206,
@@ -3672,7 +3672,7 @@
    "docked": true,
    "dock_offered": false,
    "command_offered": true,
-   "hangar_open": false,
+   "hangar_open": true,
    "names": {
     "Hel": 0.6123090982437134,
     "Jormung": 0.9197602868080139,
@@ -8664,7 +8664,7 @@
    "docked": false,
    "dock_offered": false,
    "command_offered": false,
-   "hangar_open": false,
+   "hangar_open": true,
    "names": {
     "Hel": 0.2818458676338196,
     "Jormung": 0.2244688868522644,
@@ -9048,7 +9048,7 @@
    "docked": false,
    "dock_offered": false,
    "command_offered": false,
-   "hangar_open": false,
+   "hangar_open": true,
    "names": {
     "Hel": 0.9127740859985352,
     "Jormung": 0.6051432490348816,

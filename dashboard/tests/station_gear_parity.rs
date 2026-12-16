@@ -70,6 +70,7 @@ fn every_reader_matches_python_on_every_frame_and_size() {
     fixtures::ensure();
     let golden = golden("station_gear.json");
     assert_eq!(json!(station::slots().iter().map(|(x, y)| json!([x, y])).collect::<Vec<_>>()), golden["slots"]);
+    let mut differ = Vec::new();
     for expected in golden["frames"].as_array().unwrap() {
         let name = expected["frame"].as_str().unwrap();
         let mut image = frame(name);
@@ -79,9 +80,13 @@ fn every_reader_matches_python_on_every_frame_and_size() {
         }
         let got = read(&image);
         for (key, value) in &got {
-            assert_eq!(value, &expected[key.as_str()], "{name} {size:?} {key}");
+            if value != &expected[key.as_str()] {
+                differ.push(format!("{name} {size:?} {key}: python {} rust {value}", expected[key.as_str()]));
+            }
         }
     }
+    assert!(differ.is_empty(), "{}", differ.join("
+"));
     assert_eq!(json!(station::dock_offered(Some(&RgbImage::new(2560, 1440)), None)), golden["blank_dock_offered"]);
 }
 

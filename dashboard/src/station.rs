@@ -280,7 +280,15 @@ pub fn hangar_open(image: Option<&RgbImage>, scale: Option<f64>) -> bool {
     if crate::gear::shop_open(Some(image), scale, &crate::gear::crops()) || share_over(&name_crop(image, scale), 180) < 0.01 {
         return false;
     }
-    RAILS.iter().all(|rail| red_share(&crop(image, *rail, Anchor::Centre, scale)) >= RAIL_RED)
+    RAILS.iter().all(|rail| rail_share(&crop(image, *rail, Anchor::Centre, scale)) >= RAIL_RED)
+}
+
+/// The red share of a rail box's reddest pixel column: the rail is one line, and at a small HUD
+/// its box is three pixels wide around it (live 2026-12-16 at HUD 0.72: the box's share was
+/// 0.33 with the rail drawn whole, and the open hangar read shut).
+pub fn rail_share(rgb: &RgbImage) -> f64 {
+    (0..rgb.width()).map(|x| red_share(&image::imageops::crop_imm(rgb, x, 0, 1, rgb.height()).to_image()))
+        .fold(0.0, f64::max)
 }
 
 /// How well the chosen ship's name matches `ship`'s learnt crop (-1..1); None unlearnt.
