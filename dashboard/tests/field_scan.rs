@@ -93,14 +93,14 @@ struct Field {
     passes: Option<Box<dyn FnMut() -> Map<String, Value>>>,
     during_move: Option<Hook>,
     heading: Option<Value>,
-    /// Headings asked for before `heading` is given (none dense in the first views).
-    sparse_views: usize,
+    /// Turns in place before a move (`max_turns`); none by default, so a scanned-out view moves.
+    turns: usize,
     cycles: Option<i64>,
 }
 
 impl Default for Field {
     fn default() -> Self {
-        Field { passes: None, during_move: None, heading: Some(json!({"x": 1700, "y": 600, "rocks": 5})), sparse_views: 0, cycles: None }
+        Field { passes: None, during_move: None, heading: Some(json!({"x": 1700, "y": 600, "rocks": 5})), turns: 0, cycles: None }
     }
 }
 
@@ -134,14 +134,14 @@ fn run_field(directory: &Path, ship: &Ship, field: Field) -> Outcome {
     let mut options = FieldScanOptions::new(ship.observe(), "test", (2560, 1440), &directory.join("cancel"));
     (options.scope, options.max_distance, options.brake_margin, options.turn_seconds, options.stop_timeout, options.cycles) =
         ("synthetic".into(), 30.0, 5.0, 0.05, 1.5, field.cycles);
-    options.settle_seconds = 0.3;
+    (options.settle_seconds, options.max_turns) = (0.3, field.turns);
     options.frame = Some(Box::new(|| Ok(Some(RgbImage::new(2560, 1440)))));
     let headings = Arc::new(AtomicUsize::new(0));
     if let Some(heading) = field.heading {
         let counted = headings.clone();
-        let sparse = field.sparse_views;
         options.heading_of = Box::new(move |_image| {
-            (counted.fetch_add(1, Ordering::SeqCst) >= sparse).then(|| heading.clone())
+            counted.fetch_add(1, Ordering::SeqCst);
+            Some(heading.clone())
         });
     }
     let result = run_field_scan(&directory.join("run"), runner, &factory, options).unwrap();
@@ -219,7 +219,7 @@ fn with_nothing_dense_to_steer_toward_it_turns_four_times_then_ends_instead_of_f
     let directory = scratch();
     let ship = Ship::new();
     // The real heading reader on an empty frame finds nothing; the real turn point finds sky.
-    let run = run_field(&directory.0, &ship, Field { heading: None, ..Field::default() });
+    let run = run_field(&directory.0, &ship, Field { heading: None, turns: 4, ..Field::default() });
     assert_eq!((&run.result["state"], &run.result["reason"]), (&json!("recorded"), &json!("no_dense_rocks_to_move_toward")));
     assert_eq!(ship.keys().unwrap(), ["click"; 4], "four turns, no thrust");
     let buttons = ship.0.lock().unwrap().dispatcher.as_ref().unwrap().buttons();
@@ -228,10 +228,12 @@ fn with_nothing_dense_to_steer_toward_it_turns_four_times_then_ends_instead_of_f
 }
 
 #[test]
-fn a_sparse_view_turns_the_ship_until_a_dense_spot_shows_then_flies_there() {
+fn a_scanned_out_view_turns_the_ship_all_around_before_it_flies_to_a_dense_spot() {
+    // The user, 2026-12-16 in Hatir: rocks all around and the run kept flying off.
     let directory = scratch();
     let ship = Ship::new();
-    let run = run_field(&directory.0, &ship, Field { sparse_views: 2, cycles: Some(4), ..Field::default() });
+    let run = run_field(&directory.0, &ship, Field { turns: 2, cycles: Some(4), ..Field::default() });
+    assert_eq!(run.headings, 1, "the heading is looked for only once the turns are used");
     assert_eq!(ship.thrust_keys(), ["PageUp", "PageDown"]);
     let buttons: Vec<String> = ship.0.lock().unwrap().dispatcher.as_ref().unwrap().buttons().into_iter().map(|(_, b)| b).collect();
     assert_eq!(buttons, ["right", "right", "left"], "two turns, then the heading click");

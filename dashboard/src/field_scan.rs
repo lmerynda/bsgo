@@ -3,7 +3,7 @@
 //!
 //! Each cycle runs the bounded visible pass (visible_scan_probe). While a pass still scanned
 //! something, the next pass scans the same view again; after a pass with nothing left to
-//! scan comes one move of at most
+//! scan the stopped ship first turns to look around, up to `max_turns` views; then comes one move of at most
 //! `max_distance` m toward the next dense spot: a left click on empty space inside the
 //! densest cluster of brown (unscanned or out-of-range) rocks steers the ship there
 //! (visible_scan_vision.dense_heading), PageUp gives full throttle, and the distance is added
@@ -347,13 +347,14 @@ impl Run<'_> {
             }
             sleep(0.2);
         }
+        // Look all around before moving: up to `max_turns` turns in place, each view scanned
+        // (the user, 2026-12-16 in Hatir: rocks all around and the run kept flying off).
+        if self.turns < self.o.max_turns && self.turn()? {
+            return Ok(());
+        }
         // Live: with no heading the ship flew on as it faced, in the middle of a field it had
         // not scanned. No blind moves.
         let Some(heading) = self.heading().filter(truthy_value) else {
-            // Live 2026-12-13: a sparse view ended the run, and a restart saw the same view.
-            if self.turns < self.o.max_turns && self.turn()? {
-                return Ok(());
-            }
             return Err(Stop::NoHeading("no_dense_rocks_to_move_toward".into()));
         };
         self.turns = 0;
