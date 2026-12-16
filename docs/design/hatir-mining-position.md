@@ -73,3 +73,25 @@ of the experiment).
 - Rocks per hour at the position with `--in-place`, against Hatir's 24.9 rocks/h across all runs
   (`stats bench`).
 - How long respawns take at the position before a reset pays off.
+
+## First manual run (2026-12-16)
+
+Driven by hand with `ui_probe` steps from the outpost undock (60.5, -94.0, 16.0) to 73.2, -70.4, 2.6,
+about 2 units from the position, in five legs (about 6 minutes, most of it reading maps).
+
+- **Map clicks do not steer.** A double-click on the target on the sector map left the ship still.
+- **Map geometry (HUD 0.72, 2560x1440):** about 7.2 px per map unit, origin at the map's centre
+  crosshair, x to the right, the second number up (north), the third is height. The red ring with
+  the view cone is centred on the ship. The position is at about (1815, 1221) on the map; the
+  planetoid it faces at about (1795, 790), straight north of it.
+- **Steering:** a right-click on empty space turns the stopped ship toward that point. A click
+  670 px right of the centre turned it about 30 degrees; the turn is only known after flying, from
+  the change in map coordinates. Clicks below the centre pitch it down.
+- **Distance:** two PageUp presses for 30 s, then two PageDown, covered about 13.7 map units
+  (stop included); one press for 10 s about 4.7.
+- **Facing:** a right-click on the planetoid itself turned the ship to face it.
+- The run ended when the connection dropped (the user left: enemies were taking the outpost).
+
+To automate: read the three coordinates from the map's bottom bar, fly a short leg, re-read to get
+the actual bearing, correct with right-clicks, repeat until within about 2 units, then right-click
+the planetoid.
