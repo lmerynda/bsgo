@@ -217,6 +217,11 @@ impl Travel {
                 self.keep(&image, &format!("jump-{seconds:03}s"));
             }
             self.publish(Some("jumping"), vec![("to", json!(hop)), ("seconds", json!(seconds))]);
+            // Live 2026-12-20 in Hatir: a drone destroyed the ship during the jump's countdown, and the
+            // run waited out its 150 s and handed over a jump_timeout.
+            if Ship::field(ship.latest().as_deref(), "hull_current").and_then(|hull| hull.as_f64()) == Some(0.0) {
+                return Ok(self.fail("destroyed", vec![("to", json!(hop)), ("seconds", json!(seconds))]));
+            }
             let read = read_sector(&image, None);
             if reads_as(read.as_deref(), Some(hop), self.here.as_deref())
                 && Ship::field(ship.latest().as_deref(), "hull_current").is_some() {

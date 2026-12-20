@@ -55,6 +55,9 @@ struct Galaxy {
     map_open: bool,
     card: Option<&'static str>,
     jumping: u32,
+    /// A drone empties the hull during the countdown: the jump never fires.
+    destroyed_in_countdown: bool,
+    hull: i64,
     keys_seen: usize,
     map: RgbImage,
     jumps: Vec<(&'static str, &'static str, &'static str)>,
@@ -63,7 +66,7 @@ struct Galaxy {
 impl Galaxy {
     fn new(here: &'static str, reach: Reach, elsewhere: bool) -> Self {
         fixtures::ensure();
-        Galaxy { here, reach, elsewhere, opened: Vec::new(), map_open: false, card: None, jumping: 0, keys_seen: 0,
+        Galaxy { here, reach, elsewhere, opened: Vec::new(), map_open: false, card: None, jumping: 0, destroyed_in_countdown: false, hull: 5005, keys_seen: 0,
                  map: load("map-bonamist-2560"), jumps: Vec::new() }
     }
 
@@ -90,6 +93,10 @@ impl Galaxy {
             let rows = jump_rows(Some(&self.view()), at, 1440.0 / 1665.0);
             if let Some(hit) = rows.iter().position(|row| (point.0 - row.0).abs() < 60 && (point.1 - row.1).abs() < 8) {
                 self.jumps.push((self.here, card, if hit == rows.len() - 1 { "beacon" } else { "sector" }));
+                if self.destroyed_in_countdown {
+                    (self.hull, self.map_open, self.card) = (0, false, None);
+                    return;
+                }
                 (self.here, self.jumping, self.map_open, self.card) = (card, 3, false, None);
                 return;
             }
@@ -138,7 +145,8 @@ fn travel(directory: &std::path::Path, galaxy: &Arc<Mutex<Galaxy>>, sector: &str
     });
     let observed = galaxy.clone();
     let observe = Arc::new(move || {
-        let hull = (observed.lock().unwrap().jumping == 0).then_some(5005);
+        let galaxy = observed.lock().unwrap();
+        let hull = (galaxy.jumping == 0).then_some(galaxy.hull);
         Ok(Some(Arc::new(snapshot(hull, Some(5005)))))
     });
     let mut options = RunOptions::new(factory, observe, frame, "test", (2560, 1440), cancel);
@@ -175,6 +183,18 @@ fn already_there_it_jumps_nowhere() {
     let result = travel(&scratch.0, &galaxy, "MUNINN").unwrap();
     assert_eq!(result["reason"], "arrived");
     assert!(galaxy.lock().unwrap().jumps.is_empty());
+}
+
+/// Live 2026-12-20: destroyed 7 s into the countdown in Hatir, hull 0/5005 under the recovery dialog.
+#[test]
+fn a_ship_destroyed_before_the_jump_fires_ends_as_destroyed() {
+    let scratch = Scratch::new("travel");
+    let mut galaxy = Galaxy::new("MUNINN", cards(), false);
+    galaxy.destroyed_in_countdown = true;
+    let galaxy = Arc::new(Mutex::new(galaxy));
+    let result = travel(&scratch.0, &galaxy, "HATIR").unwrap();
+    assert_eq!(result["reason"], "destroyed", "{:?}", kinds(&result));
+    assert_eq!(galaxy.lock().unwrap().jumps.len(), 1);
 }
 
 fn out_of_range_only() -> Reach {
