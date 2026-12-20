@@ -663,6 +663,10 @@ fn unknown_occupied_port_gets_new_server_without_killing_listener() {
         assert_eq!(startup["workspace"], scratch.0.display().to_string());
         assert_eq!(startup["runs_root"], scratch.0.join("logs").join("mining").join("live-20261003").display().to_string(), "one separator, as pathlib writes it");
         assert!(get(&format!("{url}api/dock"))["hotkeys"]["registered"].get("F8").is_some(), "the panel answers on the new port");
+        // Live 2026-12-20: background builds starved the game reading until scans were refused.
+        use windows::Win32::System::Threading::{ABOVE_NORMAL_PRIORITY_CLASS, GetCurrentProcess, GetPriorityClass};
+        // SAFETY: reads this process's own priority class.
+        assert_eq!(unsafe { GetPriorityClass(GetCurrentProcess()) }, ABOVE_NORMAL_PRIORITY_CLASS.0, "it runs ahead of builds");
         stop.set();
         assert_eq!(running.join().unwrap().unwrap(), 0);
         assert_eq!(desk.hotkeys.load(Ordering::SeqCst), 1);

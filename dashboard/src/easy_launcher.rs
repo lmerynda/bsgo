@@ -1138,6 +1138,19 @@ pub fn open_browser(url: &str) {
     let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
 }
 
+/// Reads of the game come before background work. Live 2026-12-20: with builds holding every core a
+/// frame took 2-3 s to read, past the 2 s a scan accepts, so 59 of 69 scans were refused and a full
+/// field was called dry; at this priority, under the same load, reads took 0.4-0.7 s. The programs
+/// the dashboard starts (a restart's build, a hand-over) stay at normal priority.
+#[cfg(windows)]
+fn run_ahead_of_builds() {
+    use windows::Win32::System::Threading::{ABOVE_NORMAL_PRIORITY_CLASS, GetCurrentProcess, SetPriorityClass};
+    // SAFETY: changes this process's own priority class.
+    if let Err(error) = unsafe { SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS) } {
+        event_log::emit("launcher", "priority_unchanged", None, json!({"error": error.message()}));
+    }
+}
+
 /// The dashboard: reuse this workspace's running one, or serve one until stopped. The exit code.
 pub fn run(args: &Args, launch: Launch) -> Result<i32, Exception> {
     let io = |e: std::io::Error| Exception::new("OSError", e.to_string());
@@ -1205,6 +1218,7 @@ pub fn run(args: &Args, launch: Launch) -> Result<i32, Exception> {
     // One event log per dashboard start (event_log.rs; read with `wingman log`).
     event_log::start(local.join("events").join(format!("{}{}.jsonl", chrono::Utc::now().format("%Y%m%d-%H%M%S-"),
                                                        &launcher.instance_id[..8])));
+    run_ahead_of_builds();
     event_log::emit("launcher", "launcher_started", None, json!({"pid": std::process::id(),
         "workspace": workspace.display().to_string(), "runs_root": runs_root.display().to_string(), "no_browser": args.no_browser}));
     let panel = launch.panel;
