@@ -60,7 +60,9 @@ foreach ($process in $launchers + $panels) {
     Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
 }
 foreach ($process in $launchers) {
-    Wait-Process -Id $process.ProcessId -Timeout 10 -ErrorAction SilentlyContinue
+    # Live 2026-12-20: with builds holding every core the stopped dashboard took over 10 s to go; its
+    # exe was still locked, the old build stayed and the start found it still owning the workspace.
+    Wait-Process -Id $process.ProcessId -Timeout 60 -ErrorAction SilentlyContinue
 }
 Write-Output "Stopped $($launchers.Count) launcher and $($panels.Count) panel processes."
 
