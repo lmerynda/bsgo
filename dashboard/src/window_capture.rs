@@ -14,7 +14,7 @@ use crate::clock::monotonic;
 use crate::native_capture::{NativeCaptureError, WindowGeometry, Win32, bgrx_to_rgb};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use windows::Foundation::{TimeSpan, TypedEventHandler};
 use windows::Graphics::Capture::{Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem,
@@ -30,9 +30,9 @@ use windows::Win32::Graphics::Direct3D11::{
 };
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+use windows::Win32::System::Com::CoIncrementMTAUsage;
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
-use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
 use windows::core::Interface;
 
 fn error(message: impl Into<String>) -> NativeCaptureError {
@@ -50,6 +50,16 @@ fn window_bounds(hwnd: isize) -> Result<(i32, i32, i32, i32), NativeCaptureError
         return Err(error("Cannot inspect captured window frame bounds"));
     }
     Ok((rectangle.left, rectangle.top, rectangle.right, rectangle.bottom))
+}
+
+/// Holds the process's multithreaded apartment, which every thread without one of its own is in,
+/// for as long as the process runs. The windows crate keeps the capture factories it looked up;
+/// an apartment that ended with the capture thread unloaded the library under them, and the next
+/// connection's capture thread crashed the dashboard (live 2026-12-13 to 2026-12-20).
+fn keep_winrt_loaded() -> windows::core::Result<()> {
+    static HELD: OnceLock<windows::core::Result<()>> = OnceLock::new();
+    // SAFETY: takes one reference on the apartment; its cookie is dropped, so it is never released.
+    HELD.get_or_init(|| unsafe { CoIncrementMTAUsage() }.map(|_cookie| ())).clone()
 }
 
 /// Map WGC's QPC-based 100 ns source clock onto monotonic time.
@@ -203,8 +213,7 @@ impl WindowCapture {
             return Err(error("Window capture timeout must be finite and positive"));
         }
         let native = |e: windows::core::Error| error(e.message());
-        // SAFETY: joins (or keeps) this thread's multithreaded apartment for WinRT calls.
-        let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+        keep_winrt_loaded().map_err(native)?;
         if !GraphicsCaptureSession::IsSupported().unwrap_or(false) {
             return Err(error("Read-only window capture requires Windows Graphics Capture"));
         }
