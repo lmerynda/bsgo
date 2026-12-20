@@ -67,16 +67,26 @@ foreach ($process in $launchers) {
 Write-Output "Stopped $($launchers.Count) launcher and $($panels.Count) panel processes."
 
 # The new exe goes in by copy then rename, so a failed copy leaves the old exe whole.
+# The old one is moved aside first: Windows renames an exe something still holds but
+# does not replace it. Live 2026-12-20, twice: the stopped dashboard was gone, yet
+# Move-Item -Force over its exe failed and the previous build started again.
 $incoming = "$dashboardExe.new"
+$outgoing = "$dashboardExe.old-$([Guid]::NewGuid().ToString('N'))"
 try {
     New-Item -ItemType Directory -Path (Split-Path -Parent $dashboardExe) -Force | Out-Null
     Copy-Item -LiteralPath $stagedExe -Destination $incoming -Force
-    Move-Item -LiteralPath $incoming -Destination $dashboardExe -Force
+    if (Test-Path -LiteralPath $dashboardExe) { Move-Item -LiteralPath $dashboardExe -Destination $outgoing }
+    Move-Item -LiteralPath $incoming -Destination $dashboardExe
     Write-Output "Installed the new build at $dashboardExe."
 } catch {
     Write-Output "Could not install the new build ($($_.Exception.Message)); starting the previous one."
+    if ((Test-Path -LiteralPath $outgoing) -and -not (Test-Path -LiteralPath $dashboardExe)) {
+        Move-Item -LiteralPath $outgoing -Destination $dashboardExe
+    }
 } finally {
     Remove-Item -LiteralPath $incoming -Force -ErrorAction SilentlyContinue
+    # One still held stays until the next restart clears it.
+    Get-ChildItem -Path "$dashboardExe.old-*" -File | Remove-Item -Force -ErrorAction SilentlyContinue
 }
 
 # The shortcut's script waits 5 s for an early exit and reports failures itself.
