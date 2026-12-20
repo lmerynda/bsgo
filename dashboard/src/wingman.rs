@@ -477,7 +477,10 @@ fn bring_forward(_hwnd: isize) -> bool {
 #[cfg(windows)]
 fn grab(origin: (i32, i32), size: (i32, i32)) -> Result<image::RgbImage, Exception> {
     let geometry = crate::native_capture::WindowGeometry::new(0, 0, "", size, origin);
-    let rgb = crate::native_capture::Win32.capture_rgb(&geometry).map_err(|e| Exception::new("OSError", e.to_string()))?;
+    let api = crate::native_capture::Win32;
+    // Without the DPI context the desktop measures in scaled pixels: live 2026-12-20, 7680 wide for
+    // 11520 real ones, so a game on the third screen failed "outside the virtual desktop".
+    let rgb = api.dpi_context(|| api.capture_rgb(&geometry)).map_err(|e| Exception::new("OSError", e.to_string()))?;
     image::RgbImage::from_raw(size.0 as u32, size.1 as u32, rgb).ok_or_else(|| Exception::new("OSError", "screen grab size"))
 }
 
