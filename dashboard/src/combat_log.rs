@@ -39,11 +39,14 @@ pub const MEASURED_AT: f64 = 1.2975;
 /// edge (inside the box they merged the last lines into one) and above the news ticker.
 pub const LOG_BOX: (f64, f64, f64, f64) = (105., 680., 800., 170.); // left, top above the bottom edge, right, bottom above it
 /// Digit template images and the damage values of their lines, top to bottom ("You deal <value> ...").
+/// The number is the word at the given place: 2 in a damage line, 1 in a reward line ("+ <value> X ...").
+/// The third set was cut from a 4K HUD of 1.51 (live 2026-12-23: its 5 missed the match at some factors).
 /// The glyphs rasterize differently per HUD size: the second set was cut from a HUD of 1.01 at
 /// 2560 x 1440 (live 2026-11-22: the first set read "247" as "24?" and nothing at all at 1.0165).
-pub const TEMPLATE_SETS: [(&str, &[i64]); 2] = [
-    ("damage-digits.png", &[231, 244, 315, 193, 182, 506, 256, 276, 218, 222, 213, 135, 137]),
-    ("damage-digits-hud101.png", &[58, 274, 260, 142, 143, 62, 101, 69, 40, 52, 150, 200, 134, 62]),
+pub const TEMPLATE_SETS: [(&str, usize, &[i64]); 3] = [
+    ("damage-digits.png", 2, &[231, 244, 315, 193, 182, 506, 256, 276, 218, 222, 213, 135, 137]),
+    ("damage-digits-hud101.png", 2, &[58, 274, 260, 142, 143, 62, 101, 69, 40, 52, 150, 200, 134, 62]),
+    ("reward-digits-hud151.png", 1, &[563, 35, 17, 10, 3, 115, 3, 563, 35, 17, 10, 3, 115, 3]),
 ];
 /// The chat's tabs: the tab shown is filled salmon, the others near black.
 pub const TABS: [(&str, (f64, f64)); 4] = [("system", (100., 265.)), ("squadron", (265., 468.)), ("wing", (468., 685.)),
@@ -159,7 +162,7 @@ pub type Templates = Vec<(char, Vec<Shape>)>;
 
 fn load_templates() -> Templates {
     let mut templates: Templates = Vec::new();
-    for (name, values) in TEMPLATE_SETS {
+    for (name, at, values) in TEMPLATE_SETS {
         let path = data_dir().join(name);
         let image = image::open(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())).to_rgb8();
         let (ink, _) = ink(&image);
@@ -167,7 +170,7 @@ fn load_templates() -> Templates {
         let found = lines(&ink, 12);
         assert!(found.len() == values.len(), "RuntimeError: combat log digit templates do not match their values: {name}");
         for (&(top, bottom), value) in found.iter().zip(values) {
-            let number = &words(&ink, top, bottom)[2]; // "You deal <value> damage ..."
+            let number = &words(&ink, top, bottom)[at];
             for (digit, &(left, right)) in value.to_string().chars().zip(number) {
                 let sample = shape(&ink.slice(top, bottom, left, right)).expect("template digit ink");
                 match samples.iter_mut().find(|(d, _)| *d == digit) {

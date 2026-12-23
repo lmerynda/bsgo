@@ -401,3 +401,18 @@ fn a_name_not_known_yet_still_counts_and_its_picture_is_kept() {
     assert_eq!(pictures, 1);
     assert_eq!(log.summary(None)["totals"], serde_json::json!({"None": 2834}));
 }
+
+#[test]
+fn a_real_4k_log_at_a_hud_of_1_51_reads_every_reward_line_at_each_measured_factor() {
+    // Live 2026-12-23 in Gemino, 4 hours: no Cubits line was named, so today's Cubits stayed 0, and
+    // the 5 every payout there starts with read only at some factors.
+    let mut canvas = black();
+    pil::paste(&mut canvas, &data("log-3840-hud151-cubits-520.png"), 122, 1478);
+    for scale in [1.5124, 1.5137, 1.5189, 1.5206, 1.5269] {
+        let paid = read(&canvas, Some(scale));
+        assert_eq!(paid.iter().map(|(_, amount)| *amount).collect::<Vec<_>>(), [520, 24, 20, 10, 3, 154], "{scale}");
+        assert_eq!(paid[0].0.as_deref(), Some("Cubits"), "{scale}");
+        assert_eq!(paid[5].0.as_deref(), Some("Titanium"), "{scale}");
+        assert!(paid.iter().enumerate().all(|(i, (item, _))| [0, 5].contains(&i) || item.is_none()), "{scale}: {paid:?}");
+    }
+}
