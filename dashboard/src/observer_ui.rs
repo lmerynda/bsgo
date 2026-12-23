@@ -994,6 +994,9 @@ pub fn make_server(runs_root: &Path, port: u16, adapters: Adapters) -> std::io::
     // On at every app start, whatever an earlier session left (the user: "let it always be on
     // when we start the app"); live, a switch left off let the hull fall below half in Hatir.
     repair.set(&json!(true));
+    let restock = RestockSetting::new(runs_root.join(ammo_restock::SETTING_FILE));
+    // The user (2026-12-22): "Always recharge rocket ammo", the Tylium it costs does not matter.
+    restock.set(&json!(true));
     let observer = Observer {
         index: ObserverIndex::new(runs_root),
         npc_demo: NpcFarmDemo::new(),
@@ -1002,7 +1005,7 @@ pub fn make_server(runs_root: &Path, port: u16, adapters: Adapters) -> std::io::
         actions_lock: Mutex::new(()),
         mining: MiningSelection::at(&runs_root.join("mining-resources.json")),
         repair,
-        restock: RestockSetting::new(runs_root.join(ammo_restock::SETTING_FILE)),
+        restock,
         tailnet: adapters.tailnet,
         activity: ActivitySwitch::new(Arc::new(move || Arc::new(Wingman::new(Some(port))) as Arc<dyn Client>)),
         port,

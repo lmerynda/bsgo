@@ -175,6 +175,19 @@ fn missing_runs_root_is_not_created_by_read_only_observer() {
     assert!(!missing.exists());
 }
 
+/// The user (2026-12-22): "Always recharge rocket ammo"; auto-repair already had this rule.
+#[test]
+fn every_start_turns_auto_repair_and_ammo_restock_on() {
+    let scratch = Scratch::new();
+    for name in ["auto-repair.json", "ammo-restock.json"] {
+        write_json(&scratch.0.join(name), &json!({"enabled": false}));
+    }
+    let server = serve(&scratch.0, Adapters::default());
+    for path in ["/api/auto-repair", "/api/ammo-restock"] {
+        assert_eq!(server.get_with(path, &[]).json(), json!({"enabled": true}), "{path}");
+    }
+}
+
 #[test]
 fn index_uses_status_mtime_and_never_labels_completed_run_live() {
     let scratch = Scratch::new();
