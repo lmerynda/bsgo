@@ -34,10 +34,10 @@ use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-pub const SHIPS: [&str; 3] = ["Hel", "Jormung", "Nidhogg"];
-/// Each ship's hull maximum on the flight HUD (live 2026-11-24): the ship flown now, without docking.
+pub const SHIPS: [&str; 4] = ["Hel", "Jormung", "Nidhogg", "Fenrir"];
+/// Each ship's hull maximum on the flight HUD (live 2026-11-24, the Fenrir 2026-12-22): the ship flown now, without docking.
 /// The Nidhogg's is not read yet: it is always docked for.
-pub const SHIP_HULL: [(&str, i64); 2] = [("Hel", 5005), ("Jormung", 7147)];
+pub const SHIP_HULL: [(&str, i64); 3] = [("Hel", 5005), ("Jormung", 7147), ("Fenrir", 4719)];
 
 pub type Sleep = Arc<dyn Fn(f64) + Send + Sync>;
 pub type Clock = Arc<dyn Fn() -> f64 + Send + Sync>;

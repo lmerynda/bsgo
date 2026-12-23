@@ -1,0 +1,557 @@
+//! Fly to a farm spot by the sector map's coordinates (docs/design/fly-to-spot.md).
+//!
+//! The map (M) gives the position, never the heading, so the routine measures: it flies a short leg,
+//! reads the map again, and the displacement is the heading. A right-click on empty space turns the
+//! ship to that point of the view; each following leg corrects what the last one missed. The map's
+//! scale is learnt the same way, from the metres flown (speed over time) per unit moved.
+//!
+//!   locate  open the map, read "x, y, z" twice alike, close it; within ARRIVE_M of the spot: done
+//!   probe   heading unknown: a short leg straight ahead, turning first while something is there
+//!   leg     turn to the spot (or round a known large body on the way), fly, brake to stop there
+//!   face    turn to what the farm looks at
+//!
+//! Ends `at_spot`, or stops by itself with its cause: map_unread, did_not_move, no_headway,
+//! speed_unread, steering_failed, stop_not_observed, spot_not_reached, hull_below_half, destroyed.
+//! The map covers the HUD, so no hull reads there: input is gated by the stop file and focus, and the
+//! hull is watched while flying.
+
+use crate::exception::Exception;
+use crate::program::{Core, Program, RunOptions, run_program};
+use crate::pyjson::round_to;
+use crate::ship::Ship;
+use crate::ship_change::{Clock, Sleep, keep_frame, real_clock, real_sleep};
+use crate::system_map::{Position, coordinates, shown};
+use crate::visible_scan_vision::{clear_near, same_view, view_fingerprint};
+use image::RgbImage;
+use serde_json::{Map, Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+pub struct Spot {
+    pub at: Position,
+    /// What the farm looks at from there: x, y, z.
+    pub face: Position,
+    /// Bodies to fly round: x, y, radius in map units.
+    pub around: &'static [(f64, f64, f64)],
+}
+
+/// By activity (activities::ACTIVITIES, arrive "spot").
+pub const SPOTS: &[(&str, Spot)] = &[
+    // The user (2026-12-22): "This is where we should move to start Gemino farm", within 400 m, read
+    // off the map there. The ship faced the near planetoid. Around: off the same map, the planetoids,
+    // and the blue structure at the centre inside its yellow ring.
+    ("gemino_farm", Spot {
+        at: [85.8, 56.1, 0.0],
+        face: [73.0, -22.0, 0.0],
+        around: &[(0.0, 0.0, 45.0), (73.0, -22.0, 14.0), (65.0, -65.0, 14.0), (-31.6, 71.2, 14.0), (14.9, 80.8, 14.0),
+                  (-15.6, 90.0, 8.0), (-60.0, 55.0, 6.0), (-18.7, 42.8, 8.0)],
+    }),
+];
+
+pub fn spot_named(name: &str) -> Option<&'static Spot> {
+    SPOTS.iter().find(|(n, _)| *n == name).map(|(_, spot)| spot)
+}
+
+/// The user's accuracy.
+pub const ARRIVE_M: f64 = 400.0;
+/// Metres per map unit until a leg has measured it (2026-12-22: Vipers at 2575 and 2729 m stood
+/// 37-38 units off, 69-72 m each); on arrival the cautious value counts.
+const SCALE_M: f64 = 70.0;
+const SCALE_CAUTIOUS_M: f64 = 80.0;
+/// The line ships' braking, m/s2: coasting to a stop from v takes v2 / 2a.
+const BRAKE: f64 = 2.75;
+/// The view's focal length over its height: a 60 degree vertical field of view (2026-12-22: angles
+/// between bodies matched the map; Hatir 2026-12-16: 670 px of 1440 turned about 30 degrees).
+const FOCAL: f64 = 0.866;
+/// Degrees: smaller errors are flown and corrected on the next leg (the own ship covers the middle
+/// of the view); the largest turn per click keeps clear of the HUD.
+const SMALL_TURN: f64 = 10.0;
+const YAW_STEP: f64 = 28.0;
+const PITCH_UP: f64 = 20.0;
+const PITCH_DOWN: f64 = 10.8;
+/// Degrees between where a leg should have gone and went, past which the steering is not trusted.
+const TRUSTED: f64 = 20.0;
+const PROBE_M: f64 = 250.0;
+/// The longest leg while the last one did not go where it was pointed.
+const UNSURE_LEG_M: f64 = 700.0;
+
+pub struct FlyOptions {
+    pub settle: f64,
+    pub max_legs: usize,
+    pub max_seconds: f64,
+    pub sleep: Sleep,
+    pub clock: Clock,
+}
+
+impl Default for FlyOptions {
+    fn default() -> Self {
+        FlyOptions { settle: 0.7, max_legs: 16, max_seconds: 1200.0, sleep: real_sleep(), clock: real_clock() }
+    }
+}
+
+/// Where the ship points, degrees: yaw anticlockwise from the map's x, pitch up.
+#[derive(Clone, Copy, Debug)]
+struct Heading {
+    yaw: f64,
+    pitch: f64,
+}
+
+fn minus(a: Position, b: Position) -> Position {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn length(v: Position) -> f64 {
+    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+}
+
+fn heading_of(v: Position) -> Heading {
+    Heading { yaw: v[1].atan2(v[0]).to_degrees(), pitch: v[2].atan2(v[0].hypot(v[1])).to_degrees() }
+}
+
+fn wrap(degrees: f64) -> f64 {
+    (degrees + 180.0).rem_euclid(360.0) - 180.0
+}
+
+fn between(a: Heading, b: Heading) -> f64 {
+    let vector = |h: Heading| {
+        let (yaw, pitch) = (h.yaw.to_radians(), h.pitch.to_radians());
+        [pitch.cos() * yaw.cos(), pitch.cos() * yaw.sin(), pitch.sin()]
+    };
+    let (a, b) = (vector(a), vector(b));
+    (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).clamp(-1.0, 1.0).acos().to_degrees()
+}
+
+/// Where to fly now: `to`, or beside the first body the straight way there would pass too near.
+pub fn waypoint(from: Position, to: Position, around: &[(f64, f64, f64)]) -> Position {
+    const MARGIN: f64 = 4.0;
+    const BESIDE: f64 = 12.0;
+    let way = [to[0] - from[0], to[1] - from[1]];
+    let long = way[0].hypot(way[1]);
+    if long < 1.0 {
+        return to;
+    }
+    let ahead = [way[0] / long, way[1] / long];
+    let mut first: Option<(f64, Position)> = None;
+    for &(x, y, radius) in around {
+        let from_body = (from[0] - x).hypot(from[1] - y);
+        // Already near it: keep from getting much nearer, but do not flee.
+        let radius = radius.min(from_body - MARGIN - 1.0);
+        let along = (x - from[0]) * ahead[0] + (y - from[1]) * ahead[1];
+        if radius <= 0.0 || along <= 0.0 || along >= long {
+            continue;
+        }
+        let nearest = [from[0] + ahead[0] * along - x, from[1] + ahead[1] * along - y];
+        let miss = nearest[0].hypot(nearest[1]);
+        if miss >= radius + MARGIN || first.is_some_and(|(a, _)| a <= along) {
+            continue;
+        }
+        let side = if miss > 0.5 { [nearest[0] / miss, nearest[1] / miss] } else { [-ahead[1], ahead[0]] };
+        first = Some((along, [x + side[0] * (radius + BESIDE), y + side[1] * (radius + BESIDE), to[2]]));
+    }
+    first.map_or(to, |(_, beside)| beside)
+}
+
+pub struct FlyTo {
+    core: Core,
+    spot: &'static Spot,
+    pub options: FlyOptions,
+    folder: Option<PathBuf>,
+    shots: usize,
+    started: f64,
+    at: Option<Position>,
+    heading: Option<Heading>,
+    /// The leg just flown: where it began and its metres.
+    leg: Option<(Position, f64)>,
+    legs: usize,
+    metres_per_unit: Option<f64>,
+    trusted: bool,
+    /// Legs in a row that did not go where they were pointed, or not at all.
+    astray: usize,
+    stuck: usize,
+    moving: bool,
+    map_open: bool,
+}
+
+type Next = Result<Option<String>, Exception>;
+
+impl FlyTo {
+    pub fn new(spot: &str, options: FlyOptions) -> Result<Self, Exception> {
+        let found = spot_named(spot).ok_or_else(|| Exception::value(format!("spot_unknown: {spot}")))?;
+        let core = Core::new("fly_to");
+        core.update(vec![("spot", json!(spot)), ("target", json!(found.at))]);
+        let started = (options.clock)();
+        Ok(FlyTo { core, spot: found, options, folder: None, shots: 0, started, at: None, heading: None, leg: None, legs: 0,
+                   metres_per_unit: None, trusted: false, astray: 0, stuck: 0, moving: false, map_open: false })
+    }
+
+    fn sleep(&self, seconds: f64) {
+        (self.options.sleep)(seconds);
+    }
+
+    fn clock(&self) -> f64 {
+        (self.options.clock)()
+    }
+
+    fn keep(&mut self, image: &RgbImage, label: &str) {
+        keep_frame(self.folder.as_deref(), &mut self.shots, image, label);
+    }
+
+    fn end(&self, reason: &str, detail: Vec<(&str, Value)>) -> Option<String> {
+        self.decide(reason, detail);
+        self.core.update(vec![("state", json!("recorded")), ("reason", json!(reason)), ("position", json!(self.at)),
+                              ("legs", json!(self.legs)), ("metres_per_unit", json!(self.metres_per_unit.map(|m| round_to(m, 1))))]);
+        None
+    }
+
+    fn scale(&self) -> f64 {
+        self.metres_per_unit.unwrap_or(SCALE_M)
+    }
+
+    /// The ship's coordinates off the map, read twice alike; the map is closed again after.
+    fn read_map(&mut self, ship: &Arc<Ship>) -> Result<Option<Position>, Exception> {
+        let mut found = None;
+        // Never pressed over a map that shows. When its bar does not read in time, the second M closes it.
+        for _ in 0..2 {
+            if !shown(&ship.capture(30.0)?) {
+                ship.press("M", Some("sector_map"))?;
+            }
+            self.map_open = true;
+            let mut last = None;
+            for _ in 0..8 {
+                self.sleep(self.options.settle);
+                let image = ship.capture(30.0)?;
+                let read = coordinates(&image);
+                if read.is_some() && read == last {
+                    self.keep(&image, "map");
+                    found = read;
+                    break;
+                }
+                last = read;
+            }
+            if found.is_some() || ship.canceled() {
+                break;
+            }
+        }
+        for _ in 0..3 {
+            let image = ship.capture(30.0)?;
+            if !shown(&image) {
+                self.map_open = false;
+                break;
+            }
+            ship.press("M", Some("sector_map_close"))?;
+            self.sleep(2.0 * self.options.settle);
+        }
+        if self.map_open {
+            return Err(Exception::runtime("sector_map_left_open"));
+        }
+        Ok(found)
+    }
+
+    fn state_locate(&mut self, ship: &Arc<Ship>) -> Next {
+        let Some(at) = self.read_map(ship)? else {
+            let image = ship.capture(30.0)?;
+            self.keep(&image, "map-unread");
+            return Ok(if ship.canceled() { None } else { self.end("map_unread", vec![]) });
+        };
+        self.at = Some(at);
+        if let Some((from, metres)) = self.leg.take() {
+            let moved = minus(at, from);
+            let units = length(moved);
+            if units < 1.0 {
+                self.heading = None;
+                self.stuck += 1;
+                self.decide("no_movement", vec![("metres", json!(metres.round()))]);
+                if self.stuck >= 2 {
+                    return Ok(self.end("did_not_move", vec![]));
+                }
+            } else {
+                self.stuck = 0;
+                let went = heading_of(moved);
+                let off = self.heading.map(|aimed| between(aimed, went));
+                // A reading far from any plausible scale is a leg that was not straight.
+                if metres >= 0.8 * PROBE_M && (50.0..=100.0).contains(&(metres / units)) {
+                    self.metres_per_unit = Some(metres / units);
+                }
+                if let Some(off) = off {
+                    self.trusted = off <= TRUSTED;
+                    self.astray = if self.trusted { 0 } else { self.astray + 1 };
+                }
+                self.heading = Some(went);
+                self.decide("moved", vec![("units", json!(round_to(units, 1))), ("metres", json!(metres.round())),
+                                          ("off_degrees", json!(off.map(|o| round_to(o, 1)))),
+                                          ("yaw", json!(round_to(went.yaw, 1))), ("pitch", json!(round_to(went.pitch, 1)))]);
+                if self.astray >= 3 {
+                    return Ok(self.end("steering_failed", vec![]));
+                }
+            }
+        }
+        let units = length(minus(self.spot.at, at));
+        self.decide("located", vec![("at", json!(at)), ("units_left", json!(round_to(units, 1)))]);
+        if units * self.metres_per_unit.unwrap_or(SCALE_CAUTIOUS_M) <= ARRIVE_M {
+            return Ok(match self.heading {
+                Some(_) => Some("face".into()),
+                None => self.end("at_spot", vec![]), // it was there already, as the user parked it
+            });
+        }
+        if self.legs >= self.options.max_legs || self.clock() - self.started > self.options.max_seconds {
+            return Ok(self.end("spot_not_reached", vec![("units_left", json!(round_to(units, 1)))]));
+        }
+        Ok(Some(if self.heading.is_some() { "leg" } else { "probe" }.into()))
+    }
+
+    /// Straight ahead for a first heading; while something fills the way (the outpost, by the
+    /// beacon), a turn to the right first.
+    fn state_probe(&mut self, ship: &Arc<Ship>) -> Next {
+        for _ in 0..6 {
+            let image = ship.capture(30.0)?;
+            let (cx, high) = (image.width() as i64 / 2, image.height() as i64 * 2 / 5);
+            if clear_near(&image, cx, high, 0.05).is_some() || ship.canceled() {
+                break;
+            }
+            self.keep(&image, "way-blocked");
+            if self.turn(ship, &image, YAW_STEP, 0.0)?.is_none() {
+                break;
+            }
+        }
+        self.fly(ship, PROBE_M)
+    }
+
+    fn state_leg(&mut self, ship: &Arc<Ship>) -> Next {
+        let (Some(at), Some(_)) = (self.at, self.heading) else { return Ok(Some("locate".into())) };
+        let goal = waypoint(at, self.spot.at, self.spot.around);
+        let way = minus(goal, at);
+        let left = self.aim(ship, heading_of(way))?;
+        if ship.canceled() {
+            return Ok(None);
+        }
+        if left > 60.0 {
+            return Ok(self.end("steering_failed", vec![("degrees_left", json!(round_to(left, 1)))]));
+        }
+        // Off by `left` degrees the way passes nearest the goal after this much of it.
+        let metres = length(way) * self.scale() * left.to_radians().cos();
+        let metres = if self.trusted { metres } else { metres.min(UNSURE_LEG_M) };
+        self.decide("leg", vec![("goal", json!(goal.map(|v| round_to(v, 1)))), ("round", json!(goal != self.spot.at)),
+                                ("metres", json!(metres.round())), ("degrees_left", json!(round_to(left, 1)))]);
+        self.fly(ship, metres.max(150.0))
+    }
+
+    fn state_face(&mut self, ship: &Arc<Ship>) -> Next {
+        let at = self.at.unwrap_or(self.spot.at);
+        let left = self.aim(ship, heading_of(minus(self.spot.face, at)))?;
+        if ship.canceled() {
+            return Ok(None);
+        }
+        let image = ship.capture(30.0)?;
+        self.keep(&image, "at-spot");
+        Ok(self.end("at_spot", vec![("degrees_left", json!(round_to(left, 1)))]))
+    }
+
+    /// Turn toward `to`, click by click; the degrees still missing.
+    fn aim(&mut self, ship: &Arc<Ship>, to: Heading) -> Result<f64, Exception> {
+        for _ in 0..12 {
+            let Some(now) = self.heading else { break };
+            let (right, up) = (-wrap(to.yaw - now.yaw), to.pitch - now.pitch);
+            if right.abs() < SMALL_TURN && up.abs() < SMALL_TURN || ship.canceled() {
+                break;
+            }
+            let image = ship.capture(30.0)?;
+            if self.turn(ship, &image, right.clamp(-YAW_STEP, YAW_STEP), up.clamp(-PITCH_DOWN, PITCH_UP))?.is_none() {
+                break;
+            }
+        }
+        Ok(self.heading.map_or(180.0, |now| between(now, to)))
+    }
+
+    /// One right-click `right` and `up` degrees off the middle of the view, or on the nearest empty
+    /// space; the heading follows the point clicked. None without empty space there.
+    fn turn(&mut self, ship: &Arc<Ship>, image: &RgbImage, right: f64, up: f64) -> Result<Option<()>, Exception> {
+        let (cx, cy, focal) = (image.width() as f64 / 2.0, image.height() as f64 / 2.0, image.height() as f64 * FOCAL);
+        let (x, y) = (cx + focal * right.to_radians().tan(), cy - focal * up.to_radians().tan());
+        let Some((x, y)) = clear_near(image, x.round() as i64, y.round() as i64, 0.14) else {
+            self.keep(image, "no-clear-space");
+            self.decide("no_clear_space", vec![("right", json!(round_to(right, 1))), ("up", json!(round_to(up, 1)))]);
+            return Ok(None);
+        };
+        let turned = (((x as f64 - cx) / focal).atan().to_degrees(), ((cy - y as f64) / focal).atan().to_degrees());
+        let before = view_fingerprint(image);
+        ship.click(x, y, "fly_to_turn", "right")?;
+        let changed = self.settled(ship, before.as_deref())?;
+        if let Some(heading) = &mut self.heading {
+            heading.yaw = wrap(heading.yaw - turned.0);
+            heading.pitch += turned.1;
+        }
+        self.decide("turned", vec![("right", json!(round_to(turned.0, 1))), ("up", json!(round_to(turned.1, 1))), ("seen", json!(changed))]);
+        if !changed {
+            // The Target camera holds on a selection (Auto-mine, live): C drops it. Whether the ship
+            // turned shows on the map, after a short leg.
+            if ship.card(ship.latest().as_deref()).get("present") == Some(&json!(true)) {
+                ship.press("C", Some("fly_to_view_reset"))?;
+                self.sleep(2.0 * self.options.settle);
+            }
+            self.trusted = false;
+        }
+        if self.speed(ship).is_some_and(|speed| speed > 0.0) {
+            self.moving = true; // the click set the ship moving
+            self.brake(ship)?;
+        }
+        Ok(Some(()))
+    }
+
+    /// Until the view has changed and holds still, 20 s at most; whether it changed.
+    fn settled(&self, ship: &Arc<Ship>, before: Option<&[u8]>) -> Result<bool, Exception> {
+        let start = self.clock();
+        let (mut changed, mut still, mut last) = (false, 0, None::<Vec<u8>>);
+        while self.clock() - start < if changed { 20.0 } else { 8.0 } && !ship.canceled() {
+            self.sleep(0.4);
+            let current = view_fingerprint(&ship.capture(30.0)?);
+            changed = changed || (before.is_some() && current.is_some() && !same_view(before, current.as_deref()));
+            still = if same_view(last.as_deref(), current.as_deref()) { still + 1 } else { 0 };
+            last = current;
+            if changed && still >= 2 {
+                break;
+            }
+        }
+        Ok(changed)
+    }
+
+    fn speed(&self, ship: &Arc<Ship>) -> Option<f64> {
+        Ship::field(ship.latest().as_deref(), "speed").and_then(|v| v.as_f64())
+    }
+
+    /// The way the hull ends a flight, or None.
+    fn hurt(&self, ship: &Arc<Ship>) -> Option<&'static str> {
+        let snapshot = ship.latest();
+        if Ship::field(snapshot.as_deref(), "hull_current").and_then(|hull| hull.as_f64()) == Some(0.0) {
+            return Some("destroyed");
+        }
+        ship.hull_lost(snapshot.as_deref()).then_some("hull_below_half")
+    }
+
+    /// Full throttle until the coast after PageDown ends `metres` on, then the map again.
+    fn fly(&mut self, ship: &Arc<Ship>, metres: f64) -> Next {
+        let Some(from) = self.at else { return Ok(Some("locate".into())) };
+        self.legs += 1;
+        self.moving = true;
+        ship.press("PageUp", Some("fly_to_throttle"))?;
+        let start = self.clock();
+        let (mut pressed, mut presses, mut now) = (start, 1, start);
+        let (mut travelled, mut speed) = (0.0, None::<f64>);
+        while !ship.canceled() {
+            self.sleep(0.5);
+            let (then, read) = (now, self.speed(ship));
+            now = self.clock();
+            speed = read.or(speed); // unread for a while over a bright body: the last one holds
+            travelled += speed.unwrap_or(0.0) * (now - then);
+            self.publish(Some("flying"), vec![("travelled_m", json!(round_to(travelled, 0))), ("leg_m", json!(round_to(metres, 0)))]);
+            if let Some(cause) = self.hurt(ship) {
+                self.brake(ship)?;
+                return Ok(self.end(cause, vec![]));
+            }
+            let v = speed.unwrap_or(0.0);
+            if travelled + v * v / (2.0 * BRAKE) >= metres || now - start > metres / 8.0 + 60.0 {
+                break;
+            }
+            if v < 1.0 && now - pressed > 5.0 {
+                if presses >= 3 {
+                    self.brake(ship)?;
+                    return Ok(self.end(if speed.is_none() { "speed_unread" } else { "no_headway" }, vec![]));
+                }
+                ship.press("PageUp", Some("fly_to_throttle"))?;
+                (pressed, presses) = (now, presses + 1);
+            }
+        }
+        let Some(coast) = self.brake(ship)? else {
+            return Ok(if ship.canceled() { None } else { self.end("stop_not_observed", vec![]) });
+        };
+        self.leg = Some((from, travelled + coast));
+        Ok(Some("locate".into()))
+    }
+
+    /// PageDown until the speed reads zero twice; the metres coasted, or None when no stop showed.
+    fn brake(&mut self, ship: &Arc<Ship>) -> Result<Option<f64>, Exception> {
+        ship.press("PageDown", Some("fly_to_brake"))?;
+        let start = self.clock();
+        let (mut pressed, mut now) = (start, start);
+        let (mut coasted, mut speed, mut zeros, mut seen) = (0.0, 0.0, 0, f64::MIN);
+        while now - start < 60.0 && !ship.canceled() {
+            self.sleep(0.5);
+            let then = now;
+            now = self.clock();
+            let snapshot = ship.latest();
+            let read = Ship::field(snapshot.as_deref(), "speed").and_then(|v| v.as_f64());
+            speed = read.unwrap_or(speed);
+            coasted += speed * (now - then);
+            let at = snapshot.as_ref().map_or(f64::MIN, |s| s.acquired_at);
+            if read.is_some() && at > seen {
+                zeros = if read == Some(0.0) { zeros + 1 } else { 0 };
+                seen = at;
+            }
+            if zeros >= 2 {
+                self.moving = false;
+                return Ok(Some(coasted));
+            }
+            if now - pressed >= 4.0 {
+                ship.press("PageDown", Some("fly_to_brake"))?; // live 2026-12-10: one was not enough after a ram
+                pressed = now;
+            }
+        }
+        Ok(None)
+    }
+}
+
+impl Program for FlyTo {
+    fn core(&self) -> &Core {
+        &self.core
+    }
+
+    fn initial(&self) -> &'static str {
+        "locate"
+    }
+
+    /// The map hides the HUD.
+    fn hud_watch(&self) -> bool {
+        false
+    }
+
+    fn loop_fields(&self) -> Map<String, Value> {
+        [("target", json!(self.spot.at)), ("at", json!(self.at)), ("legs", json!(self.legs))]
+            .into_iter().map(|(k, v)| (k.to_string(), v)).collect()
+    }
+
+    fn begin(&mut self, ship: &Arc<Ship>) -> Result<(), Exception> {
+        // Both pass a stop: the brake, and the M that closes the map.
+        ship.add_cleanup_key("PageDown");
+        ship.add_cleanup_key("M");
+        Ok(())
+    }
+
+    fn cleanup(&mut self, ship: &Arc<Ship>) -> Result<(), Exception> {
+        if self.moving {
+            ship.press("PageDown", Some("fly_to_brake"))?;
+        }
+        // Looked at first: another M would open a closed map.
+        if self.map_open && shown(&ship.capture(5.0)?) {
+            ship.press("M", Some("sector_map_close"))?;
+        }
+        Ok(())
+    }
+
+    fn state(&mut self, name: &str, ship: &Arc<Ship>) -> Next {
+        match name {
+            "locate" => self.state_locate(ship),
+            "probe" => self.state_probe(ship),
+            "leg" => self.state_leg(ship),
+            "face" => self.state_face(ship),
+            other => Err(Exception::new("AttributeError", format!("'FlyTo' object has no attribute 'state_{other}'"))),
+        }
+    }
+}
+
+pub fn run_fly_to(output: &Path, spot: &str, fly: FlyOptions, mut options: RunOptions) -> Result<Map<String, Value>, Exception> {
+    let mut program = FlyTo::new(spot, fly)?;
+    let folder = output.join("frames");
+    std::fs::create_dir_all(&folder).map_err(|e| Exception::new("OSError", e.to_string()))?;
+    program.folder = Some(folder);
+    options.guard = Some(Arc::new(|_record| true));
+    run_program(&mut program, output, options)
+}

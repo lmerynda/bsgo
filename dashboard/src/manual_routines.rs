@@ -29,6 +29,7 @@ use crate::observer_ui::MiningSelection;
 use crate::npc_fight::{Check, FrameFn, NpcFightOptions, run_npc_fight};
 use crate::program::{DispatcherFactory as ProgramFactory, RunOptions};
 use crate::ship::Frame;
+use crate::fly_to::{FlyOptions, run_fly_to};
 use crate::ship_change::{ShipChangeOptions, run_ship_change};
 use crate::spectris_farm::{SpectrisFarmOptions, run_spectris_farm};
 use crate::travel::{TravelOptions, run_travel};
@@ -569,6 +570,11 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
             let sector = key("sector")?;
             return run_travel(&output, sector.as_str(), TravelOptions::default(), self.program_options(dispatcher, args)).map(Value::Object);
         }
+        if name == "fly_to" {
+            (args.on_progress)(&output.join("fly_to"));
+            let spot = key("spot")?;
+            return run_fly_to(&output, spot.as_str().unwrap_or_default(), FlyOptions::default(), self.program_options(dispatcher, args)).map(Value::Object);
+        }
         if name == "auto_mine" {
             (args.on_progress)(&output.join("mining"));
             let (guns, moving) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
@@ -980,7 +986,7 @@ impl<S: Source + 'static> Runner for GuardedManualRoutines<S> {
             // Auto-mine's scan passes are the visible scan's.
             "visible_scan" | "auto_mine" => self.supports_visible_scan(),
             // Any size: these read the HUD at its measured factor.
-            "npc_fight" | "ship_change" | "travel" | "ui_probe" | "gear_change" | "spectris_farm" => true,
+            "npc_fight" | "ship_change" | "travel" | "fly_to" | "ui_probe" | "gear_change" | "spectris_farm" => true,
             _ => false,
         }
     }

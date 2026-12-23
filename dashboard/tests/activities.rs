@@ -1,7 +1,7 @@
 //! test_activities.py: the activity switcher's chain: stop what runs, change ship, then start or
 //! hand over to the user.
 
-use bsgo::activities::{ActivitySwitch, Client, switch};
+use bsgo::activities::{ActivitySwitch, Client, SwitchOptions, ship_for, ships_file, switch};
 use bsgo::exception::Exception;
 use serde_json::{Map, Value, json};
 use std::sync::{Arc, Mutex};
@@ -13,6 +13,7 @@ struct Dashboard {
     ship_change: &'static str,
     travel: &'static str,
     gear: &'static str,
+    flight: &'static str,
     calls: Mutex<Vec<(String, String, Value)>>,
     last: Mutex<Map<String, Value>>,
     gate: Option<Arc<(Mutex<bool>, std::sync::Condvar)>>,
@@ -21,7 +22,7 @@ struct Dashboard {
 impl Dashboard {
     fn new() -> Dashboard {
         Dashboard { owner: Mutex::new(None), sector: "51 BONAMIST", ship_change: "ship_changed", travel: "arrived",
-                    gear: "gear_changed", calls: Mutex::default(), last: Mutex::default(), gate: None }
+                    gear: "gear_changed", flight: "at_spot", calls: Mutex::default(), last: Mutex::default(), gate: None }
     }
 
     fn in_sector(sector: &'static str) -> Dashboard {
@@ -75,6 +76,7 @@ impl Client for Dashboard {
                 json!({"result": {"reason": reason, "sector": null, "probe_evidence": {"reason": reason, "sector": self.sector}}})
             }
             "gear_change" => json!({"result": {"reason": self.gear, "probe_evidence": {"reason": self.gear, "done": ["fill-W1"]}}}),
+            "fly_to" => json!({"result": {"reason": self.flight, "probe_evidence": {"reason": self.flight, "position": [86.1, 56.6, -0.1]}}}),
             _ => json!({"state": "recorded"}),
         }))
     }
@@ -92,7 +94,7 @@ impl Client for Dashboard {
 }
 
 fn run(dashboard: &Dashboard, activity: &str) -> Map<String, Value> {
-    switch(dashboard, activity, None, 420.0, 900.0).unwrap()
+    switch(dashboard, activity, SwitchOptions::default()).unwrap()
 }
 
 fn outcome(out: &Map<String, Value>) -> (Value, Value) {
@@ -103,12 +105,12 @@ const W: [&str; 8] = ["W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8"];
 
 #[test]
 fn a_farm_moves_its_weapons_from_the_other_farm_ship_before_its_own_change() {
-    let dashboard = Dashboard::in_sector("227 GEMINO");
-    let out = run(&dashboard, "gemino_farm");
+    let dashboard = Dashboard::in_sector("HATIR");
+    let out = run(&dashboard, "hatir_npc_farm");
     let calls = dashboard.calls();
     let starts: Vec<(String, Value)> = calls.iter().map(|c| (c.1.clone(), c.2.get("ship").cloned().unwrap_or(Value::Null))).collect();
-    assert_eq!(starts, [("ship_change".into(), json!("Nidhogg")), ("gear_change".into(), json!("Nidhogg")),
-                        ("ship_change".into(), json!("Jormung")), ("gear_change".into(), json!("Jormung")),
+    assert_eq!(starts, [("ship_change".into(), json!("Jormung")), ("gear_change".into(), json!("Jormung")),
+                        ("ship_change".into(), json!("Nidhogg")), ("gear_change".into(), json!("Nidhogg")),
                         ("ship_change".into(), Value::Null)]);
     assert_eq!(calls[4].2, json!({"ship": null, "undock": true}), "only undocks the commanded ship");
     assert_eq!(calls[0].2["stay"], json!(true), "commanded and kept docked");
@@ -122,18 +124,81 @@ fn a_farm_moves_its_weapons_from_the_other_farm_ship_before_its_own_change() {
     assert_eq!(outcome(&out), (json!(true), json!("fly_to_the_spot")));
 }
 
+/// The user (2026-12-22): click Gemino farm, and Wingman makes sure of the Fenrir, jumps to Gemino, flies
+/// to the spot and starts the NPC farm.
+#[test]
+fn gemino_farm_takes_the_fenrir_jumps_flies_to_the_spot_and_starts_by_itself() {
+    let dashboard = Dashboard::in_sector("HATIR");
+    let out = run(&dashboard, "gemino_farm");
+    assert_eq!(dashboard.calls(), [call("start", "ship_change", json!({"ship": "Fenrir"})), call("start", "travel", json!({"sector": "227 GEMINO"})),
+                                   call("start", "fly_to", json!({"spot": "gemino_farm"})), call("start", "gemino_farm", json!({}))]);
+    assert_eq!(out["accepted"], json!(true));
+    assert!(out["steps"].as_array().unwrap().contains(&json!({"flown": "at_spot", "position": [86.1, 56.6, -0.1]})));
+    // In Gemino already: no jump.
+    let there = Dashboard { ship_change: "ship_already", ..Dashboard::in_sector("227 GEMINO") };
+    run(&there, "gemino_farm");
+    assert_eq!(there.routines(), ["ship_change", "fly_to", "gemino_farm"]);
+}
+
+#[test]
+fn a_flight_that_does_not_reach_the_spot_starts_no_farm() {
+    let dashboard = Dashboard { flight: "spot_not_reached", ..Dashboard::in_sector("227 GEMINO") };
+    let out = run(&dashboard, "gemino_farm");
+    assert_eq!(outcome(&out), (json!(false), json!("spot_not_reached")));
+    assert_eq!(dashboard.routines(), ["ship_change", "fly_to"]);
+}
+
+#[test]
+fn stop_everything_between_two_steps_starts_nothing_more() {
+    let dashboard = Dashboard::in_sector("HATIR");
+    let stopped = || dashboard.routines().contains(&"travel".to_string());
+    let out = switch(&dashboard, "gemino_farm", SwitchOptions { stopped: &stopped, ..SwitchOptions::default() }).unwrap();
+    assert_eq!(outcome(&out), (json!(false), json!("stopped")));
+    assert_eq!(dashboard.routines(), ["ship_change", "travel"]);
+}
+
+#[test]
+fn the_ships_file_picks_the_ship_and_a_bad_one_moves_nothing() {
+    let folder = std::env::temp_dir().join(format!("bsgo-ships-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let ships = folder.join("activity-ships.json");
+    let with = |text: &str| {
+        std::fs::write(&ships, text).unwrap();
+        let dashboard = Dashboard { owner: Mutex::new(Some("auto_mine".into())), ..Dashboard::in_sector("227 GEMINO") };
+        let out = switch(&dashboard, "gemino_farm", SwitchOptions { ships: ships.clone(), ..SwitchOptions::default() }).unwrap();
+        (dashboard, out["reason"].as_str().unwrap().to_string())
+    };
+    let (dashboard, _) = with(r#"{"gemino_farm": "Jormung"}"#);
+    assert_eq!(dashboard.calls()[1], call("start", "ship_change", json!({"ship": "Jormung"})));
+    for (text, reason) in [(r#"{"gemino_farm": "Galactica"}"#, "activity_ships_file_unknown_ship: Galactica (known: Hel, Jormung, Nidhogg, Fenrir)"),
+                           ("{}", "activity_ships_file_has_no_ship_for: gemino_farm"), ("{", "activity_ships_file_invalid")] {
+        let (dashboard, why) = with(text);
+        assert!(why.starts_with(reason), "{why}");
+        assert_eq!(dashboard.calls(), [], "nothing stopped, nothing started");
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(ship_for(&ships, "gemino_farm"), Err("activity_ships_file_missing".into()));
+}
+
+#[test]
+fn every_activity_has_a_ship_in_the_file() {
+    for (name, _) in bsgo::activities::ACTIVITIES {
+        assert!(ship_for(&ships_file(), name).is_ok(), "{name}");
+    }
+}
+
 #[test]
 fn a_failed_command_starts_no_gear_step() {
-    let dashboard = Dashboard { ship_change: "ship_not_in_hangar", ..Dashboard::in_sector("227 GEMINO") };
-    let out = run(&dashboard, "gemino_farm");
+    let dashboard = Dashboard { ship_change: "ship_not_in_hangar", ..Dashboard::in_sector("HATIR") };
+    let out = run(&dashboard, "hatir_npc_farm");
     assert_eq!(outcome(&out), (json!(false), json!("ship_not_in_hangar")));
     assert_eq!(dashboard.routines(), ["ship_change"]);
 }
 
 #[test]
 fn a_gear_step_that_fails_ends_the_switch_before_undocking() {
-    let dashboard = Dashboard { gear: "install_dialog_not_shown", ..Dashboard::in_sector("227 GEMINO") };
-    let out = run(&dashboard, "gemino_farm");
+    let dashboard = Dashboard { gear: "install_dialog_not_shown", ..Dashboard::in_sector("HATIR") };
+    let out = run(&dashboard, "hatir_npc_farm");
     assert_eq!(outcome(&out), (json!(false), json!("install_dialog_not_shown")));
     assert_eq!(dashboard.routines(), ["ship_change", "gear_change"]);
 }

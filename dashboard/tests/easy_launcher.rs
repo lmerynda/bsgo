@@ -174,7 +174,7 @@ fn detected_dimensions_configure_observation_and_block_uncalibrated_actions() {
         assert_eq!(launcher.actions_snapshot()["current_observation"]["layout_calibration"]["status"], "registered");
         assert_eq!(state["game"]["startup_layout"]["scaled_routines"],
                    json!(["npc_fight", "scan_selected", "auto_scan_selected", "scan_nearby_unscanned", "scan_field", "auto_mine",
-                          "spectris_farm", "ship_change", "travel", "ui_probe", "gear_change"]));
+                          "spectris_farm", "ship_change", "travel", "fly_to", "ui_probe", "gear_change"]));
         let refused = launcher.start_action("approach_current_target", None).unwrap();
         assert_eq!((&refused["accepted"], &refused["reason"]), (&json!(false), &json!("game_client_dimensions_not_control_validated")));
         let actions = launcher.actions_snapshot();

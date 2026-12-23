@@ -14,21 +14,24 @@ User decisions (2026-11-24):
 - Any owned ship can be taken out in any outpost's hangar: dock wherever the chain is.
 - Route: automatic from the galaxy map. A hop is any sector whose distance is not red; the
   Tylium shown is paid.
-- Ships: **Hel** mines (Hatir asteroid farm), **Jormung** (Jormungandr) farms NPCs
-  (Bonamist, Spectris, Gemino farms).
-- Platform farm spots have no coordinates on screen: after arriving, the chain stops and asks
+- Ships: the user's file `dashboard/config/activity-ships.json` names each activity's ship (user,
+  2026-12-22: "make ship selection configurable via a file"), read at every switch. Known ships:
+  Hel, Jormung, Nidhogg, Fenrir. A missing file or an unknown ship refuses the switch.
+- Gemino farm runs from one click (user, 2026-12-22): ship, jumps, the flight to its spot
+  ([fly-to-spot](../design/fly-to-spot.md)), the farm. The panel's Gemino farm button and F9 start it.
+- The other platform farms' spots are not stored yet: after arriving, the chain stops and asks
   the user to fly to the spot, then starts the farm (a "place the ship, then F9" step).
 
 ## Activities
 
 An activity is a preset, the way Gemino and Bonamist farms already are (wingman.py FARMS):
 
-| Activity | Sector | Ship | Arrive at | Routine |
+| Activity | Sector | Ship (as shipped) | Arrive at | Routine |
 |---|---|---|---|---|
 | Hatir asteroid farm | HATIR | Hel | user places ship at 73.8, -69.1, 0.8, facing the first planetoid ([plan](../design/hatir-mining-position.md)) | auto_mine (resources) |
 | Bonamist farm | 51 BONAMIST | Jormung | user places ship | spectris_farm, Bonamist preset |
 | Spectris farm | SPECTRIS | Jormung | user places ship | spectris_farm |
-| Gemino farm | GEMINO | Jormung | user places ship | spectris_farm, Gemino preset |
+| Gemino farm | GEMINO | Fenrir, as fitted | Wingman flies to 85.8, 56.1, 0.0 (±400 m) | spectris_farm, Gemino preset |
 
 ## The travel chain
 
@@ -70,7 +73,7 @@ Every step has a timeout and a concrete failure cause (auto stop): `jump_out_of_
    station's red button bar), DOCK offered, hangar open, the hangar ship's name (station.py).
 2. ✅ Ship change (ship_change.py): select the outpost by its name label, or beacon-jump first;
    dock, Hangar, the ship by its learnt name crop, COMMAND, Ok, undock until the hull reads. The
-   ship flown now is known by its hull maximum (Hel 5005, Jormung 7147): no dock for it.
+   ship flown now is known by its hull maximum (Hel 5005, Jormung 7147, Fenrir 4719): no dock for it.
 3. ✅ Travel (travel.py): the destination's card; out of range (no rows), measured sectors nearest
    it are tried and the first in range is jumped to on its Sector row; the destination on its
    Beacon row. Arrival: the top bar names another sector and the hull reads.

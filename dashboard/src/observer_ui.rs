@@ -43,11 +43,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub type Py<T> = Result<T, Exception>;
 
 pub const MAX_JSON_BYTES: u64 = 8 * 1024 * 1024;
-pub const MANUAL_ROUTINES: [&str; 12] = ["scan_nearby_unscanned", "auto_scan_selected", "scan_selected",
+pub const MANUAL_ROUTINES: [&str; 13] = ["scan_nearby_unscanned", "auto_scan_selected", "scan_selected",
     "approach_current_target", "npc_fight", "scan_field", "auto_mine", "spectris_farm",
-    "ship_change", "travel", "ui_probe", "gear_change"];
-const TOGGLES: [&str; 9] = ["scan_nearby_unscanned", "auto_scan_selected", "scan_field", "auto_mine",
-    "spectris_farm", "ship_change", "travel", "ui_probe", "gear_change"];
+    "ship_change", "travel", "fly_to", "ui_probe", "gear_change"];
+const TOGGLES: [&str; 10] = ["scan_nearby_unscanned", "auto_scan_selected", "scan_field", "auto_mine",
+    "spectris_farm", "ship_change", "travel", "fly_to", "ui_probe", "gear_change"];
 const POST_PATHS: [&str; 10] = ["/api/control-mode", "/api/manual-actions", "/api/startup", "/api/features",
     "/api/npc-farm", "/api/mining-resources", "/api/auto-repair", "/api/ammo-restock", "/api/dock", "/api/activity"];
 const CSP: &str = "default-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'";
@@ -1105,6 +1105,7 @@ impl Observer {
     }
 
     fn stop_everything(&self, source: &str) -> Py<Value> {
+        self.activity.stop();
         self.actions.stop_everything(source)
             .unwrap_or_else(|| Ok(json!({"accepted": false, "reason": "stop_everything_unavailable"})))
     }

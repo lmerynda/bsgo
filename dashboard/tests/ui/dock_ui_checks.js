@@ -115,11 +115,11 @@ const scenarios={
     assert.equal(el('m-gemino').attrs['aria-pressed'],'true');
     assert.equal(el('k-spectris_farm').hidden,false);assert.equal(el('farmpick').hidden,true);
     assert.equal(el('k-spectris_farm').children[0].textContent,'Gemino farm');
-    assert.equal(small('spectris_farm'),'Ready · blue NPCs, any HP');
+    assert.equal(small('spectris_farm'),'Ready · ship, jump, fly to the spot, farm');
     assert.equal(status().line,'Press F9 to start Gemino farm.');
     await press('scan_view');
-    assert.deepEqual(posts.at(-1),{url:'/api/manual-actions',body:{action:'start',routine:'spectris_farm',source:'F9',
-      request:{targets:['Drones'],prey:'blue',max_hp:1000000}}});
+    // The user (2026-12-22): one click makes sure of the ship, jumps, flies to the spot and farms.
+    assert.deepEqual(posts.at(-1),{url:'/api/activity',body:{activity:'gemino_farm'}});
     // Live: a Gemino run arming (no loop yet, the last run's result Spectris) flipped the panel to
     // Spectris farm, and the next F9 started a Spectris run.
     S.actions=farm({active:true,state:'arming',loop:null,

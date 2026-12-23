@@ -153,7 +153,7 @@
 
   <section class="sec switcher" id="switchsec" aria-label="Switch activity">
     <select id="activity" aria-label="Activity to switch to"></select>
-    <button id="switch" type="button" title="Stop what runs, change ship at this sector's outpost, jump to the activity's sector, start it">Switch</button>
+    <button id="switch" type="button" title="Stop what runs, change ship at this sector's outpost, jump to the activity's sector, fly to its spot where Wingman knows it, start it">Switch</button>
     <select id="sector" aria-label="Sector to jump to"></select>
     <button id="jump" type="button" title="Galaxy-map jumps, hop by hop, to the sector's beacon (Tylium as the cards show)">Jump</button>
     <p id="switchline">Switch: changes ship here, jumps to the activity's sector, starts it. Jump: just the jumps.</p>
@@ -302,6 +302,8 @@ const GEMINO_REQUEST={targets:['Drones'],prey:'blue',max_hp:1000000};
 // its drones (1650-HP Hunter Drones live).
 const BONAMIST_REQUEST={targets:['Platforms','Drones'],prey:'yellow',max_hp:2000,platform_hp:4250};
 const FARM_REQUEST={gemino:GEMINO_REQUEST,bonamist:BONAMIST_REQUEST};
+// These farms start through the switcher: the right ship, the jumps, the flight to the spot, then the farm.
+const FARM_ACTIVITY={gemino:'gemino_farm'};
 const FARM_NAME={spectris:'Spectris farm',gemino:'Gemino farm',bonamist:'Bonamist farm'};
 const FARM_MODES=['spectris','gemino','bonamist'];
 const LABEL={npc_fight:'Auto-fight',scan_nearby_unscanned:'Scanning this view',approach_current_target:'Approaching target',auto_scan_selected:'Auto-scan on',scan_selected:'Scanning target',scan_field:'Scan run on',auto_mine:'Mining',spectris_farm:'Farming Spectris'};
@@ -323,6 +325,7 @@ const WORDS={
   stop_movement_unavailable:'Stop movement is unavailable.',
   stop_movement_key_not_delivered:'Page Down did not reach the game.',
   waiting_for_game_focus:'Click into the game window to let it start.',
+  switch_in_progress:'Already on the way. Stop everything ends it.',
   arming_expired_before_input:'The game window was not in front in time. Click into the game, then try again.',
   requested_stopped_scene_changed:'The view changed before it started. Tick the check and try again.',
   requested_target_or_context_changed:'The target changed before it started. Try again.',
@@ -485,6 +488,9 @@ async function trigger(action,source){
     : {safe_stopped_scene:true};
   inFlight=true;
   try {
+    if(name==='spectris_farm'&&FARM_ACTIVITY[mode]){
+      const d=await post('/api/activity',{activity:FARM_ACTIVITY[mode]});
+      notice(d.accepted?`${FARM_NAME[mode]}: ship, jump, fly to the spot, then farm.`:human(d.reason||d.error)); refreshActivity(); return; }
     const bound=TOKENLESS.includes(name)?{}:name==='approach_current_target'?checks[kind]:freshToken(kind);
     if(!bound){ notice(prefix+'Waiting for a still view. Stop the ship.'); return; }
     const request=name==='spectris_farm'?(FARM_REQUEST[mode]||{targets:farmChoice()}):name==='auto_mine'?{resources:mineChoice()}:TOKENLESS.includes(name)?{}
@@ -783,7 +789,7 @@ function render(){
     el.disabled=inFlight; el.setAttribute('aria-disabled',String(!r.ok)); el.setAttribute('aria-pressed',String(!!r.running));
     // The switch shows on/off and the graph what a run does; the readiness reason is the tooltip.
     el.querySelector('small').textContent=r.running?''
-      :r.ok?({scan_field:'Ready · scans, moves a little, scans again',auto_mine:`Ready · ${mineChoice().join(', ')}`,spectris_farm:{gemino:'Ready · blue NPCs, any HP',bonamist:'Ready · platform, drones under 2,000 HP'}[mode]||`Ready · ${farmChoice().join(', ')}`}[action]||'Ready'):r.why;
+      :r.ok?({scan_field:'Ready · scans, moves a little, scans again',auto_mine:`Ready · ${mineChoice().join(', ')}`,spectris_farm:{gemino:'Ready · ship, jump, fly to the spot, farm',bonamist:'Ready · platform, drones under 2,000 HP'}[mode]||`Ready · ${farmChoice().join(', ')}`}[action]||'Ready'):r.why;
     el.title=el.querySelector('small').textContent;
   }
   const canAct=connected() && layout?.control_supported!==false;
@@ -898,6 +904,8 @@ const STEP_TEXT={stop:s=>`Stopped ${s.stop}`,ship_change:s=>s.accepted?`Changing
   ship_changed:s=>s.ship_changed==='ship_changed'?`Ship changed in ${s.sector||'this sector'}`:`Ship change ended: ${s.ship_changed}`,
   travel:s=>s.accepted?`Jumping to ${s.travel}…`:`Jump refused: ${s.reason}`,
   travelled:s=>s.travelled==='arrived'?`Arrived (${(s.hops||[]).join(' → ')})`:`Travel ended: ${s.travelled}`,
+  fly_to:s=>s.accepted?`Flying to the ${s.fly_to} spot…`:`Flight refused: ${s.reason}`,
+  flown:s=>s.flown==='at_spot'?`At the spot (${(s.position||[]).join(', ')})`:`Flight ended: ${s.flown}`,
   start:s=>s.accepted?`Started ${s.start}`:`Start refused: ${s.reason}`};
 function stepText(s){ const k=Object.keys(STEP_TEXT).find(k=>k in s); return k?STEP_TEXT[k](s):''; }
 async function refreshActivity(){

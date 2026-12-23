@@ -240,7 +240,7 @@ fn each_program_routine_needs_its_assessment_and_sends_nothing_without_it() {
     let directory = scratch();
     let (factory, made) = factory(None);
     let runner = routines(factory, None, false);
-    for (name, missing) in [("ship_change", "ship"), ("gear_change", "ship"), ("ui_probe", "steps"), ("travel", "sector")] {
+    for (name, missing) in [("ship_change", "ship"), ("gear_change", "ship"), ("ui_probe", "steps"), ("travel", "sector"), ("fly_to", "spot")] {
         assert!(runner.supports(name), "{name}");
         let progress = Arc::default();
         let refused = runner.run(name, args(&directory.0, json!({}), quiet(), always(), &progress)).unwrap_err();
@@ -252,6 +252,8 @@ fn each_program_routine_needs_its_assessment_and_sends_nothing_without_it() {
     assert_eq!(refused.described(), "KeyError: 'ops'");
     let refused = runner.run("travel", args(&directory.0, json!({"sector": "Nowhere"}), quiet(), always(), &progress)).unwrap_err();
     assert_eq!(refused.described(), "ValueError: sector_unknown: Nowhere");
+    let refused = runner.run("fly_to", args(&directory.0, json!({"spot": "nowhere"}), quiet(), always(), &progress)).unwrap_err();
+    assert_eq!(refused.described(), "ValueError: spot_unknown: nowhere");
     let refused = runner.run("ship_change", args(&directory.0, json!({"ship": "Galactica"}), quiet(), always(), &progress)).unwrap_err();
     assert_eq!(refused.described(), "ValueError: unknown ship: Galactica");
     assert!(lock(&made).is_empty(), "no dispatcher, no input");

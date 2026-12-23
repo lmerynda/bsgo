@@ -539,7 +539,9 @@ Where the NPCs are Colonial (blue labels, live in Gemino: Elite Vipers of 719-86
 `wingman start spectris_farm --targets Drones --prey blue [--max-hp N]` hunts blue
 markers instead (faint blue icons, also in brackets). Blue contacts use the same
 target checks, including `--max-hp` (default 1000). The panel's **Gemino farm** mode (CLI
-`wingman start gemino_farm`) is that run with no HP limit; a panel opened during a
+`wingman switch gemino_farm`) makes sure of the ship, jumps to Gemino, flies to 85.8, 56.1, 0.0
+(±400 m, docs/design/fly-to-spot.md) and starts that run with no HP limit; `wingman start
+gemino_farm` starts it where the ship is. A panel opened during a
 blue run comes up in it.
 The panel's **Bonamist farm** mode (CLI `wingman start bonamist_farm`) is Spectris farm
 with Platforms and Drones on yellow prey under 2,000 HP: Bonamist has one platform (a Medium
@@ -551,8 +553,9 @@ during a run with that limit comes up in it.
 
 **Switch activity** (the card under the mode tabs; CLI `wingman switch <activity>`, design in
 docs/architecture/activity-switcher.md) stops what runs, changes to the activity's ship at this
-sector's outpost, then starts the activity or says to fly to the farm spot and press F9. The
-ship change is its own routine (`wingman start ship_change --ship Hel|Jormung`, ship_change.rs):
+sector's outpost, then starts the activity or says to fly to the farm spot and press F9. Which ship
+each activity flies is set in `dashboard/config/activity-ships.json`, read at every switch. The
+ship change is its own routine (`wingman start ship_change --ship Hel|Jormung|Nidhogg|Fenrir`, ship_change.rs):
 beside the outpost it clicks the long red name labels until DOCK shows; otherwise it first jumps to
 the own sector's beacon (galaxy map, 0 Tylium) and does that there; DOCK; Hangar (only while shut:
 it is a toggle); each thumbnail until the name atop its description matches the learnt crop
@@ -564,7 +567,7 @@ a name, or the panel's Jump; travel.rs): galaxy map, the destination's card; out
 rows), sectors within ~12 LY that are nearer the destination are tried (Colonial-held ones last)
 and the first in range is jumped to (Sector row); the destination itself on its Beacon row. All 47
 named sectors of the map are measured (galaxy_map.SECTORS, in map-height units: 30.2 LY each); each jump waited out until the top bar names another sector and the hull reads. A ship
-already flown (its hull maximum: Hel 5005, Jormung 7147) is not docked for.
+already flown (its hull maximum: Hel 5005, Jormung 7147, Fenrir 4719) is not docked for.
 `wingman start ship_change` with no `--ship` only docks (the beacon jump if needed) and stays docked.
 
 **Gear changes** (gear.rs, routine `gear_change`, part of Switch): docked, in the Item Shop (not

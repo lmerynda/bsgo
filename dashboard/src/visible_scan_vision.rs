@@ -576,6 +576,31 @@ pub fn pitch_point(image: &RgbImage, up: bool) -> Option<Value> {
     None
 }
 
+/// The empty space nearest (x, y), within `reach` of the view's height, clear of every rock, the HUD
+/// and the own ship in the middle: a right-click there turns the ship that way.
+pub fn clear_near(image: &RgbImage, x: i64, y: i64, reach: f64) -> Option<(i64, i64)> {
+    let rows = visible_rock_candidates(image);
+    let clear = clear_point(image, &rows);
+    let (unit, middle) = (image.height() as f64 / 1440.0, image.width() as f64 / 2.0);
+    let free = |x: i64, y: i64| {
+        let (across, down) = ((x as f64 - middle).abs() / unit, y as f64 / unit);
+        across <= 690.0 && (230.0..=970.0).contains(&down) && !(across < 200.0 && (610.0..=930.0).contains(&down))
+    };
+    let step = round_int(12.0 * unit).max(1);
+    let rings = (reach * image.height() as f64) as i64 / step;
+    for ring in 0..=rings {
+        let around = (ring * 6).max(1);
+        for i in 0..around {
+            let angle = 2.0 * std::f64::consts::PI * i as f64 / around as f64;
+            let at = (x + round_int((ring * step) as f64 * angle.cos()), y + round_int((ring * step) as f64 * angle.sin()));
+            if free(at.0, at.1) && clear(at.0, at.1) {
+                return Some(at);
+            }
+        }
+    }
+    None
+}
+
 pub const BRIGHT_VIEW: i64 = 70; // median luma of the view: live, 11-19 in dark space, 84-126 before a bright nebula
 
 /// Median brightness of the game view (HUD edges left out), 0-255.

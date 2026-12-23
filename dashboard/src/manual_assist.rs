@@ -32,7 +32,7 @@ use std::time::{Duration, Instant};
 pub type Reading = Map<String, Value>;
 
 /// Routine name -> (kind, input scope).
-pub const ROUTINES: [(&str, (&str, &str)); 12] = [
+pub const ROUTINES: [(&str, (&str, &str)); 13] = [
     ("scan_nearby_unscanned", ("toggle", "selection_and_scanner")),
     ("auto_scan_selected", ("toggle", "scanner")),
     ("scan_selected", ("once", "scanner")),
@@ -49,6 +49,8 @@ pub const ROUTINES: [(&str, (&str, &str)); 12] = [
     ("ship_change", ("toggle", "navigation_and_station")),
     // Galaxy-map jumps to a named sector, hop by hop; see travel.
     ("travel", ("toggle", "navigation")),
+    // Fly to a farm spot by the sector map's coordinates; see fly_to.
+    ("fly_to", ("toggle", "navigation")),
     // A scripted look at a screen: clicks and keys, a frame after each; see ui_probe.
     ("ui_probe", ("toggle", "station")),
     // Docked gear changes in the Item Shop (install / uninstall by drag); see gear.
@@ -71,7 +73,7 @@ pub fn hull_ok(current: f64, maximum: f64) -> bool {
 }
 
 /// Routines armed with no scene token: they read their own images; ownership and focus still gate them.
-pub const TOKENLESS: [&str; 7] = ["npc_fight", "spectris_farm", "ship_change", "travel", "auto_mine", "ui_probe", "gear_change"];
+pub const TOKENLESS: [&str; 8] = ["npc_fight", "spectris_farm", "ship_change", "travel", "fly_to", "auto_mine", "ui_probe", "gear_change"];
 /// Routines armed by a still-scene token rather than a selected target.
 pub const VISIBLE_SCANS: [&str; 2] = ["scan_nearby_unscanned", "scan_field"];
 
@@ -1078,6 +1080,12 @@ impl ManualAssistController {
             match chosen.filter(|c| crate::galaxy_map::SECTORS.iter().any(|(s, _)| s == c)) {
                 None => rejection = rejection.or(Some("sector_required".into())),
                 Some(sector) => assessment = [("sector".to_string(), json!(sector))].into_iter().collect(),
+            }
+        }
+        if name == "fly_to" {
+            match get("spot").and_then(Value::as_str).filter(|s| crate::fly_to::spot_named(s).is_some()) {
+                None => rejection = rejection.or(Some("spot_required".into())),
+                Some(spot) => assessment = [("spot".to_string(), json!(spot))].into_iter().collect(),
             }
         }
         {

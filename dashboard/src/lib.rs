@@ -36,6 +36,7 @@ pub mod combat_log;
 pub mod selected_target;
 pub mod startup_layout;
 pub mod system_map;
+pub mod fly_to;
 pub mod state;
 
 pub mod difflib;

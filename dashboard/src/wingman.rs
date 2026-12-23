@@ -17,7 +17,9 @@
 //!   wingman stop auto_scan_selected
 //!   wingman start ship_change --ship Hel   # beacon jump, dock, command the Hel, undock
 //!   wingman jump hatir     # galaxy-map jumps, hop by hop, to the sector's beacon
-//!   wingman switch hatir_mining   # stop what runs, change ship if needed, start
+//!   wingman start fly_to --spot gemino_farm   # to the farm spot, by the sector map's coordinates
+//!   wingman switch gemino_farm   # stop what runs, change ship if needed, jump, fly to the spot, start
+//!       # which ship each activity flies: dashboard/config/activity-ships.json
 //!   wingman incidents [--wait SECONDS]   # recent incidents; --wait: stand by as the operator until one
 //!       # opens (0: no limit), print it and exit; the poll tells Wingman a Claude operator is attached
 //!   wingman incident claim ID | wingman incident resolve ID --note "what was done"
@@ -182,6 +184,8 @@ pub struct Start {
     pub in_place: bool,
     pub ship: Option<String>,
     pub sector: Option<String>,
+    /// fly_to: the activity whose farm spot to fly to.
+    pub spot: Option<String>,
     pub steps: Option<Value>,
     pub ops: Option<Value>,
     pub stay: bool,
@@ -196,7 +200,7 @@ impl Start {
             .map(|items| items.iter().map(pyjson::py_str).collect::<Vec<_>>());
         Start { resources: list("resources"), targets: list("targets"), prey: text("prey"),
                 max_hp: request.get("max_hp").and_then(Value::as_i64), survey: request.get("survey").and_then(Value::as_i64),
-                in_place: request.get("in_place").is_some_and(truthy), ship: text("ship"), sector: text("sector"),
+                in_place: request.get("in_place").is_some_and(truthy), ship: text("ship"), sector: text("sector"), spot: text("spot"),
                 steps: request.get("steps").cloned().filter(|v| !v.is_null()), ops: request.get("ops").cloned().filter(|v| !v.is_null()),
                 stay: request.get("stay").is_some_and(truthy), undock: request.get("undock").is_some_and(truthy) }
     }
@@ -349,7 +353,7 @@ impl Wingman {
 
     /// The activity switcher's chain (activities), driven through this client.
     pub fn switch(&self, activity: &str) -> Result<Map<String, Value>, Exception> {
-        crate::activities::switch(self, activity, None, 420.0, 900.0)
+        crate::activities::switch(self, activity, crate::activities::SwitchOptions::default())
     }
 
     pub fn start(&self, routine: &str, args: &Start) -> Result<Value, Exception> {
@@ -369,6 +373,7 @@ impl Wingman {
                     };
                 }
                 "travel" => request = json!({"sector": args.sector}),
+                "fly_to" => request = json!({"spot": args.spot}),
                 "ui_probe" => request = json!({"steps": args.steps}),
                 "gear_change" => request = json!({"ship": args.ship, "ops": args.ops}),
                 "auto_mine" => {
@@ -566,8 +571,8 @@ struct Args {
     flags: std::collections::HashSet<String>,
 }
 
-const VALUED: [&str; 15] = ["--port", "--wait", "--resources", "--targets", "--prey", "--max-hp", "--survey", "--ship", "--steps", "--ops",
-                            "--sector", "--last", "--run", "--file", "--note"];
+const VALUED: [&str; 16] = ["--port", "--wait", "--resources", "--targets", "--prey", "--max-hp", "--survey", "--ship", "--steps", "--ops",
+                            "--sector", "--spot", "--last", "--run", "--file", "--note"];
 const MANY: [&str; 3] = ["--resources", "--targets", "--crop"];
 
 fn parse_args(argv: &[String]) -> Result<Args, String> {
@@ -779,8 +784,9 @@ fn start_command(w: &Wingman, args: &Args) -> Outcome {
             .transpose()?,
         survey: option("--survey").map(|v| v.parse::<i64>().map_err(|_| Ok(format!("argument --survey: invalid int value: '{v}'"))))
             .transpose()?,
-        ship: choice(option("--ship"), "--ship", &["Hel", "Jormung", "Nidhogg"]).map_err(Ok)?,
+        ship: choice(option("--ship"), "--ship", &crate::ship_change::SHIPS).map_err(Ok)?,
         sector: option("--sector").cloned(),
+        spot: option("--spot").cloned(),
         steps: option("--steps").map(|t| json_argument(t)).transpose().map_err(Err)?,
         ops: option("--ops").map(|t| json_argument(t)).transpose().map_err(Err)?,
         in_place: args.flags.contains("--in-place"),

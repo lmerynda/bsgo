@@ -34,8 +34,8 @@ pub const CALIBRATED_SIZE: (u32, u32) = (2560, 1440);
 pub const NATIVE_BAND: f64 = 0.005;
 /// Routines whose readings all have scaled readers (hud_scale.rs), so they may
 /// run at any client size once the startup calibration confirms the HUD factor.
-pub const SCALED_ROUTINES: [&str; 11] = ["npc_fight", "scan_selected", "auto_scan_selected", "scan_nearby_unscanned", "scan_field",
-                                         "auto_mine", "spectris_farm", "ship_change", "travel", "ui_probe", "gear_change"];
+pub const SCALED_ROUTINES: [&str; 12] = ["npc_fight", "scan_selected", "auto_scan_selected", "scan_nearby_unscanned", "scan_field",
+                                         "auto_mine", "spectris_farm", "ship_change", "travel", "fly_to", "ui_probe", "gear_change"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StartupLayout {
@@ -426,7 +426,7 @@ mod tests {
 \"profile\": \"largehud-20261003\", \"mode\": \"auto_calibration\", \"registration_required\": true, \"control_supported\": false, \
 \"control_reason\": \"game_client_dimensions_not_control_validated\", \"scaled_routines\": [\"npc_fight\", \"scan_selected\", \
 \"auto_scan_selected\", \"scan_nearby_unscanned\", \"scan_field\", \"auto_mine\", \"spectris_farm\", \"ship_change\", \"travel\", \
-\"ui_probe\", \"gear_change\"]}");
+\"fly_to\", \"ui_probe\", \"gear_change\"]}");
         let native = StartupLayout::new((2560, 1440)).unwrap().metadata();
         assert_eq!(native["control_reason"], Value::Null);
         assert_eq!(native["scaled_routines"], json!([]));

@@ -44,6 +44,20 @@ fn an_open_hangar_reads_open_at_a_small_hud() {
 }
 
 #[test]
+fn the_fenrirs_name_is_known_from_the_other_ships() {
+    let frame = |name: &str, y: i64| {
+        let mut frame = RgbImage::new(2560, 1440);
+        bsgo::pil::paste(&mut frame, &bsgo::fixtures::image(&format!("dashboard/assets/data/{name}.png")), 600, y);
+        frame
+    };
+    let score = |image: &RgbImage| bsgo::station::name_score(image, "Fenrir", Some(0.6304), &bsgo::station::names()).unwrap();
+    assert!(score(&frame("hangar-open-fenrir-hud-072-2560-at-600-330", 330)) >= bsgo::station::NAME_MATCH);
+    for other in ["hangar-name-hel-hud-072-2560-at-600-340", "hangar-name-nidhogg-hud-072-2560-at-600-340"] {
+        assert!(score(&frame(other, 340)) < bsgo::station::NAME_MATCH - bsgo::station::NAME_LEAD, "{other}");
+    }
+}
+
+#[test]
 fn the_clearly_best_slot_is_taken_below_the_full_match() {
     use bsgo::station::clear_best;
     assert_eq!(clear_best(&[0.27, 0.57, 0.64, 0.80, 0.54]), Some(3));

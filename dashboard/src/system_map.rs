@@ -162,7 +162,7 @@ fn read(plane: &Plane, bright: u8) -> Option<Position> {
         }
         row.sort();
         // A run of digits with no gap wider than a comma, a space, a minus sign and a "1"'s own margin.
-        for run in row.chunk_by(|a, b| b.0 as f64 - a.2 as f64 <= 1.6 * tall as f64).filter(|run| run.len() >= 6) {
+        for run in row.chunk_by(|a, b| b.0 as f64 - a.2 as f64 <= 2.2 * tall as f64).filter(|run| run.len() >= 6) {
             let (top, bottom) = (run.iter().map(|g| g.1).min()?, run.iter().map(|g| g.3).max()?);
             let left = run[0].0.saturating_sub(tall * 3 / 4); // a minus sign before the first digit
             if let Some(position) = line(plane, (left, top, run[run.len() - 1].2, bottom), bright) {

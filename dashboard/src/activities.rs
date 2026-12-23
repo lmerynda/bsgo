@@ -15,6 +15,10 @@
 //! (gear::LOADOUTS). Nothing records which ship carries the gear: the switch looks. The user,
 //! 2026-11-29: gear changes are part of Switch; a run uses the ship it starts with.
 //!
+//! Which ship an activity flies is the user's file, dashboard/config/activity-ships.json, read at each
+//! switch. An activity with arrive "spot" then flies to its spot by the map's coordinates (fly_to) and
+//! starts by itself: one click on the panel's Gemino farm (the user, 2026-12-22).
+//!
 //! Deviations: the client is the `Client` trait (Python duck-typed it); `client.start(routine,
 //! **request)` passes the keyword arguments given as a map, so a fake sees exactly what was
 //! passed; `move_gear` (a generator) hands each row to `row(...)`, which says whether to go on.
@@ -22,15 +26,16 @@
 use crate::event_log;
 use crate::exception::Exception;
 use serde_json::{Map, Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// arrive "beacon": the routine starts where the beacon jump left the ship; "user": the user flies
-/// the ship to the farm spot, then starts it (F9 or the panel).
+/// the ship to the farm spot, then starts it (F9 or the panel); "spot": Wingman flies it there (fly_to::SPOTS).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Activity {
     pub label: &'static str,
     pub sector: &'static str,
-    pub ship: &'static str,
     pub routine: &'static str,
     pub arrive: &'static str,
     pub gear_from: &'static [&'static str],
@@ -38,9 +43,9 @@ pub struct Activity {
     pub spot: &'static str,
 }
 
-const fn activity(label: &'static str, sector: &'static str, ship: &'static str, routine: &'static str,
+const fn activity(label: &'static str, sector: &'static str, routine: &'static str,
                   arrive: &'static str, gear_from: &'static [&'static str]) -> Activity {
-    Activity { label, sector, ship, routine, arrive, gear_from, spot: "" }
+    Activity { label, sector, routine, arrive, gear_from, spot: "" }
 }
 
 const fn at(activity: Activity, spot: &'static str) -> Activity {
@@ -51,19 +56,36 @@ const fn at(activity: Activity, spot: &'static str) -> Activity {
 pub const ACTIVITIES: &[(&str, Activity)] = &[
     // The user (2026-12-15): Hatir mining starts at this position, facing the first planetoid
     // right of the outpost (the beacon's side of the field was dry, and Auto-mine wandered off).
-    ("hatir_mining", at(activity("Hatir asteroid farm", "HATIR", "Hel", "auto_mine", "user", &[]),
+    ("hatir_mining", at(activity("Hatir asteroid farm", "HATIR", "auto_mine", "user", &[]),
                         "73.8, -69.1, 0.8 on the sector map (M), facing the first planetoid right of the outpost")),
     // The user (2026-11-24): "exrun has ok asteroid mining as well".
-    ("exrun_mining", activity("Exrun asteroid farm", "276 EXRUN", "Hel", "auto_mine", "beacon", &[])),
-    ("bonamist_farm", activity("Bonamist farm", "51 BONAMIST", "Jormung", "bonamist_farm", "user", &[])),
-    ("spectris_farm", activity("Spectris farm", "SPECTRIS", "Jormung", "spectris_farm", "user", &[])),
-    ("gemino_farm", activity("Gemino farm", "227 GEMINO", "Jormung", "gemino_farm", "user", &["Nidhogg"])),
+    ("exrun_mining", activity("Exrun asteroid farm", "276 EXRUN", "auto_mine", "beacon", &[])),
+    ("bonamist_farm", activity("Bonamist farm", "51 BONAMIST", "bonamist_farm", "user", &[])),
+    ("spectris_farm", activity("Spectris farm", "SPECTRIS", "spectris_farm", "user", &[])),
+    ("gemino_farm", activity("Gemino farm", "227 GEMINO", "gemino_farm", "spot", &[])),
     // The user (2026-11-28): Hatir NPCs with the squad, Auto-fight on the Nidhogg by the outpost.
-    ("hatir_npc_farm", activity("Hatir NPC farm", "HATIR", "Nidhogg", "npc_fight", "user", &["Jormung"])),
+    ("hatir_npc_farm", activity("Hatir NPC farm", "HATIR", "npc_fight", "user", &["Jormung"])),
 ];
 
 pub fn activity_named(name: &str) -> Option<&'static Activity> {
     ACTIVITIES.iter().find(|(n, _)| *n == name).map(|(_, a)| a)
+}
+
+/// The user's choice of ship per activity.
+pub fn ships_file() -> PathBuf {
+    crate::repo::root().join("dashboard").join("config").join("activity-ships.json")
+}
+
+/// The ship `activity` flies by `file`, or why there is none to fly.
+pub fn ship_for(file: &Path, activity: &str) -> Result<String, String> {
+    let text = std::fs::read_to_string(file).map_err(|_| "activity_ships_file_missing".to_string())?;
+    let ships: Value = serde_json::from_str(&text).map_err(|error| format!("activity_ships_file_invalid: {error}"))?;
+    match ships.get(activity).and_then(Value::as_str) {
+        None => Err(format!("activity_ships_file_has_no_ship_for: {activity}")),
+        Some(ship) if !crate::ship_change::SHIPS.contains(&ship) =>
+            Err(format!("activity_ships_file_unknown_ship: {ship} (known: {})", crate::ship_change::SHIPS.join(", "))),
+        Some(ship) => Ok(ship.to_string()),
+    }
 }
 
 /// The dashboard's API as the switch drives it.
@@ -124,10 +146,30 @@ fn refused(reason: Value, steps: &[Value]) -> Map<String, Value> {
     kwargs(vec![("accepted", json!(false)), ("reason", reason), ("steps", json!(steps))])
 }
 
-/// Stop, change ship, start: accepted, reason, steps and the user's next step.
-pub fn switch(client: &dyn Client, activity: &str, report: Option<&dyn Fn(Vec<Value>)>, ship_seconds: f64, travel_seconds: f64)
-              -> Result<Map<String, Value>, Exception> {
+/// How a switch reports, how it is stopped between two routines, its ships file and its time limits.
+pub struct SwitchOptions<'a> {
+    pub report: Option<&'a dyn Fn(Vec<Value>)>,
+    pub stopped: &'a dyn Fn() -> bool,
+    pub ships: PathBuf,
+    pub ship_seconds: f64,
+    pub travel_seconds: f64,
+    pub fly_seconds: f64,
+}
+
+impl Default for SwitchOptions<'_> {
+    fn default() -> Self {
+        SwitchOptions { report: None, stopped: &|| false, ships: ships_file(), ship_seconds: 420.0, travel_seconds: 900.0, fly_seconds: 1500.0 }
+    }
+}
+
+/// Stop, change ship, travel, fly to the spot, start: accepted, reason, steps and the user's next step.
+pub fn switch(client: &dyn Client, activity: &str, options: SwitchOptions) -> Result<Map<String, Value>, Exception> {
     let plan = activity_named(activity).ok_or_else(|| Exception::new("KeyError", format!("'{activity}'")))?;
+    let SwitchOptions { report, stopped, ships, ship_seconds, travel_seconds, fly_seconds } = options;
+    let ship = match ship_for(&ships, activity) {
+        Ok(ship) => ship,
+        Err(why) => return Ok(refused(json!(why), &[])), // before anything is stopped or moved
+    };
     let mut steps: Vec<Value> = Vec::new();
     let step = |row: Value, steps: &mut Vec<Value>| {
         steps.push(row);
@@ -144,7 +186,11 @@ pub fn switch(client: &dyn Client, activity: &str, report: Option<&dyn Fn(Vec<Va
     }
     let mut moved = false;
     let mut failed: Option<Value> = None;
-    move_gear(client, plan, ship_seconds, &mut |gear_row| {
+    move_gear(client, plan, &ship, ship_seconds, &mut |gear_row| {
+        if stopped() {
+            failed = Some(json!("stopped"));
+            return false;
+        }
         step(gear_row.clone(), &mut steps);
         moved = true;
         if gear_row.get("accepted") == Some(&json!(false)) || gear_row.get("failed").is_some_and(truthy) {
@@ -156,13 +202,16 @@ pub fn switch(client: &dyn Client, activity: &str, report: Option<&dyn Fn(Vec<Va
     if let Some(reason) = failed {
         return Ok(refused(reason, &steps));
     }
+    if stopped() {
+        return Ok(refused(json!("stopped"), &steps));
+    }
     // After a gear move the activity's ship is commanded already: only undock it.
     let started = if moved {
         client.start("ship_change", kwargs(vec![("ship", Value::Null), ("undock", json!(true))]))?
     } else {
-        client.start("ship_change", kwargs(vec![("ship", json!(plan.ship))]))?
+        client.start("ship_change", kwargs(vec![("ship", json!(ship))]))?
     };
-    step(row(vec![("ship_change", json!(plan.ship)), ("accepted", get(&started, "accepted")), ("reason", get(&started, "reason"))]),
+    step(row(vec![("ship_change", json!(ship)), ("accepted", get(&started, "accepted")), ("reason", get(&started, "reason"))]),
          &mut steps);
     if !truthy(&get(&started, "accepted")) {
         return Ok(refused(get(&started, "reason"), &steps));
@@ -173,6 +222,9 @@ pub fn switch(client: &dyn Client, activity: &str, report: Option<&dyn Fn(Vec<Va
     let reason = get(&result, "reason");
     if reason != json!("ship_changed") && reason != json!("ship_already") {
         return Ok(refused(if truthy(&reason) { reason } else { json!("ship_change_unfinished") }, &steps));
+    }
+    if stopped() {
+        return Ok(refused(json!("stopped"), &steps));
     }
     if !crate::galaxy_map::same_sector(result.get("sector").and_then(Value::as_str), Some(plan.sector)) {
         let started = client.start("travel", kwargs(vec![("sector", json!(plan.sector))]))?;
@@ -191,8 +243,27 @@ pub fn switch(client: &dyn Client, activity: &str, report: Option<&dyn Fn(Vec<Va
     if plan.arrive == "user" {
         let mut out = kwargs(vec![("accepted", json!(true)), ("reason", json!("fly_to_the_spot")), ("steps", json!(steps))]);
         let spot = if plan.spot.is_empty() { "the farm spot".to_string() } else { plan.spot.to_string() };
-        out.insert("next".into(), json!(format!("fly the {} to {spot}, then press F9", plan.ship)));
+        out.insert("next".into(), json!(format!("fly the {} to {spot}, then press F9", ship)));
         return Ok(out);
+    }
+    if stopped() {
+        return Ok(refused(json!("stopped"), &steps));
+    }
+    if plan.arrive == "spot" {
+        let started = client.start("fly_to", kwargs(vec![("spot", json!(activity))]))?;
+        step(row(vec![("fly_to", json!(plan.label)), ("accepted", get(&started, "accepted")), ("reason", get(&started, "reason"))]), &mut steps);
+        if !truthy(&get(&started, "accepted")) {
+            return Ok(refused(get(&started, "reason"), &steps));
+        }
+        let flown = finished_fields(client.wait("fly_to", fly_seconds)?);
+        let reason = get(&flown, "reason");
+        step(row(vec![("flown", reason.clone()), ("position", get(&flown, "position"))]), &mut steps);
+        if reason != json!("at_spot") {
+            return Ok(refused(if truthy(&reason) { reason } else { json!("flight_unfinished") }, &steps));
+        }
+        if stopped() {
+            return Ok(refused(json!("stopped"), &steps));
+        }
     }
     let out = client.start(plan.routine, Map::new())?;
     step(row(vec![("start", json!(plan.routine)), ("accepted", get(&out, "accepted")), ("reason", get(&out, "reason"))]), &mut steps);
@@ -206,8 +277,10 @@ fn hops(travel: &Value) -> Value {
 
 /// One per step, the rows of moving the activity's weapons from `gear_from` onto its ship (none
 /// without `gear_from`), each handed to `row`; a row with failed=True (or accepted=False) ends the
-/// move, and so does `row` returning false.
-pub fn move_gear(client: &dyn Client, plan: &Activity, gear_seconds: f64, row: &mut dyn FnMut(Value) -> bool) -> Result<(), Exception> {
+/// move, and so does `row` returning false. A ship without a loadout (gear::LOADOUTS) is flown as fitted.
+pub fn move_gear(client: &dyn Client, plan: &Activity, target: &str, gear_seconds: f64, row: &mut dyn FnMut(Value) -> bool)
+                 -> Result<(), Exception> {
+    let Some(loadout) = crate::gear::LOADOUTS.iter().find(|(ship, _)| *ship == target) else { return Ok(()) };
     if plan.gear_from.is_empty() {
         return Ok(());
     }
@@ -234,7 +307,7 @@ pub fn move_gear(client: &dyn Client, plan: &Activity, gear_seconds: f64, row: &
     };
     // Clears add to the carried set and only the finished fill forgets it, so a switch that stopped
     // half way (live 2026-11-29: six of the Nidhogg's eight weapons out) carries on when run again.
-    for source in plan.gear_from.iter().filter(|s| **s != plan.ship) {
+    for source in plan.gear_from.iter().filter(|s| **s != target) {
         let clear = json!([{"clear": {"slots": slots(source), "carry": "add"}}]);
         let commanded = command(source)?; // each only after the last held
         if !row(commanded.clone()) || ended(&commanded) {
@@ -245,20 +318,18 @@ pub fn move_gear(client: &dyn Client, plan: &Activity, gear_seconds: f64, row: &
             return Ok(());
         }
     }
-    let commanded = command(plan.ship)?;
+    let commanded = command(target)?;
     if !row(commanded.clone()) || ended(&commanded) {
         return Ok(());
     }
     // Its own weapons go to the hold first (they are not carried, so they stay there): the user,
     // 2026-11-29, wants all of the moved set on it, and the Jormung kept 3 of its own in 8 slots.
-    let mut ops = vec![json!({"clear": {"slots": slots(plan.ship)}})];
-    let loadout = crate::gear::LOADOUTS.iter().find(|(ship, _)| *ship == plan.ship)
-        .ok_or_else(|| Exception::new("KeyError", format!("'{}'", plan.ship)))?;
+    let mut ops = vec![json!({"clear": {"slots": slots(target)}})];
     for (kind, slots) in loadout.1 {
         ops.push(json!({"fill": {"type": kind, "slots": slots, "carried": true}}));
     }
     ops.push(json!({"forget": {}}));
-    row(gear(plan.ship, Value::Array(ops))?);
+    row(gear(target, Value::Array(ops))?);
     Ok(())
 }
 
@@ -268,6 +339,7 @@ pub type ClientFactory = Arc<dyn Fn() -> Arc<dyn Client> + Send + Sync>;
 pub struct ActivitySwitch {
     pub client_factory: ClientFactory,
     state: Arc<Mutex<Map<String, Value>>>,
+    stopped: Arc<AtomicBool>,
 }
 
 fn sorted_sectors() -> Vec<&'static str> {
@@ -279,7 +351,12 @@ fn sorted_sectors() -> Vec<&'static str> {
 impl ActivitySwitch {
     pub fn new(client_factory: ClientFactory) -> Self {
         let state = kwargs(vec![("activity", Value::Null), ("running", json!(false)), ("steps", json!([])), ("outcome", Value::Null)]);
-        ActivitySwitch { client_factory, state: Arc::new(Mutex::new(state)) }
+        ActivitySwitch { client_factory, state: Arc::new(Mutex::new(state)), stopped: Arc::default() }
+    }
+
+    /// Stop everything: the switch starts no further routine (the running one is stopped by its owner).
+    pub fn stop(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
     }
 
     fn lock(state: &Mutex<Map<String, Value>>) -> MutexGuard<'_, Map<String, Value>> {
@@ -311,11 +388,12 @@ impl ActivitySwitch {
             *state = kwargs(vec![("activity", json!(activity)), ("sector", json!(sector)), ("running", json!(true)),
                                  ("steps", json!([])), ("outcome", Value::Null), ("started_at", crate::pyjson::float(started))]);
         }
-        let (state, factory) = (self.state.clone(), self.client_factory.clone());
+        self.stopped.store(false, Ordering::SeqCst);
+        let (state, factory, stopped) = (self.state.clone(), self.client_factory.clone(), self.stopped.clone());
         let reason = if sector.is_some() { "jumping" } else { "switching" };
         let (activity, sector) = (activity.map(str::to_string), sector.map(str::to_string));
         let spawned = std::thread::Builder::new().name("activity-switch".into())
-            .spawn(move || Self::run(&state, &factory, activity.as_deref(), sector.as_deref()));
+            .spawn(move || Self::run(&state, &factory, &stopped, activity.as_deref(), sector.as_deref()));
         if let Err(error) = spawned {
             let outcome = kwargs(vec![("accepted", json!(false)), ("reason", json!(format!("RuntimeError: {error}")))]);
             Self::lock(&self.state).extend([("running".to_string(), json!(false)), ("outcome".to_string(), Value::Object(outcome))]);
@@ -323,7 +401,7 @@ impl ActivitySwitch {
         kwargs(vec![("accepted", json!(true)), ("reason", json!(reason))])
     }
 
-    fn run(state: &Arc<Mutex<Map<String, Value>>>, factory: &ClientFactory, activity: Option<&str>, sector: Option<&str>) {
+    fn run(state: &Arc<Mutex<Map<String, Value>>>, factory: &ClientFactory, stopped: &AtomicBool, activity: Option<&str>, sector: Option<&str>) {
         let report = |steps: Vec<Value>| {
             Self::lock(state).insert("steps".into(), Value::Array(steps));
         };
@@ -336,7 +414,8 @@ impl ActivitySwitch {
                     outcome.insert("steps".into(), json!([{"travelled": get(&jumped, "reason"), "hops": hops(&jumped)}]));
                     Ok(outcome)
                 }
-                None => switch(factory().as_ref(), activity.unwrap_or_default(), Some(&report), 420.0, 900.0),
+                None => switch(factory().as_ref(), activity.unwrap_or_default(),
+                               SwitchOptions { report: Some(&report), stopped: &|| stopped.load(Ordering::SeqCst), ..SwitchOptions::default() }),
             }
         };
         let outcome = attempt().unwrap_or_else(|exc| kwargs(vec![("accepted", json!(false)), ("reason", json!(exc.described()))]));

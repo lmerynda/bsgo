@@ -28,11 +28,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-pub const ROUTINES: [&str; 6] = ["auto_mine", "spectris_farm", "npc_fight", "scan_field", "travel", "ship_change"];
+pub const ROUTINES: [&str; 7] = ["auto_mine", "spectris_farm", "npc_fight", "scan_field", "travel", "fly_to", "ship_change"];
 pub const DANGER: [&str; 6] = ["hostile_near", "under_attack", "hull_lost", "hull_below_half", "retreat", "destroyed"];
 /// Endings that did what was asked: travel and ship change end by themselves when done. Live 2026-11-27
 /// a travel's "arrived" reached the hand-over, skipped only because another hand-over looked busy.
-pub const DONE: [&str; 3] = ["arrived", "ship_changed", "ship_already"];
+pub const DONE: [&str; 4] = ["arrived", "at_spot", "ship_changed", "ship_already"];
 /// `claude agents` states of a session that is no longer working: live 2026-11-26/27 a hand-over that had
 /// reported and committed at 16:18 stayed "busy"/"blocked" over its leftover background shell, and every
 /// failure for the next 30 hours was skipped as previous_hand_over_still_working.
@@ -490,7 +490,7 @@ mod tests {
 
     #[test]
     fn a_travel_or_ship_change_that_did_its_job_is_not_handed_over() {
-        for (routine, cause) in [("travel", "arrived"), ("ship_change", "ship_changed"), ("ship_change", "ship_already")] {
+        for (routine, cause) in [("travel", "arrived"), ("fly_to", "at_spot"), ("ship_change", "ship_changed"), ("ship_change", "ship_already")] {
             let h = hand(false, false);
             assert_eq!(h.hand.handle(&failure(routine, cause, "auto"))["why"], json!("finished"));
             assert!(h.calls.lock().unwrap().is_empty());

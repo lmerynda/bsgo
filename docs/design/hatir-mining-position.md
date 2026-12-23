@@ -1,6 +1,7 @@
 # Hatir asteroid mining: the starting position
 
-Status: plan (2026-12-15). The user wants an experiment later tonight to have Wingman reach this
+Status: plan (2026-12-15). The flight by coordinates it describes is built for Gemino (2026-12-22,
+[fly-to-spot](fly-to-spot.md)); Hatir does not use it yet. The user wants an experiment later tonight to have Wingman reach this
 position by itself as part of Hatir asteroid mining. Resetting should come back here the same way.
 
 ## The position
