@@ -471,7 +471,9 @@ fn bring_forward(hwnd: isize) -> bool {
             }
         }
     }
-    false
+    // Live 2026-12-23: Windows kept refusing while the user's app was in front, and the one-click
+    // Gemino farm ended as game_window_not_foreground. A click on the game itself is not refused.
+    crate::manual_routines::click_forward(hwnd) == Some(true)
 }
 
 #[cfg(not(windows))]

@@ -282,6 +282,18 @@ pub fn forward_spot(hwnd: isize) -> Option<((f64, f64), (i32, i32))> {
         .find(|&(_, point)| desktop::root_at(point) == Some(hwnd))
 }
 
+/// Click the game itself (forward_spot) to bring it in front, in physical pixels whatever the
+/// process's DPI awareness; whether it then is, or None when nothing of it can be clicked.
+pub fn click_forward(hwnd: isize) -> Option<bool> {
+    let ((fx, fy), in_front) = desktop::physical(|| {
+        let (spot, point) = forward_spot(hwnd)?;
+        desktop::click(point);
+        Some((spot, desktop::foreground() == Some(hwnd)))
+    })?;
+    crate::event_log::emit("routine", "game_clicked_forward", None, json!({"spot": [float(fx), float(fy)], "in_front": in_front}));
+    Some(in_front)
+}
+
 #[cfg(windows)]
 mod desktop {
     use windows::Win32::Foundation::{POINT, RECT};
@@ -291,6 +303,11 @@ mod desktop {
 
     fn handle(hwnd: isize) -> HWND {
         HWND(hwnd as *mut core::ffi::c_void)
+    }
+
+    /// Run `body` in physical pixels: the CLI measures a scaled desktop otherwise.
+    pub fn physical<T>(body: impl FnOnce() -> Option<T>) -> Option<T> {
+        crate::native_capture::Win32.dpi_context(|| Ok(body())).ok().flatten()
     }
 
     /// The client's screen origin and size.
@@ -347,6 +364,10 @@ mod desktop {
     }
 
     pub fn take_foreground(_hwnd: isize) {}
+
+    pub fn physical<T>(body: impl FnOnce() -> Option<T>) -> Option<T> {
+        body()
+    }
 
     pub fn client(_hwnd: isize) -> Option<((i32, i32), (i32, i32))> {
         None
@@ -925,14 +946,8 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
             if game_in_front(&self.window_id, &self.refocused_at) {
                 return true;
             }
-            if let Some(((fx, fy), point)) = forward_spot(hwnd) {
-                desktop::click(point);
-                let in_front = desktop::foreground() == Some(hwnd);
-                crate::event_log::emit("routine", "game_clicked_forward", None,
-                                       json!({"spot": [float(fx), float(fy)], "in_front": in_front}));
-                if in_front {
-                    return true;
-                }
+            if click_forward(hwnd) == Some(true) {
+                return true;
             }
             stop.wait(Some(2.0));
         }
