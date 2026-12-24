@@ -110,6 +110,11 @@ const CLIMB_SKIP: f64 = 15.0;
 const BOOST_M: f64 = 1500.0;
 /// The booster right of the radar, HUD units from the bottom middle (4K at 1.5124: 2250, 1890).
 const BOOSTER: (f64, f64) = (218.2, -178.5);
+/// The booster button's face, HUD units from the bottom middle (4K at 1.5124: x 2192-2222, y
+/// 1862-1882), and the brightness (mean of each pixel's darkest channel) over which it is lit: off
+/// 10-14, off under the mouse 84-86, lit 173-174 (live 2026-12-23).
+const BOOSTER_FACE: (f64, f64, f64, f64) = (179.8, -197.0, 199.7, -183.8);
+const BOOSTER_LIT: f64 = 130.0;
 /// Seconds between the two looks that tell still platforms from moving drones.
 const STILL_SECONDS: f64 = 3.0;
 
@@ -441,14 +446,19 @@ impl FlyTo {
         Ok(180.0)
     }
 
-    /// Full throttle's booster, one click (it lights while on).
-    fn boost(&mut self, ship: &Arc<Ship>) -> Result<(), Exception> {
+    /// The booster, on or off: one click when it is not already so (it lights while on).
+    fn boost(&mut self, ship: &Arc<Ship>, on: bool) -> Result<(), Exception> {
         let image = ship.capture(30.0)?;
         let scale = ship.scale(ship.latest().as_deref()).filter(|s| *s > 0.0).unwrap_or(image.height() as f64 / 1428.0);
+        let lit = booster_lit(&image, scale);
+        self.boosted = lit;
+        if lit == on {
+            return Ok(());
+        }
         let (x, y) = (image.width() as f64 / 2.0 + BOOSTER.0 * scale, image.height() as f64 + BOOSTER.1 * scale);
         ship.click(x.round() as i64, y.round() as i64, "fly_to_booster", "left")?;
-        self.boosted = !self.boosted;
-        self.decide(if self.boosted { "boosted" } else { "booster_off" }, vec![("x", json!(x.round())), ("y", json!(y.round()))]);
+        self.boosted = on;
+        self.decide(if on { "boosted" } else { "booster_off" }, vec![("x", json!(x.round())), ("y", json!(y.round()))]);
         Ok(())
     }
 
@@ -540,7 +550,7 @@ impl FlyTo {
         self.moving = true;
         ship.press("PageUp", Some("fly_to_throttle"))?;
         if metres >= BOOST_M {
-            self.boost(ship)?;
+            self.boost(ship, true)?;
         }
         let start = self.clock();
         let (mut pressed, mut presses, mut now) = (start, 1, start);
@@ -579,10 +589,14 @@ impl FlyTo {
     /// PageDown until the speed reads zero twice; the metres coasted, or None when no stop showed.
     fn brake(&mut self, ship: &Arc<Ship>) -> Result<Option<f64>, Exception> {
         ship.press("PageDown", Some("fly_to_brake"))?;
+        // Live 2026-12-23 in Gemino: boosted to 63 m/s, the ship held it through a minute of PageDown
+        // until the booster was clicked off (in Spectris PageDown alone had stopped it).
+        if self.boosted {
+            self.boost(ship, false)?;
+        }
         let start = self.clock();
         let (mut pressed, mut now) = (start, start);
         let (mut coasted, mut speed, mut zeros, mut seen) = (0.0, 0.0, 0, f64::MIN);
-        let mut first: Option<f64> = None;
         while now - start < 60.0 && !ship.canceled() {
             self.sleep(0.5);
             let then = now;
@@ -601,13 +615,7 @@ impl FlyTo {
                 self.boosted = false;
                 return Ok(Some(coasted));
             }
-            let from = *first.get_or_insert(speed);
-            if self.boosted && now - start >= 5.0 && speed >= from - 2.0 {
-                // Live 2026-12-23 in Gemino: boosted to 63 m/s, the ship held it through a minute of
-                // PageDown until the booster was clicked again (in Spectris PageDown alone had stopped
-                // it). Clicked off only when the speed is not dropping, as a second click turns it on.
-                self.boost(ship)?;
-            }
+
             if now - pressed >= 4.0 {
                 ship.press("PageDown", Some("fly_to_brake"))?; // live 2026-12-10: one was not enough after a ram
                 pressed = now;
@@ -648,7 +656,9 @@ impl Program for FlyTo {
             ship.press("PageDown", Some("fly_to_brake"))?;
         }
         if self.boosted {
-            self.boost(ship)?; // off: a stop mid-leg must not leave the ship boosting away
+            // Off, so a stop mid-leg does not leave the ship boosting away. A click may be refused
+            // after a stop (only cleanup keys pass); the PageDown above still went.
+            let _ = self.boost(ship, false);
         }
         // Looked at first: another M would open a closed map.
         if self.map_open && shown(&ship.capture(5.0)?) {
@@ -666,6 +676,24 @@ impl Program for FlyTo {
             other => Err(Exception::new("AttributeError", format!("'FlyTo' object has no attribute 'state_{other}'"))),
         }
     }
+}
+
+/// Whether the booster button is lit.
+fn booster_lit(image: &RgbImage, scale: f64) -> bool {
+    let (cx, h) = (image.width() as f64 / 2.0, image.height() as f64);
+    let (x0, y0, x1, y1) = BOOSTER_FACE;
+    let clamp = |v: f64, most: u32| (v.round().max(0.0) as u32).min(most.saturating_sub(1));
+    let (left, right) = (clamp(cx + x0 * scale, image.width()), clamp(cx + x1 * scale, image.width()));
+    let (top, bottom) = (clamp(h + y0 * scale, image.height()), clamp(h + y1 * scale, image.height()));
+    let (mut sum, mut count) = (0.0, 0.0);
+    for y in top..=bottom {
+        for x in left..=right {
+            let p = image.get_pixel(x, y);
+            sum += p[0].min(p[1]).min(p[2]) as f64;
+            count += 1.0;
+        }
+    }
+    count > 0.0 && sum / count > BOOSTER_LIT
 }
 
 /// Yellow markers in view: x, y, metres.
