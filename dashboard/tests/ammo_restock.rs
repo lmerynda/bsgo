@@ -51,8 +51,8 @@ fn the_panel_and_its_buy_button_are_seen_only_when_they_show() {
                                ("nov14-ammo-panel-bought-666.png", true, true)] {
         let image = frame(name);
         for scale in [0.855, 0.8655, 0.8678, 0.875] {
-            assert_eq!(panel_open(&image, scale), shown, "{name} at {scale}");
-            assert_eq!(buy_ready(&image, scale), buy, "{name} at {scale}");
+            assert_eq!(panel_open(&image, scale, 3), shown, "{name} at {scale}");
+            assert_eq!(buy_ready(&image, scale, 3), buy, "{name} at {scale}");
         }
     }
 }
@@ -112,10 +112,10 @@ impl Vision for Simulated {
     fn size(&self, _: &&'static str) -> (u32, u32) {
         SIZE
     }
-    fn panel_open(&self, image: &&'static str, _: f64) -> bool {
+    fn panel_open(&self, image: &&'static str, _: f64, _: u8) -> bool {
         *image != "closed"
     }
-    fn buy_ready(&self, image: &&'static str, _: f64) -> bool {
+    fn buy_ready(&self, image: &&'static str, _: f64, _: u8) -> bool {
         *image == "expanded"
     }
     fn read_ammo(&self, _: &&'static str, _: f64, _: u8) -> Option<i64> {

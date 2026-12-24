@@ -27,6 +27,15 @@ pub const EXPAND: (f64, f64) = (517.6, 816.9);
 pub const BUY: (f64, f64) = (158.3, 759.1);
 pub const CLOSE: (f64, f64) = (92.4, 929.0);
 pub const ROUNDS_PER_CLICK: i64 = 20;
+/// The slot the panel points were measured from: the panel opens level with the right-clicked
+/// slot, so another slot moves every point by the plates' height difference (live 2026-12-24 at
+/// 4K: slot 2's panel sat 81 native px below slot 3's, and its restock read "no panel" six times).
+pub const MEASURED_SLOT: u8 = 3;
+
+/// `point` for the panel that `slot` opens.
+pub fn at_slot(point: (f64, f64), slot: u8) -> (f64, f64) {
+    (point.0, point.1 - (crate::weapon_slots::plate(MEASURED_SLOT).1 - crate::weapon_slots::plate(slot).1))
+}
 
 fn patch(image: &RgbImage, point: (f64, f64), scale: f64, radius: f64) -> Vec<[u8; 3]> {
     let (width, height) = (image.width() as f64, image.height() as f64);
@@ -40,16 +49,16 @@ fn share(pixels: &[[u8; 3]], test: impl Fn(i64, i64, i64) -> bool) -> f64 {
 }
 
 /// The SWITCH AMMO panel shows: its red X and the Standard button's blue edge.
-pub fn panel_open(image: &RgbImage, scale: f64) -> bool {
-    let (close, expand) = (patch(image, CLOSE, scale, 10.0), patch(image, EXPAND, scale, 10.0));
+pub fn panel_open(image: &RgbImage, scale: f64, slot: u8) -> bool {
+    let (close, expand) = (patch(image, at_slot(CLOSE, slot), scale, 10.0), patch(image, at_slot(EXPAND, slot), scale, 10.0));
     let red = share(&close, |r, g, b| r > 150 && g < 60 && b < 80);
     let blue = share(&expand, |r, _, b| b > 120 && b > r + 40);
     red > 0.08 && blue > 0.15
 }
 
 /// The gold x20 of the expanded Standard row shows.
-pub fn buy_ready(image: &RgbImage, scale: f64) -> bool {
-    let buy = patch(image, BUY, scale, 8.0);
+pub fn buy_ready(image: &RgbImage, scale: f64, slot: u8) -> bool {
+    let buy = patch(image, at_slot(BUY, slot), scale, 8.0);
     share(&buy, |r, g, b| r > 120 && g > 100 && b < 110 && r - b > 40) > 0.2
 }
 
@@ -57,8 +66,8 @@ pub fn buy_ready(image: &RgbImage, scale: f64) -> bool {
 pub trait Vision {
     type Image;
     fn size(&self, image: &Self::Image) -> (u32, u32);
-    fn panel_open(&self, image: &Self::Image, scale: f64) -> bool;
-    fn buy_ready(&self, image: &Self::Image, scale: f64) -> bool;
+    fn panel_open(&self, image: &Self::Image, scale: f64, slot: u8) -> bool;
+    fn buy_ready(&self, image: &Self::Image, scale: f64, slot: u8) -> bool;
     fn read_ammo(&self, image: &Self::Image, scale: f64, slot: u8) -> Option<i64>;
 }
 
@@ -70,11 +79,11 @@ impl Vision for Pixels {
     fn size(&self, image: &RgbImage) -> (u32, u32) {
         image.dimensions()
     }
-    fn panel_open(&self, image: &RgbImage, scale: f64) -> bool {
-        panel_open(image, scale)
+    fn panel_open(&self, image: &RgbImage, scale: f64, slot: u8) -> bool {
+        panel_open(image, scale, slot)
     }
-    fn buy_ready(&self, image: &RgbImage, scale: f64) -> bool {
-        buy_ready(image, scale)
+    fn buy_ready(&self, image: &RgbImage, scale: f64, slot: u8) -> bool {
+        buy_ready(image, scale, slot)
     }
     fn read_ammo(&self, image: &RgbImage, scale: f64, slot: u8) -> Option<i64> {
         read_ammo(image, scale, slot)
@@ -184,16 +193,16 @@ impl<V: Vision> AmmoRestock<V> {
         click(x, y, "right");
         (self.sleep)(self.settle);
         let mut image = capture();
-        if !self.vision.panel_open(&image, scale) {
+        if !self.vision.panel_open(&image, scale, slot) {
             decide("restock_no_panel", detail(&[("ammo", ammo.clone())]));
             return true;
         }
-        let (x, y) = self.point(size, EXPAND, scale, 0.0);
+        let (x, y) = self.point(size, at_slot(EXPAND, slot), scale, 0.0);
         click(x, y, "left");
         (self.sleep)(self.settle);
         image = capture();
         let start = self.vision.read_ammo(&image, scale, slot);
-        let (true, Some(start)) = (self.vision.buy_ready(&image, scale), start) else {
+        let (true, Some(start)) = (self.vision.buy_ready(&image, scale, slot), start) else {
             decide("restock_no_buy_button", detail(&[("ammo", ammo.clone()), ("read", json!(start))]));
             self.close(capture, click, scale, slot, decide);
             return true;
@@ -202,11 +211,11 @@ impl<V: Vision> AmmoRestock<V> {
         let (mut clicks, mut last_read, mut stalled) = (0i64, start, 0);
         let mut reason = "bought";
         while clicks < wanted {
-            if !self.vision.buy_ready(&image, scale) {
+            if !self.vision.buy_ready(&image, scale, slot) {
                 reason = "buy_button_gone";
                 break;
             }
-            let (x, y) = self.point(size, BUY, scale, 4.0);
+            let (x, y) = self.point(size, at_slot(BUY, slot), scale, 4.0);
             click(x, y, "left");
             clicks += 1;
             // About 6-7 clicks a second, no two gaps alike.
@@ -238,11 +247,11 @@ impl<V: Vision> AmmoRestock<V> {
     /// A second right-click on the slot that opened the panel closes it.
     pub fn close(&mut self, capture: &mut dyn FnMut() -> V::Image, click: Click, scale: f64, slot: u8, decide: Decide) {
         let image = capture();
-        if self.vision.panel_open(&image, scale) {
+        if self.vision.panel_open(&image, scale, slot) {
             let (x, y) = Self::slot_point(slot, self.vision.size(&image), scale);
             click(x, y, "right");
             (self.sleep)(self.settle);
-            if self.vision.panel_open(&capture(), scale) {
+            if self.vision.panel_open(&capture(), scale, slot) {
                 decide("restock_panel_left_open", Map::new());
             }
         }

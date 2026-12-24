@@ -290,6 +290,15 @@ impl SpectrisFarm {
         self.o.rocket_slots.iter().any(|slot| self.slots.get(slot).is_some_and(|s| s.active))
     }
 
+    /// Every rocket slot's plate read on its own: the lowest reading and its slot. Launchers can
+    /// have pools of their own (live 2026-12-24: the start's shared read said 1443, slots 1
+    /// and 8's own missile, while slots 2-7 held 81).
+    fn lowest_pool(&self, image: &RgbImage, scale: f64) -> Option<(u8, i64)> {
+        self.o.rocket_slots.iter()
+            .filter_map(|&slot| (self.o.readers.ammo)(image, scale, &[slot]).map(|ammo| (slot, ammo)))
+            .min_by_key(|&(_, ammo)| ammo)
+    }
+
     /// Rocket slots without the white outline.
     fn dark_rocket_slots(&self) -> Vec<u8> {
         self.o.rocket_slots.iter().copied().filter(|slot| !self.slots.get(slot).is_some_and(|s| s.active)).collect()
@@ -478,10 +487,12 @@ impl SpectrisFarm {
             // read at the start too, so a low one is topped up before the first target. The first look
             // can come before the HUD factor is measured (live: it read nothing), so it is read again
             // at the next looks until it reads.
-            self.ammo = (self.o.readers.ammo)(&image, scale, &self.o.rocket_slots);
+            let low = self.lowest_pool(&image, scale);
+            self.ammo = low.map(|(_, ammo)| ammo);
+            self.pool_read_at = now();
             self.pool_looks = if self.ammo.is_some() { 0 } else { self.pool_looks - 1 };
-            self.decide("pool_at_start", vec![("ammo", json!(self.ammo))]);
-            if let Some(&slot) = self.o.rocket_slots.last()
+            self.decide("pool_at_start", vec![("ammo", json!(self.ammo)), ("slot", json!(low.map(|(slot, _)| slot)))]);
+            if let Some((slot, _)) = low
                 && slot != 0 && self.restock(ship, scale, slot)? {
                 let count = self.restock.count as i64;
                 self.set_count("restocks", count);
@@ -729,9 +740,7 @@ impl SpectrisFarm {
             // nothing for 10 minutes). So every rocket slot's plate is read on its own and the
             // lowest reading is the pool that counts.
             self.pool_read_at = now();
-            let low = self.o.rocket_slots.iter()
-                .filter_map(|&slot| (self.o.readers.ammo)(&image, scale, &[slot]).map(|ammo| (slot, ammo)))
-                .min_by_key(|&(_, ammo)| ammo);
+            let low = self.lowest_pool(&image, scale);
             self.ammo = low.map(|(_, ammo)| ammo);
             self.decide("pool_read", vec![("ammo", json!(self.ammo)), ("slot", json!(low.map(|(slot, _)| slot))),
                                           ("dark", json!(dark))]);

@@ -24,8 +24,8 @@ fn readers_match_python_on_every_fixture_frame() {
         }
         let ammo: Vec<Value> = (1..=8).map(|slot| read_ammo(&image, scale, slot).map_or(Value::Null, Value::from)).collect();
         assert_eq!(&Value::Array(ammo), &case["ammo"], "{label}");
-        assert_eq!(panel_open(&image, scale), case["panel_open"].as_bool().unwrap(), "{label}");
-        assert_eq!(buy_ready(&image, scale), case["buy_ready"].as_bool().unwrap(), "{label}");
+        assert_eq!(panel_open(&image, scale, 3), case["panel_open"].as_bool().unwrap(), "{label}");
+        assert_eq!(buy_ready(&image, scale, 3), case["buy_ready"].as_bool().unwrap(), "{label}");
     }
 }
 
