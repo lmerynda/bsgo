@@ -160,4 +160,8 @@ Found that day, for what the day should hold:
   separate tomorrow quota." The cap shows in Pilot Log > INFO ("Merit cap (day / week): 500/500
   3174/7000" that evening). A claim step, when built, reads the day cap first and leaves every
   COMPLETE (and COMPLETE ALL) alone while it is full; the PvP mission is never claimed by Wingman.
+  The others (the user, same evening): "We can claim all the other missions, but we need to do it
+  one by one and you should ask me before collecting them. It is once a day so no big deal to
+  have that wait for me." Each row's own COMPLETE, never COMPLETE ALL, and only after the user says
+  yes that day.
 - Not scheduled: starting the day by itself each day is standing automation, the user's call.
