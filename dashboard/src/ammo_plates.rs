@@ -16,7 +16,7 @@ use serde_json::Value;
 use std::sync::OnceLock;
 
 /// Native px around the plate centre: left, top, right, bottom.
-pub const BOX: [f64; 4] = [-22.0, -7.0, 24.0, 13.0];
+pub const BOX: [f64; 4] = [-22.0, -11.0, 24.0, 13.0];
 pub const WHITE: u8 = 170;
 pub const GRID: (usize, usize) = (6, 9);
 const BANK: &str = include_str!("../assets/ammo-plate-digits.json");
@@ -83,7 +83,7 @@ fn without_edge_blobs(mask: &Mask) -> Mask {
             seen[y0 * width + x0] = true;
             while let Some((y, x)) = stack.pop() {
                 blob.push((y, x));
-                edge = edge || y == height - 1 || x == 0 || x == width - 1;
+                edge = edge || y == 0 || y == height - 1 || x == 0 || x == width - 1;
                 for ny in y as i64 - 1..=y as i64 + 1 {
                     for nx in x as i64 - 1..=x as i64 + 1 {
                         if ny >= 0 && (ny as usize) < height && nx >= 0 && (nx as usize) < width {
@@ -166,7 +166,9 @@ pub fn read_ammo(image: &RgbImage, scale: f64, slot: u8) -> Option<i64> {
                 (np_mean(&diffs), digit.as_str())
             }).collect();
         scores.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then(a.1.cmp(b.1)));
-        if scores[0].0 > 0.18 || scores[1].0 - scores[0].0 < 0.04 {
+        // The runner-up is the best other digit: a digit's own variants do not compete.
+        let runner_up = scores.iter().find(|(_, digit)| *digit != scores[0].1).map_or(1.0, |s| s.0);
+        if scores[0].0 > 0.18 || runner_up - scores[0].0 < 0.04 {
             return None;
         }
         text.push_str(scores[0].1);
