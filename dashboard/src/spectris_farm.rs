@@ -40,9 +40,11 @@
 //!
 //! Hull: below `hull_rest` nothing new starts unless something is hitting the ship (live in Gemino
 //! it rested while a 580-HP Elite Viper shot it to half). Repair: the shared auto-repair, when on.
-//! Ammo: read only when F fires nothing (the user 2026-12-14: "we should NOT be checking the count of
-//! ammo before every single shot"). Then the pool is read off the slot plates; below `restock_below`
-//! the shared ammo restock buys a batch, when on, and a pool that reads 0 ends the run.
+//! Ammo: read only when F leaves a rocket slot dark (the user 2026-12-14: "we should NOT be checking
+//! the count of ammo before every single shot"). Then the dark slots' pool is read off their plates;
+//! below `restock_below` the shared ammo restock buys a batch for the last dark slot, when on, and a
+//! pool that reads 0 with no launcher lit ends the run. Not only when every slot is dark: launchers
+//! can have pools of their own, and one still lit hid an empty one for 48 minutes (live 2026-12-23).
 //!
 //! Deviations: the readers Python's tests patched (hostile_markers, slot_states,
 //! read_squad_targets, rocket_ammo) are fields of `Readers`, the real ones by default; markers are
@@ -272,6 +274,11 @@ impl SpectrisFarm {
     // Readings.
     fn rockets_firing(&self) -> bool {
         self.o.rocket_slots.iter().any(|slot| self.slots.get(slot).is_some_and(|s| s.active))
+    }
+
+    /// Rocket slots without the white outline.
+    fn dark_rocket_slots(&self) -> Vec<u8> {
+        self.o.rocket_slots.iter().copied().filter(|slot| !self.slots.get(slot).is_some_and(|s| s.active)).collect()
     }
 
     /// The gun slots' white outline, or None when the loadout named no guns.
@@ -679,17 +686,20 @@ impl SpectrisFarm {
             sleep(self.o.settle);
             (image, scale) = self.view(ship)?;
         }
-        if !self.rockets_firing() {
-            // F fired nothing: now the pool is worth a read.
-            self.ammo = (self.o.readers.ammo)(&image, scale, &self.o.rocket_slots);
-            self.decide("rockets_silent", vec![("ammo", json!(self.ammo))]);
-            if let Some(&slot) = self.o.rocket_slots.last()
+        let dark = self.dark_rocket_slots();
+        if !dark.is_empty() {
+            // A launcher F left dark: now its pool is worth a read. Launchers can have pools of their
+            // own (live 2026-12-23, the Fenrir: Heavy Warheads in 1 and 3, another missile in 2), so a
+            // pool can run dry while another launcher still lights.
+            self.ammo = (self.o.readers.ammo)(&image, scale, &dark);
+            self.decide("rockets_silent", vec![("ammo", json!(self.ammo)), ("slots", json!(dark))]);
+            if let Some(&slot) = dark.last()
                 && slot != 0 && self.restock(ship, scale, slot)? {
                 let count = self.restock.count as i64;
                 self.set_count("restocks", count);
                 return Ok(Some("look".into())); // a fresh look once the panel is closed
             }
-            if self.ammo == Some(0) {
+            if self.ammo == Some(0) && !self.rockets_firing() {
                 self.core.update(vec![("state", json!("recorded")), ("reason", json!("out_of_ammo"))]);
                 return Ok(None);
             }

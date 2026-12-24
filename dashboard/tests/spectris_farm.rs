@@ -123,8 +123,8 @@ struct Scene {
     hull_gone_at: f64,
     back_after_a_moment: bool,
     chat: Option<Chat>,
-    /// No rockets left: F lights no launcher.
-    dry: bool,
+    /// Launchers whose ammo pool is empty: F lights every rocket slot but these.
+    dry: Vec<u8>,
 }
 
 type Shared = Arc<Mutex<Scene>>;
@@ -142,7 +142,7 @@ impl Scene {
         Scene { targets: targets.into_iter().collect(), selected: None, hull: 5005.0, steers: 0, slots: BTreeMap::new(),
                 seen_keys: 0, clock: now(), hud_scale: 1.0, sequence: 0, keys: None, buttons: None, repair_point: None,
                 repair_to: None, repairs: None, clicks: Vec::new(), lit: Vec::new(), tinted: false, f_toggles: false,
-                hull_loss: 0.0, hull_unread_until: 0.0, hull_gone_at: INF, back_after_a_moment: false, chat: None, dry: false }
+                hull_loss: 0.0, hull_unread_until: 0.0, hull_gone_at: INF, back_after_a_moment: false, chat: None, dry: Vec::new() }
     }
 
     fn hull(mut self, hull: f64) -> Scene {
@@ -215,8 +215,9 @@ impl Scene {
                         for slot in ROCKETS {
                             self.slots.remove(&slot);
                         }
-                    } else if !self.selected().unwrap().out_of_arc && !self.dry {
-                        self.lock_on(&ROCKETS);
+                    } else if !self.selected().unwrap().out_of_arc {
+                        let loaded: Vec<u8> = ROCKETS.into_iter().filter(|s| !self.dry.contains(s)).collect();
+                        self.lock_on(&loaded);
                     }
                 }
                 "G" if self.selected.is_some() => {
@@ -912,7 +913,7 @@ fn a_drone_is_fired_at_when_the_red_damage_tint_hides_every_arc() {
 fn an_empty_rocket_pool_ends_the_run_when_restock_is_off() {
     // F that fires nothing gets the pool read; an empty one ends the run instead of inviting fire.
     let mut start = Scene::new(vec![((1500, 1100), t(719).at(2100).blue())]);
-    start.dry = true;
+    start.dry = ROCKETS.to_vec();
     let scene = shared(start);
     let scratch = Scratch::new("spectris");
     let reads = Arc::new(AtomicUsize::new(0));
@@ -945,7 +946,7 @@ fn the_rocket_pool_is_not_read_while_f_fires() {
 #[test]
 fn a_low_rocket_pool_starts_the_restock_with_a_right_click_on_a_rocket_slot() {
     let mut start = Scene::new(vec![((1500, 1100), t(719).at(2100).blue())]);
-    start.dry = true;
+    start.dry = ROCKETS.to_vec();
     let scene = shared(start);
     let scratch = Scratch::new("spectris");
     farm(&scratch.0, &scene, run().blue().timeout(3.0).set(|o| o.readers.ammo = Arc::new(|_, _, _| Some(250)))
@@ -953,6 +954,26 @@ fn a_low_rocket_pool_starts_the_restock_with_a_right_click_on_a_rocket_slot() {
     let buttons: Vec<String> = lock(&scene).buttons.as_ref().unwrap().lock().unwrap().iter().map(|b| b.1.clone()).collect();
     assert_eq!(buttons, ["left", "right"], "the target is clicked, F fires nothing, then a rocket slot is right-clicked");
     assert!(journal(&scratch.0).contains("restock_no_panel"), "a blank test frame shows no panel: nothing more is clicked");
+}
+
+#[test]
+fn a_pool_that_ran_dry_beside_another_launchers_own_ammo_is_restocked() {
+    // Live 2026-12-23 in the Fenrir: slots 1 and 3 fire Heavy Warheads, slot 2 another missile with
+    // its own pool. The warheads ran out at 06:46; slot 2 still lit on every F, so the farm judged
+    // the rockets firing, never read the pool, and fired for 48 minutes with no kill.
+    let mut start = Scene::new(vec![((1500, 1100), t(719).at(2100).blue())]);
+    start.dry = vec![1, 3];
+    let scene = shared(start);
+    let scratch = Scratch::new("spectris");
+    let read = Arc::new(Mutex::new(Vec::<Vec<u8>>::new()));
+    let reads = read.clone();
+    farm(&scratch.0, &scene, run().blue().timeout(3.0).set(move |o| {
+        let reads = reads.clone();
+        o.readers.ammo = Arc::new(move |_, _, slots| { reads.lock().unwrap().push(slots.to_vec()); Some(0) });
+    }).until(|s| s.buttons.as_ref().is_some_and(|b| b.lock().unwrap().iter().any(|b| b.1 == "right"))));
+    assert_eq!(read.lock().unwrap().first(), Some(&vec![1, 3]), "the dark launchers' pool is read");
+    let buttons: Vec<String> = lock(&scene).buttons.as_ref().unwrap().lock().unwrap().iter().map(|b| b.1.clone()).collect();
+    assert_eq!(buttons, ["left", "right"], "the target is clicked, F lights only slot 2, then a dry slot is right-clicked");
 }
 
 #[test]
