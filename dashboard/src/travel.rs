@@ -10,7 +10,8 @@
 //! and Hatir -> 47 Tartalon, 23 LY, ran out of its four guessed hops). It is learnt from the cards:
 //! a card with rows proves the range reaches its distance, one without rows that it does not, so
 //! sectors at least that far are no longer opened, on this hop or the next. The jump is waited out
-//! until the top bar names another sector and the hull reads again; then the next hop. Tylium is paid
+//! until the top bar names another sector, or its red outpost line starts elsewhere (the name before
+//! it changed), and the hull reads again; then the next hop. Tylium is paid
 //! as the card shows (Bonamist -> Muninn 7.9 LY: 1769 Sector / 3007 Beacon).
 //!
 //! Every failure is an auto stop with its cause: docked, sector_unread, map_not_shown, no_route,
@@ -24,7 +25,7 @@ use crate::galaxy_map::{SECTORS, card_shown, colonial, distance_ly, hops_toward,
                         same_sector, sector_point};
 use crate::program::{Core, Program, RunOptions, run_program};
 use crate::pyjson::{self, round_int};
-use crate::sector::read_sector;
+use crate::sector::{outpost_start, read_sector};
 use crate::ship::Ship;
 use crate::ship_change::{Clock, Sleep, keep_frame, real_clock, real_sleep};
 use crate::station;
@@ -58,6 +59,8 @@ pub struct Travel {
     pub folder: Option<PathBuf>,
     pub shots: usize,
     pub here: Option<String>,
+    /// Where the red outpost line started in the sector the ship is in.
+    pub outpost: Option<f64>,
 }
 
 fn known(name: &str) -> bool {
@@ -76,7 +79,7 @@ impl Travel {
         }
         let core = Core::new("travel");
         core.update(vec![("target", json!(target)), ("hops", json!([]))]);
-        Ok(Travel { core, target, options, reach: [0.0, f64::INFINITY], folder: None, shots: 0, here: None })
+        Ok(Travel { core, target, options, reach: [0.0, f64::INFINITY], folder: None, shots: 0, here: None, outpost: None })
     }
 
     fn sleep(&self, seconds: f64) {
@@ -108,6 +111,7 @@ impl Travel {
             return Ok(self.fail("docked", Vec::new())); // jumps start in space only
         }
         let read = read_sector(&image, None);
+        self.outpost = outpost_start(&image);
         let hops = self.hops();
         self.here = if let Some(last) = hops.last() {
             last["to"].as_str().map(str::to_string) // where the last jump went: its top bar read changed
@@ -208,6 +212,7 @@ impl Travel {
     /// Until the top bar names another sector and the hull reads; frames of the way kept.
     fn wait_jump(&mut self, ship: &Arc<Ship>, hop: &str) -> Result<Option<String>, Exception> {
         let (start, mut last) = (self.clock(), None);
+        let mut line: Option<f64> = None; // the outpost line's start at the look before
         while self.clock() < start + self.options.jump_seconds && !ship.canceled() {
             self.sleep(3.0);
             let image = ship.capture(30.0)?;
@@ -223,12 +228,18 @@ impl Travel {
                 return Ok(self.fail("destroyed", vec![("to", json!(hop)), ("seconds", json!(seconds))]));
             }
             let read = read_sector(&image, None);
-            if reads_as(read.as_deref(), Some(hop), self.here.as_deref())
+            // Live 2026-12-23 in Hatir: the sun stood white behind the white name, which never read, and a
+            // jump that had landed after 31 s ended as a jump_timeout. Two looks alike: not a passing patch.
+            let now = outpost_start(&image);
+            let same = |a: Option<f64>, b: Option<f64>| a.zip(b).is_some_and(|(a, b)| (a - b).abs() <= 6.);
+            let moved = self.outpost.is_some() && same(now, line) && !same(now, self.outpost);
+            line = now;
+            if (moved || reads_as(read.as_deref(), Some(hop), self.here.as_deref()))
                 && Ship::field(ship.latest().as_deref(), "hull_current").is_some() {
                 if let Some(hops) = self.core.result().get_mut("hops").and_then(Value::as_array_mut) {
                     hops.push(json!({"from": self.here, "to": hop, "seconds": seconds, "read": read}));
                 }
-                self.decide("arrived", vec![("sector", json!(hop)), ("read", json!(read)), ("seconds", json!(seconds))]);
+                self.decide("arrived", vec![("sector", json!(hop)), ("read", json!(read)), ("line_moved", json!(moved)), ("seconds", json!(seconds))]);
                 return Ok(Some("where".into()));
             }
         }
