@@ -154,4 +154,10 @@ Found that day, for what the day should hold:
   and a COMPLETE button once done, and COMPLETE ALL. 47 Tartalon's ring station has no DOCK (flown
   to right over its hub) and its own card has no Beacon row. What "taking new missions in
   Tartalon" means is the user's to say; nothing is claimed or taken by Wingman yet.
+- **Claiming waits for merit room** (the user, 2026-12-24): "We should not claim these missions
+  with pvp. Merits gains are capped and we can manage how much we are getting by delaying
+  completing that specific mission to the next day so that these merit gains count towards
+  separate tomorrow quota." The cap shows in Pilot Log > INFO ("Merit cap (day / week): 500/500
+  3174/7000" that evening). A claim step, when built, reads the day cap first and leaves every
+  COMPLETE (and COMPLETE ALL) alone while it is full; the PvP mission is never claimed by Wingman.
 - Not scheduled: starting the day by itself each day is standing automation, the user's call.
