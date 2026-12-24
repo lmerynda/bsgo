@@ -209,6 +209,8 @@ pub struct FlyTo {
     moving: bool,
     map_open: bool,
     climbed: bool,
+    /// The booster was clicked on and not yet off.
+    boosted: bool,
 }
 
 type Next = Result<Option<String>, Exception>;
@@ -221,7 +223,7 @@ impl FlyTo {
         let started = (options.clock)();
         Ok(FlyTo { core, spot: found, options, folder: None, shots: 0, started, at: None, heading: None, leg: None, legs: 0,
                    metres_per_unit: None, trusted: false, astray: 0, stuck: 0, moving: false, map_open: false,
-                   climbed: found.climb.is_none() })
+                   climbed: found.climb.is_none(), boosted: false })
     }
 
     fn sleep(&self, seconds: f64) {
@@ -445,7 +447,8 @@ impl FlyTo {
         let scale = ship.scale(ship.latest().as_deref()).filter(|s| *s > 0.0).unwrap_or(image.height() as f64 / 1428.0);
         let (x, y) = (image.width() as f64 / 2.0 + BOOSTER.0 * scale, image.height() as f64 + BOOSTER.1 * scale);
         ship.click(x.round() as i64, y.round() as i64, "fly_to_booster", "left")?;
-        self.decide("boosted", vec![("x", json!(x.round())), ("y", json!(y.round()))]);
+        self.boosted = !self.boosted;
+        self.decide(if self.boosted { "boosted" } else { "booster_off" }, vec![("x", json!(x.round())), ("y", json!(y.round()))]);
         Ok(())
     }
 
@@ -579,6 +582,7 @@ impl FlyTo {
         let start = self.clock();
         let (mut pressed, mut now) = (start, start);
         let (mut coasted, mut speed, mut zeros, mut seen) = (0.0, 0.0, 0, f64::MIN);
+        let mut first: Option<f64> = None;
         while now - start < 60.0 && !ship.canceled() {
             self.sleep(0.5);
             let then = now;
@@ -594,7 +598,15 @@ impl FlyTo {
             }
             if zeros >= 2 {
                 self.moving = false;
+                self.boosted = false;
                 return Ok(Some(coasted));
+            }
+            let from = *first.get_or_insert(speed);
+            if self.boosted && now - start >= 5.0 && speed >= from - 2.0 {
+                // Live 2026-12-23 in Gemino: boosted to 63 m/s, the ship held it through a minute of
+                // PageDown until the booster was clicked again (in Spectris PageDown alone had stopped
+                // it). Clicked off only when the speed is not dropping, as a second click turns it on.
+                self.boost(ship)?;
             }
             if now - pressed >= 4.0 {
                 ship.press("PageDown", Some("fly_to_brake"))?; // live 2026-12-10: one was not enough after a ram
@@ -634,6 +646,9 @@ impl Program for FlyTo {
     fn cleanup(&mut self, ship: &Arc<Ship>) -> Result<(), Exception> {
         if self.moving {
             ship.press("PageDown", Some("fly_to_brake"))?;
+        }
+        if self.boosted {
+            self.boost(ship)?; // off: a stop mid-leg must not leave the ship boosting away
         }
         // Looked at first: another M would open a closed map.
         if self.map_open && shown(&ship.capture(5.0)?) {
