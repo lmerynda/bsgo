@@ -51,6 +51,9 @@ pub fn real_clock() -> Clock {
 }
 
 /// `ShipChange(...)`'s keyword arguments, with Python's defaults.
+/// Looks (one a second) after which DOCK, still offered, is clicked again.
+const DOCK_AGAIN_LOOKS: usize = 5;
+
 pub struct ShipChangeOptions {
     pub undock: bool,
     pub jump_seconds: f64,
@@ -276,9 +279,19 @@ impl ShipChange {
         ship.click(x, y, "dock", "left")?;
         self.decide("dock", vec![("point", pair((x, y)))]);
         let until = self.clock() + self.options.dock_seconds;
+        let mut looks = 0;
         while self.clock() < until && !ship.canceled() {
             self.sleep(1.0);
             image = ship.capture(30.0)?;
+            looks += 1;
+            // Live 2026-12-24 at Gemino (4K): the click 0.3 s after DOCK showed was not taken and the
+            // ship sat 31 s beside the outpost (dock_failed); one click on it later docked at once.
+            if looks % DOCK_AGAIN_LOOKS == 0 && station::dock_offered(Some(&image), None) {
+                let (x, y) = station::point(&image, station::DOCK, Anchor::Top, None);
+                ship.click(x, y, "dock_again", "left")?;
+                self.decide("dock_again", vec![("point", pair((x, y))), ("looks", json!(looks))]);
+                continue;
+            }
             if station::docked(Some(&image), None) {
                 self.keep(&image, "docked");
                 self.done("dock");

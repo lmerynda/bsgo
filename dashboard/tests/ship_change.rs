@@ -46,6 +46,8 @@ struct Game {
     blank: RgbImage,
     slots: Vec<(i64, i64)>,
     slot_frames: BTreeMap<usize, &'static str>,
+    /// DOCK clicks the game does not take before one docks.
+    dock_ignored: usize,
 }
 
 impl Game {
@@ -58,7 +60,7 @@ impl Game {
         Game { state: start.into(), slot: hangar_open.then_some(14), commanded: None, captures: 0, jumped_at: 0, clicks: Vec::new(),
                keys_seen: 0, flying, map, card, blank, slots,
                slot_frames: BTreeMap::from([(0, "slot-00-raider"), (7, "slot-07-advanced-spectre"), (11, "slot-11-advanced-hel"),
-                                            (12, "slot-12-advanced-jormung")]) }
+                                            (12, "slot-12-advanced-jormung")]), dock_ignored: 0 }
     }
 
     fn at(&self, place: (i64, i64), anchor: Anchor) -> (i64, i64) {
@@ -74,6 +76,7 @@ impl Game {
                 self.jumped_at = self.captures;
             }
             "arrival" if near(point, (1771, 614), 30) => self.state = "selected".into(), // the outpost's name: DOCK shows
+            "selected" if near(point, self.at(station::DOCK, Anchor::Top), 30) && self.dock_ignored > 0 => self.dock_ignored -= 1,
             "selected" if near(point, self.at(station::DOCK, Anchor::Top), 30) => self.state = "docked".into(),
             "docked" if near(point, self.at(station::HANGAR, Anchor::Bottom), 40) => {
                 self.state = "hangar".into();
@@ -246,4 +249,20 @@ fn a_sector_card_without_a_beacon_row_ends_with_its_own_cause() {
     assert_eq!(result["reason"], "no_beacon_row");
     assert_eq!(result["steps"], serde_json::json!([]));
     assert_eq!(game.lock().unwrap().state, "flight", "the map is closed again");
+}
+
+/// Live 2026-12-24 at Gemino: the first DOCK click, 0.3 s after the button showed, was not taken.
+#[test]
+fn a_dock_click_the_game_does_not_take_is_clicked_again() {
+    let scratch = Scratch::new("ship-change");
+    let mut game = Game::new("flight", false, 7147);
+    game.dock_ignored = 1;
+    let game = Arc::new(Mutex::new(game));
+    let result = run_change(&scratch.0, &game, "Hel");
+    let kinds = kinds(&result);
+    assert_eq!(result["reason"], "ship_changed", "{kinds:?}");
+    assert_eq!(kinds.iter().filter(|k| *k == "dock_again").count(), 1, "{kinds:?}");
+    let game = game.lock().unwrap();
+    let dock = game.at(station::DOCK, Anchor::Top);
+    assert!(!game.clicks.iter().any(|(state, point)| state == "docked" && near(*point, dock, 30)), "UNDOCK sits where DOCK was: never clicked once docked");
 }
