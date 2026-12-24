@@ -102,8 +102,16 @@ pub fn colour_masks(rgb: &RgbImage) -> [(&'static str, Mask); 2] {
      ("teal", Mask::from_fn(w, h, |x, y| { let [r, g, b] = pixel(rgb, x, y); b >= r + 50 && g >= r + 40 && g >= 80 }))]
 }
 
+/// The red fill alone. Live 2026-12-23 in Hatir, a red glare behind the card's translucent border
+/// passed the loose red, so the bar seemed to start at the card's edge and the scale stayed
+/// unconfirmed for 56 s. There the border had r - g up to 56, the fill 100 and more.
+fn fill_mask(rgb: &RgbImage) -> Mask {
+    Mask::from_fn(rgb.width() as usize, rgb.height() as usize, |x, y| { let [r, g, b] = pixel(rgb, x, y); r >= 90 && r >= g + 80 && r >= b + 60 })
+}
+
 /// Solid horizontal bands per colour: (colour, left, top, bottom).
 ///
+/// A red bar may be listed twice, by the loose red and by the fill's own.
 /// The bar's white value text counts as bar, so it cannot split the band; a
 /// run must still start with three bar-coloured pixels.
 pub fn find_bars(rgb: &RgbImage) -> Vec<Bar> {
@@ -115,7 +123,7 @@ pub fn find_bars(rgb: &RgbImage) -> Vec<Bar> {
     });
     // (colour, first left, top, bottom, lefts)
     let mut found: Vec<(&'static str, i64, i64, i64, Vec<i64>)> = Vec::new();
-    for (colour, mask) in colour_masks(rgb) {
+    for (colour, mask) in colour_masks(rgb).into_iter().chain([("red", fill_mask(rgb))]) {
         if w + 1 <= MIN_RUN {
             continue;
         }
@@ -258,6 +266,7 @@ fn detect(image: &RgbImage, scales: (f64, f64)) -> (Option<f64>, Map<String, Val
     if !matched.iter().any(|m| m.4 == "card00") || matched.len() < 2 {
         return (None, evidence(&[("reason", json!("own_ship_card_not_found")), ("bars", json!(own.len())), ("matched", json!(matched.len()))]));
     }
+    let own_pair = matched.iter().filter(|m| m.4 == "card00").count() == 2;
     // Teal edges are crisp on any background; the loose red picks up a pink
     // backdrop, so a card's red bar is fitted only while its teal bar is empty.
     let teal: Vec<String> = matched.iter().filter(|m| teal_corner(m.2, m.3)).map(|m| m.4.clone()).collect();
@@ -281,6 +290,12 @@ fn detect(image: &RgbImage, scales: (f64, f64)) -> (Option<f64>, Map<String, Val
             break scale;
         }
         if matched.len() <= 3 {
+            if own_pair && matched.iter().any(|m| m.4 != "card00") {
+                // The own card's two bars agree; a corner or two beside them that do not are scenery
+                // (Hatir's red nebula where a squad card would be, live 2026-12-23).
+                matched.retain(|m| m.4 == "card00");
+                continue;
+            }
             return (None, evidence(&[("reason", json!("hud_bars_inconsistent")), ("excess", float(round_to(errors[worst], 2)))]));
         }
         matched.remove(worst); // one stray corner (scenery, a glow) does not veto the rest

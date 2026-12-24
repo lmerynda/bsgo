@@ -110,6 +110,8 @@ const PITCH_DOWN: f64 = 10.8;
 /// Degrees between where a leg should have gone and went, past which the steering is not trusted.
 const TRUSTED: f64 = 20.0;
 const PROBE_M: f64 = 250.0;
+/// Seconds a first speed read is waited for before a leg.
+const SPEED_WAIT: f64 = 20.0;
 /// The longest leg while the last one did not go where it was pointed.
 const UNSURE_LEG_M: f64 = 700.0;
 /// Map units under the climb height that count as there; nearer the spot than this, no climb.
@@ -556,6 +558,21 @@ impl FlyTo {
     /// Full throttle until the coast after PageDown ends `metres` on, then the map again.
     fn fly(&mut self, ship: &Arc<Ship>, metres: f64) -> Next {
         let Some(from) = self.at else { return Ok(Some("locate".into())) };
+        // Live 2026-12-23 in Hatir, 10 s after a dashboard start: the HUD's scale was not measured
+        // yet, and the ship flew 40 s at 30 m/s with no speed read. Unread, the throttle stays off.
+        let asked = self.clock();
+        let mut speed = self.speed(ship);
+        while speed.is_none() && !ship.canceled() {
+            if self.clock() - asked > SPEED_WAIT {
+                ship.press("PageDown", Some("fly_to_brake"))?; // a turn's click may have set it moving
+                return Ok(self.end("speed_unread", vec![]));
+            }
+            self.sleep(0.5);
+            speed = self.speed(ship);
+        }
+        if ship.canceled() {
+            return Ok(None);
+        }
         self.legs += 1;
         self.moving = true;
         ship.press("PageUp", Some("fly_to_throttle"))?;
@@ -564,7 +581,7 @@ impl FlyTo {
         }
         let start = self.clock();
         let (mut pressed, mut presses, mut now) = (start, 1, start);
-        let (mut travelled, mut speed) = (0.0, None::<f64>);
+        let mut travelled = 0.0;
         while !ship.canceled() {
             self.sleep(0.5);
             let (then, read) = (now, self.speed(ship));
@@ -583,7 +600,7 @@ impl FlyTo {
             if v < 1.0 && now - pressed > 5.0 {
                 if presses >= 3 {
                     self.brake(ship)?;
-                    return Ok(self.end(if speed.is_none() { "speed_unread" } else { "no_headway" }, vec![]));
+                    return Ok(self.end("no_headway", vec![]));
                 }
                 ship.press("PageUp", Some("fly_to_throttle"))?;
                 (pressed, presses) = (now, presses + 1);
