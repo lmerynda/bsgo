@@ -133,6 +133,26 @@ pub fn read_sector(image: &RgbImage, font: Option<&ScaledFont>) -> Option<String
     Some(text)
 }
 
+/// The red outpost line's colour, the same over the dark, the nebula and the sun (live 2026-12-23).
+const OUTPOST_RED: [u8; 3] = [201, 46, 71];
+
+/// Where the red outpost line starts, in 4K px: the sector's name ends just before it, so it moves
+/// when the sector changes, also where the white name itself cannot be read. None without the line.
+pub fn outpost_start(image: &RgbImage) -> Option<f64> {
+    let k = image.height() as f64 / 2160.;
+    let band = crate::pil::crop(image, 0, round_int(18. * k), round_int(900. * k), round_int(58. * k));
+    let (width, height) = (band.width() as usize, band.height() as usize);
+    let data = band.pixels().map(|p| p.0.iter().zip(OUTPOST_RED).all(|(&v, red)| v.abs_diff(red) <= 16)).collect();
+    let mask = Mask { width, height, data };
+    // Columns holding a letter's upright stroke.
+    let strokes: Vec<usize> = (0..width).filter(|&x| (0..height).filter(|&y| mask.get(y, x)).count() as f64 >= 7. * k).collect();
+    // A line of text has many of them; a patch of nebula in this colour does not.
+    if (strokes.len() as f64) < 40. * k {
+        return None;
+    }
+    strokes.first().map(|&x| x as f64 / k)
+}
+
 /// Add [(image, its sector name)] samples to the font: one more raster per letter seen.
 pub fn learn(samples: &[(RgbImage, String)], path: &Path) -> Result<(), String> {
     let mut data: Value = if path.exists() {
