@@ -37,3 +37,24 @@ steering_failed, stop_not_observed, spot_not_reached, hull_below_half, destroyed
 
 Another spot is one entry in `fly_to::SPOTS` plus arrive "spot" on its activity
 ([Hatir](hatir-mining-position.md) is the next candidate).
+
+## Spectris farm (the user, 2026-12-23)
+
+Flown by the user in the Fenrir, read off the map after each move:
+
+1. From the beacon **straight up to height 49.4** (map 80.7, 18.4, 49.4): "only height is relevant".
+   Spot field `climb`: the first legs aim straight up until the height is within 3 units; skipped when
+   the ship is already within 15 units of the spot.
+2. Toward the only planetoid, to about 4 km from it: **47.7, -7.2, 32.8**, "our exact spot all 3
+   coordinates". Full throttle plus one click on the booster (right of the radar) on legs of 1500 m or
+   more; braking as before. (Live, 63 m/s boosted; one PageDown stopped the ship in about 900 m.)
+3. There: "turn the ship facing space in between two platforms first. And then move nose down by
+   clicking at the bottom of the screen as that provides better camera angle for OCR". Face
+   `BetweenPlatforms`: two looks 3 s apart; yellow markers that kept their place and distance are the
+   platforms (drones move); turn until the nearest two sit either side of the middle, looking further
+   right while fewer than two show. Then one right-click 10.8 degrees low (`nose_down`).
+
+The activity flies the Fenrir and starts the Spectris preset: platforms first, drones up to 900 HP.
+
+Not flown by Wingman yet: the climb (a 90-degree pitch), the booster click's place at other HUD
+scales, and whether the booster stays on after PageDown.

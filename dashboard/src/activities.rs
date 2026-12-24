@@ -61,7 +61,7 @@ pub const ACTIVITIES: &[(&str, Activity)] = &[
     // The user (2026-11-24): "exrun has ok asteroid mining as well".
     ("exrun_mining", activity("Exrun asteroid farm", "276 EXRUN", "auto_mine", "beacon", &[])),
     ("bonamist_farm", activity("Bonamist farm", "51 BONAMIST", "bonamist_farm", "user", &[])),
-    ("spectris_farm", activity("Spectris farm", "SPECTRIS", "spectris_farm", "user", &[])),
+    ("spectris_farm", activity("Spectris farm", "SPECTRIS", "spectris_farm", "spot", &[])),
     ("gemino_farm", activity("Gemino farm", "227 GEMINO", "gemino_farm", "spot", &[])),
     // The user (2026-11-28): Hatir NPCs with the squad, Auto-fight on the Nidhogg by the outpost.
     ("hatir_npc_farm", activity("Hatir NPC farm", "HATIR", "npc_fight", "user", &["Jormung"])),

@@ -30,7 +30,7 @@ An activity is a preset, the way Gemino and Bonamist farms already are (wingman.
 |---|---|---|---|---|
 | Hatir asteroid farm | HATIR | Hel | user places ship at 73.8, -69.1, 0.8, facing the first planetoid ([plan](../design/hatir-mining-position.md)) | auto_mine (resources) |
 | Bonamist farm | 51 BONAMIST | Jormung | user places ship | spectris_farm, Bonamist preset |
-| Spectris farm | SPECTRIS | Jormung | user places ship | spectris_farm |
+| Spectris farm | SPECTRIS | Fenrir | Wingman climbs to 49.4 over the beacon, flies to 47.7, -7.2, 32.8, faces between the two platforms, nose down | spectris_farm, Spectris preset (platforms, drones to 900 HP) |
 | Gemino farm | GEMINO | Fenrir, as fitted | Wingman flies to 85.8, 56.1, 0.0 (±400 m) | spectris_farm, Gemino preset |
 
 ## The travel chain

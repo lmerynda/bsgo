@@ -61,6 +61,9 @@ pub fn listener() -> PathBuf {
 pub fn farm(routine: &str) -> Option<Value> {
     match routine {
         "gemino_farm" => Some(json!({"targets": ["Drones"], "prey": "blue", "max_hp": 1000000})), // blue NPCs of any HP
+        // Spectris (the user 2026-12-23): "farming platforms and if platforms are waiting to be
+        // respawned then drones with 8XX hp"; its 1650-HP drones are passed over.
+        "spectris_farm" => Some(json!({"targets": ["Platforms", "Drones"], "prey": "yellow", "max_hp": 900})),
         // Bonamist: one Medium Interdiction Platform (4250 HP, 500 shield) and yellow drones. Live
         // (2026-11-24) the drones were High-Efficiency Hunter Drones of 1650 HP, over the default 1000.
         "bonamist_farm" => Some(json!({"targets": ["Platforms", "Drones"], "prey": "yellow", "max_hp": 2000, "platform_hp": 4250})),
