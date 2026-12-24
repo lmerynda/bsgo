@@ -229,3 +229,21 @@ fn an_unknown_ship_is_refused_before_any_input() {
     let error = run_ship_change(&scratch.0.join("run"), Some("Surtur"), ShipChangeOptions::default(), options).unwrap_err();
     assert_eq!(error.described(), "ValueError: unknown ship: Surtur");
 }
+
+#[test]
+fn a_sector_card_without_a_beacon_row_ends_with_its_own_cause() {
+    // Live 2026-12-24: 47 Tartalon, a home sector, offers no Beacon on its own card, and the run
+    // ended as beacon_jump_failed though no jump was tried.
+    let scratch = Scratch::new("ship-change");
+    let mut start = Game::new("flight", false, 7147);
+    for y in 830..1050 {
+        for x in 1575..1815 {
+            start.card.put_pixel(x, y, image::Rgb([187, 187, 187])); // the card's body where its rows are
+        }
+    }
+    let game = Arc::new(Mutex::new(start));
+    let result = run_change(&scratch.0, &game, "Hel");
+    assert_eq!(result["reason"], "no_beacon_row");
+    assert_eq!(result["steps"], serde_json::json!([]));
+    assert_eq!(game.lock().unwrap().state, "flight", "the map is closed again");
+}

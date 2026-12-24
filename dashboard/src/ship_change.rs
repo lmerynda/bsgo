@@ -14,7 +14,7 @@
 //! gear move, which already commanded it).
 //!
 //! Started docked, it goes straight to the hangar. Every step has a timeout and a concrete cause
-//! (an auto stop): beacon_jump_failed, dock_not_offered, dock_failed, ship_not_in_hangar,
+//! (an auto stop): beacon_jump_failed, no_beacon_row, dock_not_offered, dock_failed, ship_not_in_hangar,
 //! command_failed, undock_failed. Frames of every step are kept in the run folder.
 //!
 //! Docked there is no hull to read, so the hull gate of other programs is off here (the program's
@@ -191,8 +191,10 @@ impl ShipChange {
             return Ok(self.fail("beacon_jump_failed", vec![("sector", sector), ("card", json!(false)), ("point", pair(point))]));
         }
         let Some(row) = beacon_point(Some(&card), at, scale) else {
+            // The card opened and offers no Beacon: a home sector (live 2026-12-24 in 47 Tartalon,
+            // whose ring station has no DOCK either). No jump was tried, so none failed.
             self.close_map(ship)?;
-            return Ok(self.fail("beacon_jump_failed", vec![("sector", sector), ("card", json!(true)), ("row", Value::Null)]));
+            return Ok(self.fail("no_beacon_row", vec![("sector", sector)]));
         };
         ship.click(row.0, row.1, "galaxy_jump_beacon", "left")?;
         self.decide("beacon_jump", vec![("sector", sector), ("row", pair(row))]);

@@ -560,7 +560,7 @@ beside the outpost it clicks the long red name labels until DOCK shows; otherwis
 the own sector's beacon (galaxy map, 0 Tylium) and does that there; DOCK; Hangar (only while shut:
 it is a toggle); each thumbnail until the name atop its description matches the learnt crop
 (data/ship-names); COMMAND, Ok; UNDOCK until the flight HUD's hull reads. Each step that fails
-ends it as an auto stop with its cause (beacon_jump_failed, dock_not_offered, hangar_not_opened,
+ends it as an auto stop with its cause (beacon_jump_failed, no_beacon_row, dock_not_offered, hangar_not_opened,
 ship_not_in_hangar, undock_failed, ...) and keeps every step's frame in the run's frames/ folder.
 In another sector the switch then runs `travel` (alone: `wingman jump hatir`, any unique part of
 a name, or the panel's Jump; travel.rs): galaxy map, the destination's card; out of range (no jump
