@@ -56,8 +56,9 @@ assumes:
    measured once and kept (galaxy_map.SECTORS has Hatir ✅). ~40 s per jump; Tylium paid as shown.
 5. **arrive** — Hatir (the user, 2026-12-15): the mining spot is 73.8, -69.1, 0.8 on the sector
    map, facing the first planetoid right of the outpost; the beacon's side of the field ran dry.
-   Until auto positioning ([plan](../design/hatir-mining-position.md)) lands, the switch stops with
-   "fly the Hel to <spot>, then press F9", as on platform spots.
+   The switch flies there (fly_to spot `hatir_mining`, facing the planetoid at about 74, -12) and
+   starts Auto-mine in place ([plan](../design/hatir-mining-position.md)). Platform spots still stop
+   with "fly the <ship> to the farm spot, then press F9".
 6. **start** the routine with the activity's request ✅.
 
 If the current sector has no outpost, the chain jumps first (step 4) to the nearest sector with

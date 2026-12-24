@@ -39,25 +39,25 @@ pub struct Activity {
     pub routine: &'static str,
     pub arrive: &'static str,
     pub gear_from: &'static [&'static str],
-    /// arrive "user": where the farm spot is, as the user named it ("" when it is theirs to know).
-    pub spot: &'static str,
+    /// The routine starts in place: it mines where it was started (auto_mine --in-place).
+    pub in_place: bool,
 }
 
 const fn activity(label: &'static str, sector: &'static str, routine: &'static str,
                   arrive: &'static str, gear_from: &'static [&'static str]) -> Activity {
-    Activity { label, sector, routine, arrive, gear_from, spot: "" }
+    Activity { label, sector, routine, arrive, gear_from, in_place: false }
 }
 
-const fn at(activity: Activity, spot: &'static str) -> Activity {
-    Activity { spot, ..activity }
+const fn in_place(activity: Activity) -> Activity {
+    Activity { in_place: true, ..activity }
 }
 
 /// In the dict's insertion order.
 pub const ACTIVITIES: &[(&str, Activity)] = &[
-    // The user (2026-12-15): Hatir mining starts at this position, facing the first planetoid
-    // right of the outpost (the beacon's side of the field was dry, and Auto-mine wandered off).
-    ("hatir_mining", at(activity("Hatir asteroid farm", "HATIR", "auto_mine", "user", &[]),
-                        "73.8, -69.1, 0.8 on the sector map (M), facing the first planetoid right of the outpost")),
+    // The user (2026-12-15): Hatir mining starts at 73.8, -69.1, 0.8, facing the first planetoid
+    // right of the outpost (fly_to::SPOTS), and mines there in place: the beacon's side of the
+    // field was dry, and Auto-mine wandered off.
+    ("hatir_mining", in_place(activity("Hatir asteroid farm", "HATIR", "auto_mine", "spot", &[]))),
     // The user (2026-11-24): "exrun has ok asteroid mining as well".
     ("exrun_mining", activity("Exrun asteroid farm", "276 EXRUN", "auto_mine", "beacon", &[])),
     ("bonamist_farm", activity("Bonamist farm", "51 BONAMIST", "bonamist_farm", "user", &[])),
@@ -242,8 +242,7 @@ pub fn switch(client: &dyn Client, activity: &str, options: SwitchOptions) -> Re
     }
     if plan.arrive == "user" {
         let mut out = kwargs(vec![("accepted", json!(true)), ("reason", json!("fly_to_the_spot")), ("steps", json!(steps))]);
-        let spot = if plan.spot.is_empty() { "the farm spot".to_string() } else { plan.spot.to_string() };
-        out.insert("next".into(), json!(format!("fly the {} to {spot}, then press F9", ship)));
+        out.insert("next".into(), json!(format!("fly the {ship} to the farm spot, then press F9")));
         return Ok(out);
     }
     if stopped() {
@@ -265,7 +264,8 @@ pub fn switch(client: &dyn Client, activity: &str, options: SwitchOptions) -> Re
             return Ok(refused(json!("stopped"), &steps));
         }
     }
-    let out = client.start(plan.routine, Map::new())?;
+    let request = if plan.in_place { kwargs(vec![("in_place", json!(true))]) } else { Map::new() };
+    let out = client.start(plan.routine, request)?;
     step(row(vec![("start", json!(plan.routine)), ("accepted", get(&out, "accepted")), ("reason", get(&out, "reason"))]), &mut steps);
     Ok(kwargs(vec![("accepted", json!(truthy(&get(&out, "accepted")))), ("reason", get(&out, "reason")), ("steps", json!(steps))]))
 }

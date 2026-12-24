@@ -74,6 +74,16 @@ pub const SPOTS: &[(&str, Spot)] = &[
         nose_down: true,
         around: &[],
     }),
+    // The user (2026-12-15): Hatir mining starts at 73.8, -69.1, 0.8, "facing the first planetoid
+    // right of the outpost"; 2026-12-24: "Asteroid mining happens towards the planetoid to the right
+    // from the outpost". That planetoid, off the map from the beacon (61.0, -85.6): about 74, -12.
+    ("hatir_mining", Spot {
+        at: [73.8, -69.1, 0.8],
+        climb: None,
+        face: Face::Toward([74.3, -12.2, 0.0]),
+        nose_down: false,
+        around: &[],
+    }),
 ];
 
 pub fn spot_named(name: &str) -> Option<&'static Spot> {

@@ -1,8 +1,9 @@
 # Hatir asteroid mining: the starting position
 
-Status: plan (2026-12-15). The flight by coordinates it describes is built for Gemino (2026-12-22,
-[fly-to-spot](fly-to-spot.md)); Hatir does not use it yet. The user wants an experiment later tonight to have Wingman reach this
-position by itself as part of Hatir asteroid mining. Resetting should come back here the same way.
+Status: built 2026-12-24, first live flight pending. The `hatir_mining` switch flies to the spot by
+the map ([fly-to-spot](fly-to-spot.md), spot `hatir_mining`), faces the planetoid right of the
+outpost (about 74, -12, read off the map from the beacon at 61.0, -85.6) and starts
+`auto_mine --in-place`. Resetting should come back here the same way (not built).
 
 ## The position
 
