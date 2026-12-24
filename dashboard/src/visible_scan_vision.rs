@@ -577,14 +577,17 @@ pub fn pitch_point(image: &RgbImage, up: bool) -> Option<Value> {
 }
 
 /// The empty space nearest (x, y), within `reach` of the view's height, clear of every rock, the HUD
-/// and the own ship in the middle: a right-click there turns the ship that way.
-pub fn clear_near(image: &RgbImage, x: i64, y: i64, reach: f64) -> Option<(i64, i64)> {
+/// and the own ship in the middle: a right-click there turns the ship that way. The chat panel is
+/// kept clear of at the HUD's factor `scale`: live 2026-12-24 at 1.51 it swallowed the clicks 28
+/// degrees left and 10.8 down, and the ship did not turn.
+pub fn clear_near(image: &RgbImage, x: i64, y: i64, reach: f64, scale: Option<f64>) -> Option<(i64, i64)> {
     let rows = visible_rock_candidates(image);
     let clear = clear_point(image, &rows);
     let (unit, middle) = (image.height() as f64 / 1440.0, image.width() as f64 / 2.0);
+    let (chat_right, chat_top) = crate::combat_log::panel(image, scale);
     let free = |x: i64, y: i64| {
         let (across, down) = ((x as f64 - middle).abs() / unit, y as f64 / unit);
-        across <= 690.0 && (230.0..=970.0).contains(&down) && !(across < 200.0 && (610.0..=930.0).contains(&down))
+        !(x as f64 <= chat_right && y as f64 >= chat_top) && across <= 690.0 && (230.0..=970.0).contains(&down) && !(across < 200.0 && (610.0..=930.0).contains(&down))
     };
     let step = round_int(12.0 * unit).max(1);
     let rings = (reach * image.height() as f64) as i64 / step;

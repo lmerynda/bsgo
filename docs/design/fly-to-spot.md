@@ -62,5 +62,9 @@ steering_failed that day, one climbing at 90 degrees and one at 35, took the shi
 40-160 degrees off; with the roll kept, the same turns predict all six legs within 5 degrees. A run
 starts out assuming level; the first leg that goes more than 10 degrees off gives the roll.
 
+**The chat panel takes clicks** (live 2026-12-24, HUD 1.51): the turns 28 degrees left and 10.8 down fell
+on it and did nothing, so the first flight with the roll kept still ended steering_failed; without those
+clicks its three legs are predicted within 4 degrees. Turn clicks keep off the panel (`clear_near`).
+
 Not flown by Wingman yet: the booster click's place at other HUD
 scales, and whether the booster stays on after PageDown.

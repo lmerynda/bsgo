@@ -11,6 +11,7 @@ use bsgo::fly_to::{Attitude, FlyOptions, run_fly_to, spot_named, waypoint};
 use bsgo::pil::{self, Filter};
 use bsgo::program::RunOptions;
 use bsgo::ship::Dispatcher;
+use bsgo::visible_scan_vision::clear_near;
 use image::{Rgb, RgbImage};
 use serde_json::{Map, Value, json};
 use std::sync::{Arc, Mutex};
@@ -237,6 +238,16 @@ fn the_failed_spectris_flights_are_explained_by_the_roll_the_ship_kept() {
     let next = legs[4].0.iter().fold(found, |now, &(right, up)| now.clicked(right, up));
     let off = degrees_between(next.forward, pointing(-123.9, -41.2));
     assert!(off <= 20.0, "{off} degrees off after the roll was found");
+}
+
+/// Live 2026-12-24 in Spectris, 4K at a HUD of 1.5124: this click, 28 degrees left and 10.8 down, fell
+/// on the chat panel (right edge 1006 with its icons, first line at 1356) and turned nothing.
+#[test]
+fn a_turn_down_left_is_clicked_beside_the_chat_panel() {
+    let sky = RgbImage::from_pixel(3840, 2160, Rgb([6; 3]));
+    let (x, y) = clear_near(&sky, 926, 1437, 0.14, Some(1.5124)).unwrap();
+    assert!(x > 1006 || y < 1356, "{x}, {y} is on the chat");
+    assert!((x - 926).abs() <= 302 && (y - 1437).abs() <= 302, "{x}, {y} is another turn");
 }
 
 #[test]

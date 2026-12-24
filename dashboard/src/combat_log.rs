@@ -304,6 +304,13 @@ pub fn factor(image: &RgbImage, scale: Option<f64>) -> f64 {
     }
 }
 
+/// The chat panel's right and top edge in pixels of this frame: its round icons and scroll frame
+/// included, and a line's room above the log. It takes every click on it.
+pub fn panel(image: &RgbImage, scale: Option<f64>) -> (f64, f64) {
+    let k = factor(image, scale);
+    (900. * k, image.height() as f64 - (LOG_BOX.1 + 60.) * k)
+}
+
 /// Which chat tab shows, by its salmon fill: "combat_log", "wing", ...; None when the row
 /// does not read as one filled tab among empty ones (chat hidden, another layout).
 pub fn active_tab(image: &RgbImage, scale: Option<f64>) -> Option<&'static str> {

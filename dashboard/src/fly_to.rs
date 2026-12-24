@@ -465,7 +465,7 @@ impl FlyTo {
         for _ in 0..6 {
             let image = ship.capture(30.0)?;
             let (cx, high) = (image.width() as i64 / 2, image.height() as i64 * 2 / 5);
-            if clear_near(&image, cx, high, 0.05).is_some() || ship.canceled() {
+            if clear_near(&image, cx, high, 0.05, ship.scale(ship.latest().as_deref())).is_some() || ship.canceled() {
                 break;
             }
             self.keep(&image, "way-blocked");
@@ -589,7 +589,7 @@ impl FlyTo {
     fn turn(&mut self, ship: &Arc<Ship>, image: &RgbImage, right: f64, up: f64) -> Result<Option<()>, Exception> {
         let (cx, cy, focal) = (image.width() as f64 / 2.0, image.height() as f64 / 2.0, image.height() as f64 * FOCAL);
         let (x, y) = (cx + focal * right.to_radians().tan(), cy - focal * up.to_radians().tan());
-        let Some((x, y)) = clear_near(image, x.round() as i64, y.round() as i64, 0.14) else {
+        let Some((x, y)) = clear_near(image, x.round() as i64, y.round() as i64, 0.14, ship.scale(ship.latest().as_deref())) else {
             self.keep(image, "no-clear-space");
             self.decide("no_clear_space", vec![("right", json!(round_to(right, 1))), ("up", json!(round_to(up, 1)))]);
             return Ok(None);
