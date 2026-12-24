@@ -72,3 +72,15 @@ fn a_small_hud_top_bar_reads_letters_one_column_apart() {
     bsgo::pil::paste(&mut frame, &top, 0, 0);
     assert_eq!(read_sector(&frame, None).as_deref(), Some("HATIR"));
 }
+
+#[test]
+fn spectris_reads_whole_and_as_itself() {
+    // Live 2026-12-24 at 4K: without a learnt P and C it read "?REOTRI?", matched no sector, and
+    // travel jumped from Spectris to Spectris, then waited 150 s for another name (jump_timeout).
+    let top = bsgo::fixtures::image("dashboard/assets/data/sector-spectris-top-bar-3840.png");
+    let mut frame = RgbImage::from_pixel(3840, 2160, Rgb([0, 0, 0]));
+    bsgo::pil::paste(&mut frame, &top, 0, 0);
+    let read = read_sector(&frame, None);
+    assert_eq!(read.as_deref(), Some("SPECTRIS"));
+    assert_eq!(bsgo::galaxy_map::known_sector(read.as_deref()), Some("SPECTRIS"));
+}
