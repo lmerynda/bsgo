@@ -182,3 +182,29 @@ pub fn learn(samples: &[(RgbImage, String)], path: &Path) -> Result<(), String> 
     let text = pyjson::dumps(&data, pyjson::Options { ensure_ascii: true, allow_nan: true, indent: Some(0) }).map_err(|e| e.to_string())?;
     std::fs::write(path, text).map_err(|e| e.to_string())
 }
+
+/// The bands of the banner a jump lands with, "PERFORM ANY ACTION TO ENTER THE SECTOR" and its big
+/// white countdown below: 4K px from the top middle (left, top, right, bottom), and the share of
+/// near-white pixels each holds at least. Live 2026-12-24: 24% and 16% on three landings (Tartalon,
+/// Gemino twice); at most 3% on twenty frames without it (flight in Gemino, Spectris and Tartalon,
+/// docked, the Pilot Log open).
+const BANNER: [((f64, f64, f64, f64), f64); 2] = [((-190., 570., 190., 665.), 0.12), ((-610., 430., 610., 530.), 0.08)];
+
+/// Whether the jump's landing banner shows: the ship is in the sector it jumped to.
+pub fn entering_banner(image: &RgbImage) -> bool {
+    let k = image.height() as f64 / 2160.;
+    let cx = image.width() as f64 / 2.;
+    BANNER.iter().all(|&((x0, y0, x1, y1), least)| {
+        let (left, top) = ((cx + x0 * k).max(0.) as u32, (y0 * k) as u32);
+        let (right, bottom) = (((cx + x1 * k) as u32).min(image.width()), ((y1 * k) as u32).min(image.height()));
+        let (mut white, mut all) = (0usize, 0usize);
+        for y in top..bottom {
+            for x in left..right {
+                let p = image.get_pixel(x, y);
+                all += 1;
+                white += usize::from(p[0].min(p[1]).min(p[2]) > 200);
+            }
+        }
+        all > 0 && white as f64 / all as f64 > least
+    })
+}

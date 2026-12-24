@@ -70,7 +70,7 @@ pub struct ShipChangeOptions {
 
 impl Default for ShipChangeOptions {
     fn default() -> Self {
-        ShipChangeOptions { undock: true, jump_seconds: 60.0, dock_seconds: 30.0, undock_seconds: 75.0, settle: 1.5, outpost_range: 1500,
+        ShipChangeOptions { undock: true, jump_seconds: 150.0, dock_seconds: 30.0, undock_seconds: 75.0, settle: 1.5, outpost_range: 1500,
                             slots: None, names: station::names(), sleep: real_sleep(), clock: real_clock() }
     }
 }
@@ -205,13 +205,16 @@ impl ShipChange {
         if map_shown(Some(&ship.capture(30.0)?)) {
             self.close_map(ship)?;
         }
-        // The jump charges, moves the ship, then enters the sector by itself (10 s).
+        // The jump charges, moves the ship, then enters the sector by itself (10 s) under its landing
+        // banner. Live 2026-12-24 in Gemino, under fire in a Freighter in Distress event, it landed
+        // 94 s after the click: a fixed wait of 60 s sent the dock step looking for the outpost from
+        // the farm spot, and it gave up (dock_not_offered) as the ship arrived.
         let until = self.clock() + self.options.jump_seconds;
         while self.clock() < until && !ship.canceled() {
             self.publish(Some("jumping"), vec![("seconds", json!(round_int(until - self.clock())))]);
             self.sleep(3.0);
             let image = ship.capture(30.0)?;
-            if station::dock_offered(Some(&image), None) {
+            if station::dock_offered(Some(&image), None) || crate::sector::entering_banner(&image) {
                 self.keep(&image, "arrived");
                 break;
             }
