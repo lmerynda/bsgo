@@ -165,3 +165,8 @@ Found that day, for what the day should hold:
   have that wait for me." Each row's own COMPLETE, never COMPLETE ALL, and only after the user says
   yes that day.
 - Not scheduled: starting the day by itself each day is standing automation, the user's call.
+- **Mining takes what the dailies still need** (the user, 2026-12-24): "Once tylium and titanium on
+  daily is done, then do mine just water." Mining starts on Tylium and Titanium; when both daily
+  rows read 100000/100000, Auto-mine takes Water only (`wingman resources Water`). Done by hand that
+  evening; Wingman does not read the quest rows to switch by itself yet. Its scan passes count
+  toward Asteroids scanned (daily 150) while it mines.
