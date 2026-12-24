@@ -100,3 +100,16 @@ fn a_red_nebula_behind_the_radar_is_not_the_station_bar() {
     assert!(!bsgo::station::docked(Some(&frame), None));
     assert!(bsgo::station::docked(Some(&bottom("station-bar-hud-100-2560.png")), None), "the bar with no hull card");
 }
+
+#[test]
+fn the_own_hull_bar_is_no_friendly_name() {
+    // Live 2026-12-24 in Tartalon at 4K: the red hull bar was the one name found, so ship_change
+    // clicked it for the outpost.
+    let mut frame = RgbImage::new(3840, 2160);
+    bsgo::pil::paste(&mut frame, &bsgo::fixtures::image("dashboard/assets/data/flight-tartalon-hull-3840-at-40-125.png"), 40, 125);
+    assert_eq!(bsgo::station::friendly_names(&frame, 1.5124), []);
+    // The same red bar anywhere else in the view still reads as a name.
+    let mut elsewhere = RgbImage::new(3840, 2160);
+    bsgo::pil::paste(&mut elsewhere, &bsgo::fixtures::image("dashboard/assets/data/flight-tartalon-hull-3840-at-40-125.png"), 1400, 700);
+    assert_eq!(bsgo::station::friendly_names(&elsewhere, 1.5124).len(), 1);
+}

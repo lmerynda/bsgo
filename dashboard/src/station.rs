@@ -251,18 +251,25 @@ pub fn dock_offered(image: Option<&RgbImage>, scale: Option<f64>) -> bool {
     total > 0 && white as f64 / total as f64 >= 0.04
 }
 
+/// The own hull card's right and bottom ends from the frame's top left corner, in HUD units.
+pub const HULL_CARD: Point = (310, 170);
+
 /// Long red name labels ("UPGRADED CYLON OUTPOST") in flight, widest first, as click points.
 ///
 /// Live after a beacon jump the outpost sat ~450 m off, unselected, and DOCK showed only once it
 /// was: a click on its name selected it; a click on its distance label did not. Red letters joined
-/// sideways (a word gap) make one label; the quest list, the top bar and the chat tabs are left out.
+/// sideways (a word gap) make one label; the quest list, the top bar, the chat tabs and the own
+/// hull card are left out (live 2026-12-24 in Tartalon at 4K the red hull bar was the one "name"
+/// found, and select_outpost clicked it).
 pub fn friendly_names(image: &RgbImage, scale: f64) -> Vec<Point> {
     let (width, height) = (image.width() as usize, image.height() as usize);
     let (right, top, bottom) = ((0.78 * width as f64) as usize, (0.06 * height as f64) as usize, (0.92 * height as f64) as usize);
+    let card = ((HULL_CARD.0 as f64 * scale) as usize, (HULL_CARD.1 as f64 * scale) as usize);
     let mut mask = vec![false; width * height];
     for (x, y, pixel) in image.enumerate_pixels() {
         let (x, y) = (x as usize, y as usize);
-        mask[y * width + x] = x < right && y >= top && y < bottom && crate::spectris_vision::red(pixel.0);
+        mask[y * width + x] = x < right && y >= top && y < bottom && !(x < card.0 && y < card.1)
+            && crate::spectris_vision::red(pixel.0);
     }
     let joined = crate::cv::dilate(&mask, width, height, 3.max((15.0 * scale) as usize), 1);
     let components = crate::cv::connected_components(&joined, width, height, 4);
