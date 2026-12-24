@@ -52,6 +52,7 @@ use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::collections::VecDeque;
 
 /// The one routine whose module (mining) is not ported yet.
 /// Where `bring_game_forward` may click, as fractions of the client: top middle, then out.
@@ -78,6 +79,18 @@ fn decision_frames(frame: FrameFn, directory: std::path::PathBuf) -> crate::mini
         let at = chrono::Utc::now().format("%H-%M-%S%.3f").to_string();
         let _ = send.try_send((at, kind.to_string()));
     })
+}
+
+/// Scan Field passes leave the points the last passes clicked: stars, nebula and planetoid texture
+/// stay put on screen while the ship moves on, and live 2026-12-24 at 4K one nebula lump took a
+/// missed click in six passes in a row (98 of 143 clicks selected nothing). Rocks move with the ship,
+/// so only the last few passes count.
+pub const SKIP_PASSES: usize = 3;
+
+/// Where a pass clicked, whatever came of it.
+pub fn clicked_points(outcome: &Map<String, Value>) -> Vec<(i64, i64)> {
+    outcome.get("visible_scan").and_then(|v| v.get("rows")).and_then(Value::as_array).into_iter().flatten()
+        .filter_map(|row| Some((row.get("point")?.get(0)?.as_i64()?, row.get("point")?.get(1)?.as_i64()?))).collect()
 }
 
 fn monotonic() -> f64 {
@@ -653,6 +666,7 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
             let (source_factory, recognizer_factory) = (self.source_factory()?, self.recognizer_factory()?);
             let (pass_dispatcher, pass_options) = (dispatcher.clone(), self.visible_options(name, args));
             let options_template = Arc::new(Mutex::new(pass_options));
+            let mut clicked: VecDeque<Vec<(i64, i64)>> = VecDeque::new();
             let pass_runner: PassRunner = Box::new(move |path: &Path| {
                 // Frames every .2 s: the pass waits on the game, not on its own captures.
                 let template = options_template.lock().unwrap();
@@ -661,9 +675,15 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
                 (options.configuration, options.scope, options.safe_scene_assessed, options.cancel_file) =
                     (template.configuration.clone(), template.scope.clone(), template.safe_scene_assessed, template.cancel_file.clone());
                 drop(template);
+                options.skip = clicked.iter().flatten().copied().collect();
                 let (sources, recognizers) = (source_factory.clone(), recognizer_factory.clone());
-                run_visible_scan_pass(path, move || sources(0.2), move || recognizers(), &pass_dispatcher,
-                                      visible_scene_recognizer(), options)
+                let outcome = run_visible_scan_pass(path, move || sources(0.2), move || recognizers(), &pass_dispatcher,
+                                                    visible_scene_recognizer(), options)?;
+                clicked.push_back(clicked_points(&outcome));
+                if clicked.len() > SKIP_PASSES {
+                    clicked.pop_front();
+                }
+                Ok(outcome)
             });
             let mut options = FieldScanOptions::new(self.observe(), &self.profile, self.frame_size, &args.cancel_file);
             (options.configuration, options.scope, options.moving_state) = (self.configuration.clone(), self.scope.clone(), Some(moving));

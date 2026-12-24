@@ -200,7 +200,9 @@ fn hud_free(mask: &mut Mask) {
     mask.fill(800, h, 0, 690, false);
     mask.fill(1020, h, 1000, 1560, false);
     mask.fill(0, h, 2010, w, false);
-    mask.fill(625, 925, 1080, 1460, false);
+    // The own ship (the Hel, 2026-12-24 at 4K: about 75 x 40 native px at 1280, 767). A 380 x 300 box
+    // here hid the nearest rocks, the second largest proposal of a Hatir view among them.
+    mask.fill(700, 840, 1180, 1380, false);
 }
 
 /// numpy's linear percentile of a float32 array: index and weight in float64, the

@@ -275,12 +275,17 @@ pub struct VisibleScanOptions {
     pub on_image: Option<OnImage>,
 }
 
+/// Seconds after a click by which an image shows nothing newly selected: the click missed.
+/// Live 2026-12-24 at 4K, 125 selecting clicks showed the new target in images taken 0.24-0.57 s
+/// after the click (p90), 4 later than 0.7 s; at 1.2 s each of 127 misses held the pass ~1.8 s.
+pub const UNCHANGED_AFTER: f64 = 0.7;
+
 impl VisibleScanOptions {
     pub fn new(profile: &str, expected_window_id: &str, frame_size: (u32, u32), expected_scene: Option<Value>) -> Self {
         VisibleScanOptions {
             profile: profile.into(), expected_window_id: expected_window_id.into(), frame_size, expected_scene,
             configuration: json!({}), scope: "native".into(), safe_scene_assessed: false, cancel_file: None, stop_when: None,
-            unchanged_after: 1.2, confirm: false, colour_within: None, z_again: 2.5, z_presses: 3, skip: Vec::new(),
+            unchanged_after: UNCHANGED_AFTER, confirm: false, colour_within: None, z_again: 2.5, z_presses: 3, skip: Vec::new(),
             scan_within: None, give_up_after: 10, on_image: None,
         }
     }
