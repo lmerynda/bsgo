@@ -40,7 +40,7 @@
 //!
 //! Hull: below `hull_rest` nothing new starts unless something is hitting the ship (live in Gemino
 //! it rested while a 580-HP Elite Viper shot it to half). Repair: the shared auto-repair, when on.
-//! Ammo: read once at the first look (a low pool is topped up before the first target), then only
+//! Ammo: read at the first looks until it reads (a low pool is topped up before the first target), then only
 //! when F leaves a rocket slot dark (the user 2026-12-14: "we should NOT be checking
 //! the count of ammo before every single shot"). Then the dark slots' pool is read off their plates;
 //! below `restock_below` the shared ammo restock buys a batch for the last dark slot, when on, and a
@@ -188,8 +188,8 @@ pub struct SpectrisFarm {
     pub target: Option<Target>,
     counts: Map<String, Value>,
     marker_ids: u64,
-    /// The rocket pool was read at the first look.
-    pool_read: bool,
+    /// Looks left to read the rocket pool at the start: until one reads.
+    pool_looks: u32,
 }
 
 fn now() -> f64 {
@@ -253,7 +253,7 @@ impl SpectrisFarm {
         core.update(vec![("counts", Value::Object(counts.clone()))]);
         Ok(SpectrisFarm { core, o, colours, hulls: VecDeque::new(), guns: false, auto_repair, restock, ammo: None,
                           slots: BTreeMap::new(), look_id: 0, inspected: VecDeque::new(), passed: Vec::new(), finishing: Vec::new(),
-                          squad_passed: BTreeMap::new(), reset_view: false, target: None, counts, marker_ids: 0, pool_read: false })
+                          squad_passed: BTreeMap::new(), reset_view: false, target: None, counts, marker_ids: 0, pool_looks: 20 })
     }
 
     /// `counts[key] = value`, live in the result as Python's shared dict is.
@@ -462,11 +462,13 @@ impl SpectrisFarm {
             return Ok(Some("waiting".into()));
         }
         let (image, scale) = self.view(ship)?;
-        if !self.pool_read {
+        if self.pool_looks > 0 {
             // The user (2026-12-23, 200 rounds left): "Buy more rockets and start farming". The pool is
-            // read once at the start too, so a low one is topped up before the first target.
-            self.pool_read = true;
+            // read at the start too, so a low one is topped up before the first target. The first look
+            // can come before the HUD factor is measured (live: it read nothing), so it is read again
+            // at the next looks until it reads.
             self.ammo = (self.o.readers.ammo)(&image, scale, &self.o.rocket_slots);
+            self.pool_looks = if self.ammo.is_some() { 0 } else { self.pool_looks - 1 };
             self.decide("pool_at_start", vec![("ammo", json!(self.ammo))]);
             if let Some(&slot) = self.o.rocket_slots.last()
                 && slot != 0 && self.restock(ship, scale, slot)? {
