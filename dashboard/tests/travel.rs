@@ -61,13 +61,14 @@ struct Galaxy {
     keys_seen: usize,
     map: RgbImage,
     jumps: Vec<(&'static str, &'static str, &'static str)>,
+    backend: Option<Arc<bsgo::input::RecordingInputBackend>>,
 }
 
 impl Galaxy {
     fn new(here: &'static str, reach: Reach, elsewhere: bool) -> Self {
         fixtures::ensure();
         Galaxy { here, reach, elsewhere, opened: Vec::new(), map_open: false, card: None, jumping: 0, destroyed_in_countdown: false, hull: 5005, keys_seen: 0,
-                 map: load("map-bonamist-2560"), jumps: Vec::new() }
+                 map: load("map-bonamist-2560"), jumps: Vec::new(), backend: None }
     }
 
     fn view(&self) -> RgbImage {
@@ -129,7 +130,8 @@ impl Galaxy {
 fn travel(directory: &std::path::Path, galaxy: &Arc<Mutex<Galaxy>>, sector: &str) -> Result<Map<String, Value>, Exception> {
     let keys = Arc::new(Mutex::new(Vec::new()));
     let (clicked, dispatcher_keys) = (galaxy.clone(), keys.clone());
-    let factory = Box::new(move |backend, _run| {
+    let factory = Box::new(move |backend: Arc<bsgo::input::RecordingInputBackend>, _run| {
+        clicked.lock().unwrap().backend = Some(backend.clone());
         let on_click: support::OnClick = Arc::new(move |point| clicked.lock().unwrap().on_click(point));
         Ok(KeyDispatcher::new(backend, Some(on_click), dispatcher_keys) as Arc<dyn Dispatcher>)
     });
@@ -174,6 +176,25 @@ fn hatir_out_of_range_is_reached_through_muninn_and_its_beacon() {
     assert_eq!(hops.iter().map(|hop| hop["to"].as_str().unwrap()).collect::<Vec<_>>(), ["MUNINN", "HATIR"]);
     assert_eq!(hops.last().unwrap()["read"], "HATIR");
     assert!(!galaxy.map_open, "the map closed behind each jump");
+}
+
+/// Live 2026-12-24 at 4K: the jump row lay over the weapon slots once the map closed, the resting
+/// mouse kept a slot's tooltip over the speed readout, and the fly_to after the jump ended speed_unread.
+#[test]
+fn after_each_jump_the_mouse_rests_above_the_ship_off_the_hud() {
+    let scratch = Scratch::new("travel");
+    let galaxy = Arc::new(Mutex::new(Galaxy::new("51 BONAMIST", cards(), false)));
+    let result = travel(&scratch.0, &galaxy, "HATIR").unwrap();
+    assert_eq!(result["reason"], "arrived", "{:?}", kinds(&result));
+    let records = galaxy.lock().unwrap().backend.clone().unwrap().records();
+    let mouse: Vec<_> = records.iter().filter(|r| r.x.is_some()).collect();
+    let jumps: Vec<usize> = mouse.iter().enumerate().filter(|(_, r)| r.reason.contains("galaxy_jump") && !r.reason.contains("mouse_off_hud")).map(|(i, _)| i).collect();
+    assert_eq!(jumps.len(), 2, "{mouse:?}");
+    for i in jumps {
+        let rest = mouse.get(i + 1).unwrap_or_else(|| panic!("nothing after the jump click: {mouse:?}"));
+        assert!(rest.reason.contains("galaxy_jump_mouse_off_hud"), "{rest:?}");
+        assert_eq!((rest.x, rest.y), (Some(1280), Some(432)), "the middle of the view, 30% down");
+    }
 }
 
 #[test]

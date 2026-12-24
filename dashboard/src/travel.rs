@@ -206,9 +206,14 @@ impl Travel {
                                  ("out_of_range", json!(out_of_range)), ("skipped", json!(skipped.len())),
                                  ("reach", reach_value(&self.reach))]);
         self.sleep(self.options.settle);
-        if map_shown(Some(&ship.capture(30.0)?)) {
+        let image = ship.capture(30.0)?;
+        if map_shown(Some(&image)) {
             self.close_map(ship)?;
         }
+        // The jump row lies over the weapon slots once the map closes, and the resting mouse kept a
+        // slot's tooltip over the speed readout: the fly_to after this jump ended speed_unread (live
+        // 2026-12-24, 4K). Rest it on open space above the ship.
+        ship.hover(image.width() as i64 / 2, image.height() as i64 * 3 / 10, "galaxy_jump_mouse_off_hud")?;
         self.wait_jump(ship, &hop)
     }
 
