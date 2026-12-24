@@ -44,6 +44,7 @@ pub mod galaxy_map;
 
 pub mod ammo_plates;
 pub mod ammo_restock;
+pub mod notification;
 pub mod auto_repair;
 pub mod loadout;
 pub mod log_retention;

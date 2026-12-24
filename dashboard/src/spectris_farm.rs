@@ -482,6 +482,12 @@ impl SpectrisFarm {
             return Ok(Some("waiting".into()));
         }
         let (image, scale) = self.view(ship)?;
+        if let Some((x, y)) = crate::notification::ok_button(&image, scale) {
+            // A NOTIFICATION dialog ("Hold full - item moved to Locker") sits over the view's centre.
+            ship.click(x, y, "spectris_notification_ok", "left")?;
+            self.decide("notification_dismissed", vec![]);
+            return Ok(Some("look".into()));
+        }
         if self.pool_looks > 0 {
             // The user (2026-12-23, 200 rounds left): "Buy more rockets and start farming". The pool is
             // read at the start too, so a low one is topped up before the first target. The first look
