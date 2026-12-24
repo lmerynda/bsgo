@@ -17,6 +17,7 @@
 //! Deviation: anchors are the `Anchor` enum (Python: the strings "CENTRE", "TOP", "BOTTOM").
 
 use crate::galaxy_map::map_shown;
+use crate::hud_scale::detect_scale;
 use crate::np::pairwise_sum_f32;
 use crate::pil::{self, Filter, Plane};
 use crate::pyjson::round_int;
@@ -222,9 +223,14 @@ pub fn red_share(rgb: &RgbImage) -> f64 {
     red as f64 / total as f64
 }
 
-/// Whether the station's button bar shows (and not the all-red galaxy map).
+/// Whether the station's button bar shows (and not the all-red galaxy map, nor the flight HUD).
+///
+/// Live 2026-12-24 in Spectris: the red nebula behind the radar filled 0.68 of the bar's box, and
+/// a travel that had arrived ended as docked. Docked there is no hull card, so a frame whose HUD
+/// scale measures is in flight.
 pub fn docked(image: Option<&RgbImage>, scale: Option<f64>) -> bool {
-    image.is_some_and(|image| !map_shown(Some(image)) && red_share(&crop(image, BAR, Anchor::Bottom, scale)) >= BAR_RED)
+    image.is_some_and(|image| !map_shown(Some(image)) && red_share(&crop(image, BAR, Anchor::Bottom, scale)) >= BAR_RED
+        && detect_scale(image).0.is_none())
 }
 
 /// Whether the in-flight DOCK button shows at the top centre: its white icon and word (live:

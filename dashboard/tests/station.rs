@@ -86,3 +86,17 @@ fn a_small_hud_ship_name_fits_its_own_learnt_name_best() {
     assert!(score(&hel, "Hel") - score(&nidhogg, "Hel") >= bsgo::station::NAME_LEAD);
     assert!(score(&hel, "Nidhogg") < score(&hel, "Hel") && score(&nidhogg, "Hel") < score(&nidhogg, "Nidhogg"));
 }
+
+#[test]
+fn a_red_nebula_behind_the_radar_is_not_the_station_bar() {
+    // Live 2026-12-24 in Spectris: the nebula filled 0.68 of the bar's box and a travel that had
+    // arrived ended as docked. The hull card says the ship is in flight.
+    let part = |name: &str| bsgo::fixtures::image(&format!("dashboard/assets/data/{name}.png"));
+    let mut frame = RgbImage::new(3840, 2160);
+    bsgo::pil::paste(&mut frame, &part("flight-spectris-bottom-3840-at-1300-1960"), 1300, 1960);
+    bsgo::pil::paste(&mut frame, &part("flight-spectris-hull-3840-at-40-120"), 40, 120);
+    let bar = bsgo::station::red_share(&bsgo::station::crop(&frame, bsgo::station::BAR, Anchor::Bottom, None));
+    assert!(bar >= bsgo::station::BAR_RED, "the nebula fills the bar's box: {bar}");
+    assert!(!bsgo::station::docked(Some(&frame), None));
+    assert!(bsgo::station::docked(Some(&bottom("station-bar-hud-100-2560.png")), None), "the bar with no hull card");
+}
