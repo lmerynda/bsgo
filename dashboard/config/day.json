@@ -1,0 +1,6 @@
+{
+  "timed": [
+    {"activity": "spectris_farm", "minutes": 45}
+  ],
+  "then": "gemino_farm"
+}

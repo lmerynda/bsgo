@@ -19,6 +19,9 @@
 //! switch. An activity with arrive "spot" then flies to its spot by the map's coordinates (fly_to) and
 //! starts by itself: one click on the panel's Gemino farm (the user, 2026-12-22).
 //!
+//! The day (dashboard/config/day.json, `wingman day`) is switches in a row: each timed part runs its
+//! minutes, then the next one switches; the last part runs on until stopped.
+//!
 //! Deviations: the client is the `Client` trait (Python duck-typed it); `client.start(routine,
 //! **request)` passes the keyword arguments given as a map, so a fake sees exactly what was
 //! passed; `move_gear` (a generator) hands each row to `row(...)`, which says whether to go on.
@@ -69,6 +72,41 @@ pub const ACTIVITIES: &[(&str, Activity)] = &[
 
 pub fn activity_named(name: &str) -> Option<&'static Activity> {
     ACTIVITIES.iter().find(|(n, _)| *n == name).map(|(_, a)| a)
+}
+
+/// The day: each timed activity runs its minutes in turn, then `then` runs on until stopped.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Day {
+    pub timed: Vec<(String, f64)>,
+    pub then: String,
+}
+
+/// A refusal for the panel: accepted false and why.
+pub fn refusal(why: &str) -> Map<String, Value> {
+    kwargs(vec![("accepted", json!(false)), ("reason", json!(why))])
+}
+
+/// The user's day.
+pub fn day_file() -> PathBuf {
+    crate::repo::root().join("dashboard").join("config").join("day.json")
+}
+
+/// The day in `file`: {"timed": [{"activity": name, "minutes": n}, ...], "then": name}, or why not.
+pub fn day_plan(file: &Path) -> Result<Day, String> {
+    let text = std::fs::read_to_string(file).map_err(|_| "day_file_missing".to_string())?;
+    let data: Value = serde_json::from_str(&text).map_err(|error| format!("day_file_invalid: {error}"))?;
+    let known = |name: Option<&str>| -> Result<String, String> {
+        let name = name.ok_or("day_file_invalid: an activity is not a name")?;
+        activity_named(name).map(|_| name.to_string()).ok_or_else(|| format!("day_file_unknown_activity: {name}"))
+    };
+    let timed = data.get("timed").and_then(Value::as_array).ok_or("day_file_invalid: no timed list")?.iter()
+        .map(|part| {
+            let minutes = part.get("minutes").and_then(Value::as_f64).filter(|m| *m > 0.0)
+                .ok_or("day_file_invalid: minutes must be over 0")?;
+            Ok((known(part.get("activity").and_then(Value::as_str))?, minutes))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(Day { timed, then: known(data.get("then").and_then(Value::as_str))? })
 }
 
 /// The user's choice of ship per activity.
@@ -399,6 +437,65 @@ impl ActivitySwitch {
             Self::lock(&self.state).extend([("running".to_string(), json!(false)), ("outcome".to_string(), Value::Object(outcome))]);
         }
         kwargs(vec![("accepted", json!(true)), ("reason", json!(reason))])
+    }
+
+    /// The day's parts in a row (`day_plan`), as one switch: refused while a switch runs.
+    pub fn begin_day(&self, day: Day) -> Map<String, Value> {
+        {
+            let mut state = Self::lock(&self.state);
+            if state.get("running") == Some(&json!(true)) {
+                return kwargs(vec![("accepted", json!(false)), ("reason", json!("switch_in_progress"))]);
+            }
+            let started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+            *state = kwargs(vec![("activity", json!("day")), ("running", json!(true)), ("steps", json!([])),
+                                 ("outcome", Value::Null), ("started_at", crate::pyjson::float(started))]);
+        }
+        self.stopped.store(false, Ordering::SeqCst);
+        let (state, factory, stopped) = (self.state.clone(), self.client_factory.clone(), self.stopped.clone());
+        let spawned = std::thread::Builder::new().name("activity-day".into()).spawn(move || Self::run_day(&state, &factory, &stopped, &day));
+        if let Err(error) = spawned {
+            let outcome = kwargs(vec![("accepted", json!(false)), ("reason", json!(format!("RuntimeError: {error}")))]);
+            Self::lock(&self.state).extend([("running".to_string(), json!(false)), ("outcome".to_string(), Value::Object(outcome))]);
+        }
+        kwargs(vec![("accepted", json!(true)), ("reason", json!("day_started"))])
+    }
+
+    /// Each part switches, then runs its minutes (stopped: no further part); a refused switch ends the day.
+    fn run_day(state: &Arc<Mutex<Map<String, Value>>>, factory: &ClientFactory, stopped: &AtomicBool, day: &Day) {
+        let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+        let parts: Vec<(&str, Option<f64>)> = day.timed.iter().map(|(a, m)| (a.as_str(), Some(*m)))
+            .chain([(day.then.as_str(), None)]).collect();
+        let mut done: Vec<Value> = Vec::new();
+        let mut outcome = kwargs(vec![("accepted", json!(true)), ("reason", json!("last_part_running"))]);
+        for (index, (activity, minutes)) in parts.iter().enumerate() {
+            if stopped.load(Ordering::SeqCst) {
+                outcome = kwargs(vec![("accepted", json!(false)), ("reason", json!("stopped"))]);
+                break;
+            }
+            Self::lock(state).insert("part".into(), json!({"index": index, "of": parts.len(), "activity": activity}));
+            let report = |steps: Vec<Value>| { Self::lock(state).insert("steps".into(), Value::Array(steps)); };
+            let switched = switch(factory().as_ref(), activity,
+                                  SwitchOptions { report: Some(&report), stopped: &|| stopped.load(Ordering::SeqCst), ..SwitchOptions::default() })
+                .unwrap_or_else(|exc| kwargs(vec![("accepted", json!(false)), ("reason", json!(exc.described()))]));
+            let accepted = truthy(&get(&Value::Object(switched.clone()), "accepted"));
+            done.push(json!({"activity": activity, "accepted": accepted, "reason": get(&Value::Object(switched.clone()), "reason")}));
+            Self::lock(state).insert("parts_done".into(), json!(done));
+            event_log::emit("activity", "day_part", None, json!({"activity": activity, "accepted": accepted, "minutes": minutes}));
+            if !accepted {
+                outcome = switched;
+                break;
+            }
+            let Some(minutes) = minutes else { break };
+            let until = now() + minutes * 60.0;
+            Self::lock(state).insert("part_until".into(), crate::pyjson::float(until));
+            while now() < until && !stopped.load(Ordering::SeqCst) {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        }
+        let mut state = Self::lock(state);
+        outcome.insert("parts".into(), json!(done));
+        state.insert("running".into(), json!(false));
+        state.insert("outcome".into(), Value::Object(outcome));
     }
 
     fn run(state: &Arc<Mutex<Map<String, Value>>>, factory: &ClientFactory, stopped: &AtomicBool, activity: Option<&str>, sector: Option<&str>) {

@@ -1389,6 +1389,12 @@ impl Observer {
         let object = data.as_object();
         let only = |keys: &[&str]| object.is_some_and(|d| d.len() == keys.len() && keys.iter().all(|k| d.contains_key(*k)));
         match path {
+            "/api/activity" if data == json!({"day": true}) => {
+                let started = crate::activities::day_plan(&crate::activities::day_file())
+                    .map_or_else(|why| crate::activities::refusal(&why), |day| self.activity.begin_day(day));
+                send_json(responder, 200, &Value::Object(started))?;
+                Ok(None)
+            }
             "/api/activity" => {
                 let valid = object.is_some_and(|d| d.len() == 1 && d.keys().all(|k| k == "activity" || k == "sector")
                     && d.values().all(Value::is_string));

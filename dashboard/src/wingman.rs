@@ -20,6 +20,7 @@
 //!   wingman start fly_to --spot gemino_farm   # to the farm spot, by the sector map's coordinates
 //!   wingman switch gemino_farm   # stop what runs, change ship if needed, jump, fly to the spot, start
 //!       # which ship each activity flies: dashboard/config/activity-ships.json
+//!   wingman day [status]   # the day (dashboard/config/day.json): timed switches in a row, run in the dashboard
 //!   wingman incidents [--wait SECONDS]   # recent incidents; --wait: stand by as the operator until one
 //!       # opens (0: no limit), print it and exit; the poll tells Wingman a Claude operator is attached
 //!   wingman incident claim ID | wingman incident resolve ID --note "what was done"
@@ -633,8 +634,8 @@ fn json_argument(text: &str) -> Result<Value, Exception> {
     serde_json::from_str(&text).map_err(|e| Exception::new("JSONDecodeError", e.to_string()))
 }
 
-const COMMANDS: [&str; 20] = ["status", "fit", "retry", "stop-everything", "closemap", "shot", "start", "stop", "repair", "restock",
-                              "handover", "resources", "jump", "switch", "log", "incidents", "incident", "ship", "help", "--help"];
+const COMMANDS: [&str; 21] = ["status", "fit", "retry", "stop-everything", "closemap", "shot", "start", "stop", "repair", "restock",
+                              "handover", "resources", "jump", "switch", "day", "log", "incidents", "incident", "ship", "help", "--help"];
 const RESOURCES: [&str; 3] = ["Tylium", "Water", "Titanium"];
 
 /// `python -m bsgo_offline.wingman ...`: prints the JSON reply; the exit code.
@@ -678,7 +679,7 @@ fn run(args: &Args) -> Outcome {
     let option = |name: &str| args.options.get(name).and_then(|v| v.first());
     let state = |args: &Args| choice(args.rest.first(), "state", &["on", "off"]).map_err(Ok);
     if args.command == "help" || args.command == "--help" {
-        println!("usage: wingman [--port PORT] {{status,fit,retry,stop-everything,closemap,shot,start,stop,repair,restock,handover,resources,jump,switch,log,incidents,incident,ship}} ...");
+        println!("usage: wingman [--port PORT] {{status,fit,retry,stop-everything,closemap,shot,start,stop,repair,restock,handover,resources,jump,switch,day,log,incidents,incident,ship}} ...");
         return Ok(None);
     }
     if args.command == "log" {
@@ -751,6 +752,10 @@ fn run(args: &Args) -> Outcome {
                 .ok_or_else(|| Ok("the following arguments are required: activity".to_string()))?;
             w.switch(&activity).map(Value::Object)
         }
+        "day" => match choice(args.rest.first(), "action", &["status"]).map_err(Ok)? {
+            Some(_) => w.get("/api/activity"),
+            None => w.post("/api/activity", &json!({"day": true})),
+        },
         "jump" => {
             let sector = args.rest.first().ok_or_else(|| Ok("the following arguments are required: sector".to_string()))?;
             w.jump_for(sector, 900.0)

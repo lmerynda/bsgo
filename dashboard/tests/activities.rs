@@ -1,7 +1,7 @@
 //! test_activities.py: the activity switcher's chain: stop what runs, change ship, then start or
 //! hand over to the user.
 
-use bsgo::activities::{ActivitySwitch, Client, SwitchOptions, ship_for, ships_file, switch};
+use bsgo::activities::{ActivitySwitch, Client, Day, SwitchOptions, day_file, day_plan, ship_for, ships_file, switch};
 use bsgo::exception::Exception;
 use serde_json::{Map, Value, json};
 use std::sync::{Arc, Mutex};
@@ -320,4 +320,53 @@ fn a_client_error_ends_the_switch_with_its_kind_and_message() {
     let state = settled(&switcher);
     assert_eq!(state["outcome"], json!({"accepted": false, "reason": "URLError: <urlopen error [WinError 10061] refused>"}));
     assert_eq!(state["steps"], json!([]), "no steps were taken");
+}
+
+fn day(timed: &[(&str, f64)], then: &str) -> Day {
+    Day { timed: timed.iter().map(|(a, m)| (a.to_string(), *m)).collect(), then: then.into() }
+}
+
+#[test]
+fn the_day_switches_each_part_after_its_minutes_and_leaves_the_last_running() {
+    let dashboard = Arc::new(Dashboard::in_sector("SPECTRIS"));
+    let shared = dashboard.clone();
+    let switcher = ActivitySwitch::new(Arc::new(move || shared.clone() as Arc<dyn Client>));
+    assert_eq!(switcher.begin_day(day(&[("spectris_farm", 0.002)], "gemino_farm"))["reason"], json!("day_started"));
+    assert_eq!(switcher.begin(Some("hatir_mining"), None)["reason"], json!("switch_in_progress"));
+    let state = settled(&switcher);
+    let farms: Vec<String> = dashboard.routines().into_iter().filter(|r| r.ends_with("_farm")).collect();
+    assert_eq!(farms, ["spectris_farm", "gemino_farm"]);
+    assert_eq!(state["outcome"]["reason"], json!("last_part_running"));
+    assert_eq!(state["outcome"]["parts"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_part_that_cannot_switch_ends_the_day_with_its_cause() {
+    let dashboard = Arc::new(Dashboard { flight: "steering_failed", ..Dashboard::in_sector("SPECTRIS") });
+    let shared = dashboard.clone();
+    let switcher = ActivitySwitch::new(Arc::new(move || shared.clone() as Arc<dyn Client>));
+    switcher.begin_day(day(&[("spectris_farm", 0.002)], "gemino_farm"));
+    let state = settled(&switcher);
+    assert_eq!(state["outcome"]["reason"], json!("steering_failed"));
+    assert!(!dashboard.routines().iter().any(|r| r == "gemino_farm"), "no later part");
+}
+
+#[test]
+fn the_day_file_names_known_activities_with_minutes_over_zero() {
+    let file = std::env::temp_dir().join(format!("day-{}.json", std::process::id()));
+    let plan = |text: &str| { std::fs::write(&file, text).unwrap(); day_plan(&file) };
+    assert_eq!(plan(r#"{"timed": [{"activity": "spectris_farm", "minutes": 45}], "then": "gemino_farm"}"#),
+               Ok(day(&[("spectris_farm", 45.0)], "gemino_farm")));
+    assert_eq!(plan(r#"{"timed": [], "then": "gemino_farm"}"#), Ok(day(&[], "gemino_farm")));
+    assert_eq!(plan(r#"{"timed": [{"activity": "spectris_farm", "minutes": 0}], "then": "gemino_farm"}"#),
+               Err("day_file_invalid: minutes must be over 0".into()));
+    assert_eq!(plan(r#"{"timed": [{"activity": "spectris_farm", "minutes": -5}], "then": "gemino_farm"}"#),
+               Err("day_file_invalid: minutes must be over 0".into()));
+    assert_eq!(plan(r#"{"timed": [{"activity": "ąę_farm", "minutes": 5}], "then": "gemino_farm"}"#),
+               Err("day_file_unknown_activity: ąę_farm".into()));
+    assert_eq!(plan(r#"{"timed": []}"#), Err("day_file_invalid: an activity is not a name".into()));
+    assert!(plan("not json").unwrap_err().starts_with("day_file_invalid: "));
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(day_plan(&file), Err("day_file_missing".into()));
+    assert!(day_plan(&day_file()).is_ok(), "the shipped day reads");
 }
