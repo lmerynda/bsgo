@@ -49,10 +49,13 @@ Flown by the user in the Fenrir, read off the map after each move:
    coordinates". Full throttle plus one click on the booster (right of the radar) on legs of 1500 m or
    more; braking as before. (Live, 63 m/s boosted; one PageDown stopped the ship in about 900 m.)
 3. There: "turn the ship facing space in between two platforms first. And then move nose down by
-   clicking at the bottom of the screen as that provides better camera angle for OCR". Face
-   `BetweenPlatforms`: two looks 3 s apart; yellow markers that kept their place and distance are the
-   platforms (drones move); turn until the nearest two sit either side of the middle, looking further
-   right while fewer than two show. Then one right-click 10.8 degrees low (`nose_down`).
+   clicking at the bottom of the screen as that provides better camera angle for OCR". The spot faces
+   the point **32.1, -27.5, -3.2**, then one right-click 10.8 degrees low (`nose_down`). The platforms
+   lie well below the spot, near the planetoid's plane: live 2026-12-24, with the platform cluster
+   centred by hand, a short leg went 47.0, -8.0, 34.6 -> 44.4, -11.4, 28.0 (57 degrees down) and the
+   markers read 2834-3285 m, about 45 units on. Looking for them by yaw alone (the first version: still
+   yellow markers either side of the middle) found at most one at a time and turned a full circle on
+   both flights that day; the ship arrives pitched 40-70 degrees, so its yaw sweeps a tilted circle.
 
 The activity flies the Fenrir and starts the Spectris preset: platforms first, drones up to 900 HP.
 

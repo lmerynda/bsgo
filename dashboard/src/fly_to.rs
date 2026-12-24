@@ -9,8 +9,7 @@
 //!   locate  open the map, read "x, y, z" twice alike, close it; within ARRIVE_M of the spot: done
 //!   probe   heading unknown: a short leg straight ahead, turning first while something is there
 //!   leg     turn to the spot (or round a known large body on the way), fly, brake to stop there
-//!   face    turn to what the farm looks at (a point, or between the two platforms), then nose down
-//!           where the spot says so
+//!   face    turn to the point the farm looks at, then nose down where the spot says so
 //!
 //! A spot with a climb flies straight up to that height first (Spectris: from the beacon). Legs of
 //! BOOST_M or more add the booster to full throttle.
@@ -36,19 +35,12 @@ pub struct Spot {
     pub at: Position,
     /// Climbed to first, straight up; only the height counts.
     pub climb: Option<f64>,
-    pub face: Face,
+    /// What the farm looks at from its spot: x, y, z.
+    pub face: Position,
     /// After facing, one click low in the view: nose down.
     pub nose_down: bool,
     /// Bodies to fly round: x, y, radius in map units.
     pub around: &'static [(f64, f64, f64)],
-}
-
-/// What the farm looks at from its spot.
-pub enum Face {
-    /// A point: x, y, z.
-    Toward(Position),
-    /// The space between the two nearest platforms in view (stationary yellow markers).
-    BetweenPlatforms,
 }
 
 /// By activity (activities::ACTIVITIES, arrive "spot").
@@ -59,7 +51,7 @@ pub const SPOTS: &[(&str, Spot)] = &[
     ("gemino_farm", Spot {
         at: [85.8, 56.1, 0.0],
         climb: None,
-        face: Face::Toward([73.0, -22.0, 0.0]),
+        face: [73.0, -22.0, 0.0],
         nose_down: false,
         around: &[(0.0, 0.0, 45.0), (73.0, -22.0, 14.0), (65.0, -65.0, 14.0), (-31.6, 71.2, 14.0), (14.9, 80.8, 14.0),
                   (-15.6, 90.0, 8.0), (-60.0, 55.0, 6.0), (-18.7, 42.8, 8.0)],
@@ -68,10 +60,13 @@ pub const SPOTS: &[(&str, Spot)] = &[
     // relevant"), then to about 4 km from the only planetoid: "This is our exact spot all 3
     // coordinates". There: "turn the ship facing space in between two platforms first. And then move
     // nose down by clicking at the bottom of the screen as that provides better camera angle for OCR".
+    // Face: the platforms lie well below the spot, near the planetoid's plane (live 2026-12-24: with
+    // the cluster centred, a leg went 47.0, -8.0, 34.6 -> 44.4, -11.4, 28.0, 57 degrees down; the
+    // markers read 2834-3285 m, about 45 units on).
     ("spectris_farm", Spot {
         at: [47.7, -7.2, 32.8],
         climb: Some(49.4),
-        face: Face::BetweenPlatforms,
+        face: [32.1, -27.5, -3.2],
         nose_down: true,
         around: &[],
     }),
@@ -81,7 +76,7 @@ pub const SPOTS: &[(&str, Spot)] = &[
     ("hatir_mining", Spot {
         at: [73.8, -69.1, 0.8],
         climb: None,
-        face: Face::Toward([74.3, -12.2, 0.0]),
+        face: [74.3, -12.2, 0.0],
         nose_down: false,
         around: &[],
     }),
@@ -130,8 +125,6 @@ const BOOSTER: (f64, f64) = (218.2, -178.5);
 /// 10-14, off under the mouse 84-86, lit 173-174 (live 2026-12-23).
 const BOOSTER_FACE: (f64, f64, f64, f64) = (179.8, -197.0, 199.7, -183.8);
 const BOOSTER_LIT: f64 = 130.0;
-/// Seconds between the two looks that tell still platforms from moving drones.
-const STILL_SECONDS: f64 = 3.0;
 
 pub struct FlyOptions {
     pub settle: f64,
@@ -500,10 +493,7 @@ impl FlyTo {
 
     fn state_face(&mut self, ship: &Arc<Ship>) -> Next {
         let at = self.at.unwrap_or(self.spot.at);
-        let left = match self.spot.face {
-            Face::Toward(point) => self.aim(ship, unit(minus(point, at)))?,
-            Face::BetweenPlatforms => self.face_platforms(ship)?,
-        };
+        let left = self.aim(ship, unit(minus(self.spot.face, at)))?;
         if ship.canceled() {
             return Ok(None);
         }
@@ -514,42 +504,6 @@ impl FlyTo {
         let image = ship.capture(30.0)?;
         self.keep(&image, "at-spot");
         Ok(self.end("at_spot", vec![("degrees_left", json!(round_to(left, 1)))]))
-    }
-
-    /// Turn until the two nearest still yellow markers (platforms; drones move) sit either side of the
-    /// middle of the view, looking further right while fewer than two show; the degrees still
-    /// missing, 180 when none were found.
-    fn face_platforms(&mut self, ship: &Arc<Ship>) -> Result<f64, Exception> {
-        let mut turns = 0;
-        while turns < 16 && !ship.canceled() {
-            let first = ship.capture(30.0)?;
-            let scale = ship.scale(ship.latest().as_deref()).filter(|s| *s > 0.0).unwrap_or(first.height() as f64 / 1428.0);
-            let before = yellow_markers(&first, scale);
-            self.sleep(STILL_SECONDS);
-            let image = ship.capture(30.0)?;
-            let mut still: Vec<(f64, f64)> = yellow_markers(&image, scale).into_iter()
-                .filter(|&(x, y, d)| before.iter().any(|&(bx, by, bd)| (bx - x).hypot(by - y) <= 12.0 * scale && (bd - d).abs() <= 3.0))
-                .map(|(x, _, d)| (x, d)).collect();
-            still.sort_by(|a, b| a.1.total_cmp(&b.1));
-            self.decide("platforms_seen", vec![("still", json!(still)), ("markers", json!(before.len()))]);
-            turns += 1;
-            if still.len() < 2 {
-                self.keep(&image, "no-platform-pair");
-                if self.turn(ship, &image, YAW_STEP, 0.0)?.is_none() {
-                    break;
-                }
-                continue;
-            }
-            let (cx, focal) = (image.width() as f64 / 2.0, image.height() as f64 * FOCAL);
-            let right = ((still[0].0 + still[1].0) / 2.0 - cx).atan2(focal).to_degrees();
-            if right.abs() < 2.0 {
-                return Ok(right.abs());
-            }
-            if self.turn(ship, &image, right.clamp(-YAW_STEP, YAW_STEP), 0.0)?.is_none() {
-                return Ok(right.abs());
-            }
-        }
-        Ok(180.0)
     }
 
     /// The booster, on or off: one click when it is not already so (it lights while on).
@@ -813,14 +767,6 @@ fn booster_lit(image: &RgbImage, scale: f64) -> bool {
         }
     }
     count > 0.0 && sum / count > BOOSTER_LIT
-}
-
-/// Yellow markers in view: x, y, metres.
-fn yellow_markers(image: &RgbImage, scale: f64) -> Vec<(f64, f64, f64)> {
-    crate::spectris_vision::hostile_markers(image, scale, None, crate::spectris_vision::Colour::Yellow, None).iter()
-        .map(|m| m.plain())
-        .filter_map(|m| Some((m["x"].as_f64()?, m["y"].as_f64()?, m["distance"].as_f64()?)))
-        .collect()
 }
 
 pub fn run_fly_to(output: &Path, spot: &str, fly: FlyOptions, mut options: RunOptions) -> Result<Map<String, Value>, Exception> {
