@@ -1,13 +1,13 @@
 //! Fly to the Gemino farm spot (the user, 2026-12-22: 85.8, 56.1, 0.0, within 400 m) in a simulated
-//! ship: M shows its coordinates in the game's font, a right-click turns it to the point clicked,
-//! PageUp and PageDown move the throttle, and it speeds up and coasts like the line ships.
+//! ship: M shows its coordinates in the game's font, a right-click turns it to the point clicked and
+//! leaves it the roll the turn gave it (as the game does, live 2026-12-24), PageUp and PageDown move the throttle, and it speeds up and coasts like the line ships.
 
 #[path = "support/key_dispatcher.rs"]
 mod support;
 
 use bsgo::exception::Exception;
 use bsgo::fixtures;
-use bsgo::fly_to::{FlyOptions, run_fly_to, spot_named, waypoint};
+use bsgo::fly_to::{Attitude, FlyOptions, run_fly_to, spot_named, waypoint};
 use bsgo::pil::{self, Filter};
 use bsgo::program::RunOptions;
 use bsgo::ship::Dispatcher;
@@ -21,9 +21,8 @@ const UNIT: f64 = 70.0; // metres
 struct Space {
     now: f64,
     at: [f64; 3],
-    yaw: f64,
-    pitch: f64,
-    toward: (f64, f64),
+    attitude: Attitude,
+    toward: [f64; 3],
     speed: f64,
     throttle: bool,
     map: bool,
@@ -40,7 +39,8 @@ struct Space {
 
 impl Space {
     fn new(at: [f64; 3], yaw: f64) -> Space {
-        Space { now: 0.0, at, yaw, pitch: 0.0, toward: (yaw, 0.0), speed: 0.0, throttle: false, map: false, keys_seen: 0, path: vec![at],
+        let forward = pointing(yaw, 0.0);
+        Space { now: 0.0, at, attitude: Attitude::rolled(forward, 0.0), toward: forward, speed: 0.0, throttle: false, map: false, keys_seen: 0, path: vec![at],
                 gain: 1.0, dead_controls: false, no_map: false, hull_after: None,
                 digits: fixtures::image("dashboard/assets/data/system-map/digits.png") }
     }
@@ -51,13 +51,15 @@ impl Space {
             let dt = left.min(0.1);
             left -= dt;
             self.now += dt;
-            let step = 15.0 * dt;
-            let yaw = (self.toward.0 - self.yaw + 180.0).rem_euclid(360.0) - 180.0;
-            self.yaw += yaw.clamp(-step, step);
-            self.pitch += (self.toward.1 - self.pitch).clamp(-step, step);
+            let (from, to) = (self.attitude.forward, self.toward);
+            let left = degrees_between(from, to).to_radians();
+            if left > 1e-6 {
+                let part = ((15.0 * dt).to_radians() / left).min(1.0);
+                let (keep, take) = (((1.0 - part) * left).sin() / left.sin(), (part * left).sin() / left.sin());
+                self.attitude = self.attitude.toward([0, 1, 2].map(|i| from[i] * keep + to[i] * take));
+            }
             self.speed = (self.speed + if self.throttle { 2.75 * dt } else { -2.75 * dt }).clamp(0.0, 36.0);
-            let (yaw, pitch) = (self.yaw.to_radians(), self.pitch.to_radians());
-            for (axis, part) in [pitch.cos() * yaw.cos(), pitch.cos() * yaw.sin(), pitch.sin()].into_iter().enumerate() {
+            for (axis, part) in self.attitude.forward.into_iter().enumerate() {
                 self.at[axis] += part * self.speed * dt / UNIT;
             }
         }
@@ -67,8 +69,8 @@ impl Space {
     fn click(&mut self, (x, y): (i64, i64)) {
         if !self.dead_controls {
             let focal = 1440.0 * 0.866;
-            self.toward = (self.yaw - self.gain * ((x as f64 - 1280.0) / focal).atan().to_degrees(),
-                           self.pitch + self.gain * ((720.0 - y as f64) / focal).atan().to_degrees());
+            self.toward = self.attitude.clicked(self.gain * ((x as f64 - 1280.0) / focal).atan().to_degrees(),
+                                                self.gain * ((720.0 - y as f64) / focal).atan().to_degrees()).forward;
         }
     }
 
@@ -87,7 +89,8 @@ impl Space {
     fn frame(&mut self, keys: &[String]) -> RgbImage {
         self.press(keys);
         // The sky's grey stands for where the ship looks.
-        let grey = 2 + 4 * ((self.yaw / 4.0).floor() as i64 + (self.pitch / 4.0).floor() as i64).rem_euclid(8) as u8;
+        let (yaw, pitch) = yaw_pitch(self.attitude.forward);
+        let grey = 2 + 4 * ((yaw / 4.0).floor() as i64 + (pitch / 4.0).floor() as i64).rem_euclid(8) as u8;
         let mut frame = RgbImage::from_pixel(2560, 1440, Rgb([grey; 3]));
         if self.map {
             let text = format!("{:.1}, {:.1}, {:.1}", self.at[0], self.at[1], self.at[2]);
@@ -110,6 +113,19 @@ impl Space {
         }
         frame
     }
+}
+
+fn pointing(yaw: f64, pitch: f64) -> [f64; 3] {
+    let (yaw, pitch) = (yaw.to_radians(), pitch.to_radians());
+    [pitch.cos() * yaw.cos(), pitch.cos() * yaw.sin(), pitch.sin()]
+}
+
+fn yaw_pitch(v: [f64; 3]) -> (f64, f64) {
+    (v[1].atan2(v[0]).to_degrees(), v[2].atan2(v[0].hypot(v[1])).to_degrees())
+}
+
+fn degrees_between(a: [f64; 3], b: [f64; 3]) -> f64 {
+    (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).clamp(-1.0, 1.0).acos().to_degrees()
 }
 
 fn fly(space: Space) -> (Map<String, Value>, Space, Vec<String>) {
@@ -173,7 +189,7 @@ fn from_across_the_sector_it_stops_within_400_m_and_flies_round_the_hostile_cent
     assert!(nearest >= 43.0, "{nearest} units from the centre");
     // Then it faces the near planetoid (73, -22).
     let bearing = (-22.0 - end.at[1]).atan2(73.0 - end.at[0]).to_degrees();
-    let off = (end.yaw - bearing + 180.0).rem_euclid(360.0) - 180.0;
+    let off = (yaw_pitch(end.attitude.forward).0 - bearing + 180.0).rem_euclid(360.0) - 180.0;
     assert!(off.abs() <= 15.0, "{off} degrees off the planetoid\n{log}");
 }
 
@@ -185,6 +201,42 @@ fn a_ship_that_turns_less_than_asked_still_arrives() {
 #[test]
 fn a_ship_that_turns_more_than_asked_still_arrives() {
     arrives(Space { gain: 1.25, ..Space::new([100.0, 0.0, -10.0], -45.0) });
+}
+
+#[test]
+fn a_ship_that_starts_upside_down_or_on_its_side_still_arrives() {
+    for roll in [90.0, 180.0, 270.0] {
+        let level = Space::new([100.0, 0.0, -30.0], -45.0);
+        arrives(Space { attitude: Attitude::rolled(level.toward, roll), ..level });
+    }
+}
+
+/// Live 2026-12-24 in Spectris, the two flights that ended steering_failed: from the first heading,
+/// each leg's turns (degrees right, up) and where the map showed the ship went (yaw, pitch).
+#[test]
+fn the_failed_spectris_flights_are_explained_by_the_roll_the_ship_kept() {
+    let legs: [(&[(f64, f64)], (f64, f64)); 6] = [
+        (&[(-28.0, 20.0), (-28.0, 20.0), (-28.0, 20.0), (-28.0, 20.0), (-24.2, 10.0)], (24.2, 4.6)),
+        (&[(24.2, 20.0), (0.0, 20.0), (0.0, 20.0), (0.0, 20.0)], (108.9, 34.7)),
+        (&[(28.0, 20.0), (28.0, 20.0), (28.0, 15.3), (24.9, 0.0)], (-104.4, 16.5)),
+        (&[(1.4, 19.3)], (-108.2, -4.0)),
+        (&[(-2.7, 20.0), (0.0, 19.0)], (-123.9, -41.2)),
+        (&[(-20.6, 20.0), (1.1, 20.0), (-1.4, 19.6), (0.3, 20.0)], (101.3, -46.3)),
+    ];
+    let mut attitude = Attitude::rolled(pointing(-136.2, 0.0), 0.0);
+    for (turns, (yaw, pitch)) in legs {
+        let went = pointing(yaw, pitch);
+        let aimed = turns.iter().fold(attitude, |now, &(right, up)| now.clicked(right, up));
+        let off = degrees_between(aimed.forward, went);
+        assert!(off <= 5.0, "{off} degrees off toward {yaw}, {pitch}");
+        attitude = Attitude::seen(attitude, turns, went);
+    }
+    // The second flight alone starts out believing the ship level; its first leg shows the roll.
+    let start = Attitude::rolled(pointing(-104.5, 15.7), 0.0);
+    let found = Attitude::seen(start, legs[3].0, pointing(-108.2, -4.0));
+    let next = legs[4].0.iter().fold(found, |now, &(right, up)| now.clicked(right, up));
+    let off = degrees_between(next.forward, pointing(-123.9, -41.2));
+    assert!(off <= 20.0, "{off} degrees off after the roll was found");
 }
 
 #[test]

@@ -44,9 +44,7 @@ Flown by the user in the Fenrir, read off the map after each move:
 
 1. From the beacon **straight up to height 49.4** (map 80.7, 18.4, 49.4): "only height is relevant".
    Spot field `climb`: the first legs climb at 35 degrees toward the spot until the height is within 3
-   units (straight up did not steer: live 2026-12-24 three legs rose ~11 units in all, going 8-9 units
-   sideways each, and ended steering_failed); skipped when
-   the ship is already within 15 units of the spot.
+   units; skipped when the ship is already within 15 units of the spot.
 2. Toward the only planetoid, to about 4 km from it: **47.7, -7.2, 32.8**, "our exact spot all 3
    coordinates". Full throttle plus one click on the booster (right of the radar) on legs of 1500 m or
    more; braking as before. (Live, 63 m/s boosted; one PageDown stopped the ship in about 900 m.)
@@ -58,5 +56,11 @@ Flown by the user in the Fenrir, read off the map after each move:
 
 The activity flies the Fenrir and starts the Spectris preset: platforms first, drones up to 900 HP.
 
-Not flown by Wingman yet: the climb (a 90-degree pitch), the booster click's place at other HUD
+**The ship keeps its roll** (live 2026-12-24): turns are made in the view's own right and up, and after
+a steep one the view's up is no longer the map's, also in the next run. The two flights that ended
+steering_failed that day, one climbing at 90 degrees and one at 35, took the ship for level and went
+40-160 degrees off; with the roll kept, the same turns predict all six legs within 5 degrees. A run
+starts out assuming level; the first leg that goes more than 10 degrees off gives the roll.
+
+Not flown by Wingman yet: the booster click's place at other HUD
 scales, and whether the booster stays on after PageDown.

@@ -2,8 +2,9 @@
 //!
 //! The map (M) gives the position, never the heading, so the routine measures: it flies a short leg,
 //! reads the map again, and the displacement is the heading. A right-click on empty space turns the
-//! ship to that point of the view; each following leg corrects what the last one missed. The map's
-//! scale is learnt the same way, from the metres flown (speed over time) per unit moved.
+//! ship to that point of the view; each following leg corrects what the last one missed. The ship
+//! keeps the roll its turns leave it with, so the view's up is seldom the map's: a leg that went
+//! elsewhere than aimed gives the roll away (Attitude::seen). The map's scale is learnt the same way, from the metres flown (speed over time) per unit moved.
 //!
 //!   locate  open the map, read "x, y, z" twice alike, close it; within ARRIVE_M of the spot: done
 //!   probe   heading unknown: a short leg straight ahead, turning first while something is there
@@ -117,9 +118,7 @@ const UNSURE_LEG_M: f64 = 700.0;
 /// Map units under the climb height that count as there; nearer the spot than this, no climb.
 const CLIMB_SLACK: f64 = 3.0;
 const CLIMB_SKIP: f64 = 15.0;
-/// Degrees the climb rises at, toward the spot. Straight up was the user's way, but a 90-degree
-/// pitch does not steer: live 2026-12-24 in Spectris three climb legs rose 0.7, 4.9 and ~5 units
-/// while going 8-9 units sideways, 57-85 degrees off, and the flight ended steering_failed.
+/// Degrees the climb rises at, toward the spot: it closes in while it climbs.
 const CLIMB_PITCH: f64 = 35.0;
 /// Legs this long get the booster too (the user 2026-12-23: "full throttle with booster while we
 /// transition over target distances. Just slow down as we approach").
@@ -148,11 +147,68 @@ impl Default for FlyOptions {
     }
 }
 
-/// Where the ship points, degrees: yaw anticlockwise from the map's x, pitch up.
+/// Degrees between where a leg was aimed and went, past which the roll is measured anew, and how near
+/// a roll must bring the two to be believed.
+const ROLL_OFF: f64 = 10.0;
+const ROLL_FITS: f64 = 15.0;
+
+/// Where the ship points and which way its top does, unit vectors on the map's axes.
+///
+/// Live 2026-12-24 in Spectris: turned 90 degrees up and round, the ship kept its roll for good (the
+/// next run began upside down, and every turn "up" took it down). With the roll kept, the turns of
+/// both failed flights predict all six legs within 5 degrees; taken as level they were 40-160 off.
 #[derive(Clone, Copy, Debug)]
-struct Heading {
-    yaw: f64,
-    pitch: f64,
+pub struct Attitude {
+    pub forward: Position,
+    pub up: Position,
+}
+
+impl Attitude {
+    /// Pointing `forward`, rolled `roll` degrees from level.
+    pub fn rolled(forward: Position, roll: f64) -> Attitude {
+        let level = plus([0.0, 0.0, 1.0], forward, -forward[2]);
+        let level = if length(level) < 1e-6 { [1.0, 0.0, 0.0] } else { unit(level) };
+        Attitude { forward, up: rotated(level, forward, roll.to_radians()) }
+    }
+
+    fn right(&self) -> Position {
+        cross(self.forward, self.up)
+    }
+
+    /// Turned the shortest way to point `forward`.
+    pub fn toward(&self, forward: Position) -> Attitude {
+        let axis = cross(self.forward, forward);
+        let sine = length(axis);
+        let up = if sine < 1e-9 { self.up } else { rotated(self.up, axis.map(|v| v / sine), sine.atan2(dot(self.forward, forward))) };
+        Attitude { forward, up: unit(plus(up, forward, -dot(up, forward))) }
+    }
+
+    /// Turned to the point of the view `right` and `up` degrees off its middle.
+    pub fn clicked(&self, right: f64, up: f64) -> Attitude {
+        let point = plus(plus(self.forward, self.right(), right.to_radians().tan()), self.up, up.to_radians().tan());
+        self.toward(unit(point))
+    }
+
+    /// The degrees right and up in the view to turn toward `to`.
+    fn way_to(&self, to: Position) -> (f64, f64) {
+        let (right, up) = (dot(to, self.right()), dot(to, self.up));
+        let (side, left) = (right.hypot(up), between(self.forward, to));
+        if side < 1e-6 { (left, 0.0) } else { (left * right / side, left * up / side) }
+    }
+
+    /// The attitude after `turns` from `start` once the map showed the ship went `went`: the roll it
+    /// was thought to have, or the one at the start that explains where the turns led.
+    pub fn seen(start: Attitude, turns: &[(f64, f64)], went: Position) -> Attitude {
+        let after = |start: Attitude| turns.iter().fold(start, |now, &(right, up)| now.clicked(right, up));
+        let thought = after(start);
+        if between(thought.forward, went) <= ROLL_OFF {
+            return thought.toward(went);
+        }
+        let fits = (0..72).map(|step| after(Attitude::rolled(start.forward, step as f64 * 5.0)))
+            .min_by(|a, b| between(a.forward, went).total_cmp(&between(b.forward, went)))
+            .filter(|best| between(best.forward, went) <= ROLL_FITS);
+        fits.unwrap_or(thought).toward(went)
+    }
 }
 
 fn minus(a: Position, b: Position) -> Position {
@@ -163,21 +219,36 @@ fn length(v: Position) -> f64 {
     (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
 }
 
-fn heading_of(v: Position) -> Heading {
-    Heading { yaw: v[1].atan2(v[0]).to_degrees(), pitch: v[2].atan2(v[0].hypot(v[1])).to_degrees() }
+fn plus(a: Position, b: Position, times: f64) -> Position {
+    [a[0] + b[0] * times, a[1] + b[1] * times, a[2] + b[2] * times]
 }
 
-fn wrap(degrees: f64) -> f64 {
-    (degrees + 180.0).rem_euclid(360.0) - 180.0
+fn dot(a: Position, b: Position) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn between(a: Heading, b: Heading) -> f64 {
-    let vector = |h: Heading| {
-        let (yaw, pitch) = (h.yaw.to_radians(), h.pitch.to_radians());
-        [pitch.cos() * yaw.cos(), pitch.cos() * yaw.sin(), pitch.sin()]
-    };
-    let (a, b) = (vector(a), vector(b));
-    (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).clamp(-1.0, 1.0).acos().to_degrees()
+fn cross(a: Position, b: Position) -> Position {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn unit(v: Position) -> Position {
+    v.map(|part| part / length(v))
+}
+
+/// `v` turned about the unit vector `axis`.
+fn rotated(v: Position, axis: Position, radians: f64) -> Position {
+    let (sin, cos) = radians.sin_cos();
+    plus(plus(v.map(|part| part * cos), cross(axis, v), sin), axis, dot(axis, v) * (1.0 - cos))
+}
+
+/// Degrees, for the log: yaw anticlockwise from the map's x, pitch up.
+fn yaw_pitch(v: Position) -> (f64, f64) {
+    (v[1].atan2(v[0]).to_degrees(), v[2].atan2(v[0].hypot(v[1])).to_degrees())
+}
+
+/// Degrees between two unit vectors.
+fn between(a: Position, b: Position) -> f64 {
+    dot(a, b).clamp(-1.0, 1.0).acos().to_degrees()
 }
 
 /// The climb's goal: `height`, reached at CLIMB_PITCH on the way toward `spot` (no further than it).
@@ -229,7 +300,10 @@ pub struct FlyTo {
     shots: usize,
     started: f64,
     at: Option<Position>,
-    heading: Option<Heading>,
+    attitude: Option<Attitude>,
+    /// The attitude the map last gave, and the turns since: degrees right and up in the view.
+    turned_from: Option<Attitude>,
+    turns: Vec<(f64, f64)>,
     /// The leg just flown: where it began and its metres.
     leg: Option<(Position, f64)>,
     legs: usize,
@@ -253,9 +327,9 @@ impl FlyTo {
         let core = Core::new("fly_to");
         core.update(vec![("spot", json!(spot)), ("target", json!(found.at))]);
         let started = (options.clock)();
-        Ok(FlyTo { core, spot: found, options, folder: None, shots: 0, started, at: None, heading: None, leg: None, legs: 0,
-                   metres_per_unit: None, trusted: false, astray: 0, stuck: 0, moving: false, map_open: false,
-                   climbed: found.climb.is_none(), boosted: false })
+        Ok(FlyTo { core, spot: found, options, folder: None, shots: 0, started, at: None, attitude: None, turned_from: None,
+                   turns: Vec::new(), leg: None, legs: 0, metres_per_unit: None, trusted: false, astray: 0, stuck: 0,
+                   moving: false, map_open: false, climbed: found.climb.is_none(), boosted: false })
     }
 
     fn sleep(&self, seconds: f64) {
@@ -332,7 +406,7 @@ impl FlyTo {
             let moved = minus(at, from);
             let units = length(moved);
             if units < 1.0 {
-                self.heading = None;
+                self.attitude = None;
                 self.stuck += 1;
                 self.decide("no_movement", vec![("metres", json!(metres.round()))]);
                 if self.stuck >= 2 {
@@ -340,8 +414,8 @@ impl FlyTo {
                 }
             } else {
                 self.stuck = 0;
-                let went = heading_of(moved);
-                let off = self.heading.map(|aimed| between(aimed, went));
+                let went = unit(moved);
+                let off = self.attitude.map(|aimed| between(aimed.forward, went));
                 // A reading far from any plausible scale is a leg that was not straight.
                 if metres >= 0.8 * PROBE_M && (50.0..=100.0).contains(&(metres / units)) {
                     self.metres_per_unit = Some(metres / units);
@@ -350,15 +424,20 @@ impl FlyTo {
                     self.trusted = off <= TRUSTED;
                     self.astray = if self.trusted { 0 } else { self.astray + 1 };
                 }
-                self.heading = Some(went);
+                // A first heading says nothing of the roll: level until a leg shows otherwise.
+                let now = self.turned_from.map_or(Attitude::rolled(went, 0.0), |start| Attitude::seen(start, &self.turns, went));
+                self.attitude = Some(now);
+                let (yaw, pitch) = yaw_pitch(went);
                 self.decide("moved", vec![("units", json!(round_to(units, 1))), ("metres", json!(metres.round())),
                                           ("off_degrees", json!(off.map(|o| round_to(o, 1)))),
-                                          ("yaw", json!(round_to(went.yaw, 1))), ("pitch", json!(round_to(went.pitch, 1)))]);
+                                          ("yaw", json!(round_to(yaw, 1))), ("pitch", json!(round_to(pitch, 1))),
+                                          ("top", json!(now.up.map(|v| round_to(v, 2))))]);
                 if self.astray >= 3 {
                     return Ok(self.end("steering_failed", vec![]));
                 }
             }
         }
+        (self.turned_from, self.turns) = (self.attitude, Vec::new());
         if let Some(height) = self.spot.climb.filter(|_| !self.climbed) {
             let near = (self.spot.at[0] - at[0]).hypot(self.spot.at[1] - at[1]) < CLIMB_SKIP;
             if at[2] >= height - CLIMB_SLACK || near {
@@ -369,7 +448,7 @@ impl FlyTo {
         let units = length(minus(self.spot.at, at));
         self.decide("located", vec![("at", json!(at)), ("units_left", json!(round_to(units, 1)))]);
         if units * self.metres_per_unit.unwrap_or(SCALE_CAUTIOUS_M) <= ARRIVE_M {
-            return Ok(match self.heading {
+            return Ok(match self.attitude {
                 Some(_) => Some("face".into()),
                 None => self.end("at_spot", vec![]), // it was there already, as the user parked it
             });
@@ -377,7 +456,7 @@ impl FlyTo {
         if self.legs >= self.options.max_legs || self.clock() - self.started > self.options.max_seconds {
             return Ok(self.end("spot_not_reached", vec![("units_left", json!(round_to(units, 1)))]));
         }
-        Ok(Some(if self.heading.is_some() { "leg" } else { "probe" }.into()))
+        Ok(Some(if self.attitude.is_some() { "leg" } else { "probe" }.into()))
     }
 
     /// Straight ahead for a first heading; while something fills the way (the outpost, by the
@@ -398,13 +477,13 @@ impl FlyTo {
     }
 
     fn state_leg(&mut self, ship: &Arc<Ship>) -> Next {
-        let (Some(at), Some(_)) = (self.at, self.heading) else { return Ok(Some("locate".into())) };
+        let (Some(at), Some(_)) = (self.at, self.attitude) else { return Ok(Some("locate".into())) };
         let goal = match self.spot.climb {
             Some(height) if !self.climbed => climb_goal(at, self.spot.at, height),
             _ => waypoint(at, self.spot.at, self.spot.around),
         };
         let way = minus(goal, at);
-        let left = self.aim(ship, heading_of(way))?;
+        let left = self.aim(ship, unit(way))?;
         if ship.canceled() {
             return Ok(None);
         }
@@ -422,7 +501,7 @@ impl FlyTo {
     fn state_face(&mut self, ship: &Arc<Ship>) -> Next {
         let at = self.at.unwrap_or(self.spot.at);
         let left = match self.spot.face {
-            Face::Toward(point) => self.aim(ship, heading_of(minus(point, at)))?,
+            Face::Toward(point) => self.aim(ship, unit(minus(point, at)))?,
             Face::BetweenPlatforms => self.face_platforms(ship)?,
         };
         if ship.canceled() {
@@ -490,23 +569,23 @@ impl FlyTo {
     }
 
     /// Turn toward `to`, click by click; the degrees still missing.
-    fn aim(&mut self, ship: &Arc<Ship>, to: Heading) -> Result<f64, Exception> {
-        for _ in 0..12 {
-            let Some(now) = self.heading else { break };
-            let (right, up) = (-wrap(to.yaw - now.yaw), to.pitch - now.pitch);
-            if right.abs() < SMALL_TURN && up.abs() < SMALL_TURN || ship.canceled() {
+    fn aim(&mut self, ship: &Arc<Ship>, to: Position) -> Result<f64, Exception> {
+        for _ in 0..16 {
+            let Some(now) = self.attitude else { break };
+            if between(now.forward, to) < SMALL_TURN || ship.canceled() {
                 break;
             }
+            let (right, up) = now.way_to(to);
             let image = ship.capture(30.0)?;
             if self.turn(ship, &image, right.clamp(-YAW_STEP, YAW_STEP), up.clamp(-PITCH_DOWN, PITCH_UP))?.is_none() {
                 break;
             }
         }
-        Ok(self.heading.map_or(180.0, |now| between(now, to)))
+        Ok(self.attitude.map_or(180.0, |now| between(now.forward, to)))
     }
 
     /// One right-click `right` and `up` degrees off the middle of the view, or on the nearest empty
-    /// space; the heading follows the point clicked. None without empty space there.
+    /// space; the attitude follows the point clicked. None without empty space there.
     fn turn(&mut self, ship: &Arc<Ship>, image: &RgbImage, right: f64, up: f64) -> Result<Option<()>, Exception> {
         let (cx, cy, focal) = (image.width() as f64 / 2.0, image.height() as f64 / 2.0, image.height() as f64 * FOCAL);
         let (x, y) = (cx + focal * right.to_radians().tan(), cy - focal * up.to_radians().tan());
@@ -519,10 +598,8 @@ impl FlyTo {
         let before = view_fingerprint(image);
         ship.click(x, y, "fly_to_turn", "right")?;
         let changed = self.settled(ship, before.as_deref())?;
-        if let Some(heading) = &mut self.heading {
-            heading.yaw = wrap(heading.yaw - turned.0);
-            heading.pitch += turned.1;
-        }
+        self.attitude = self.attitude.map(|now| now.clicked(turned.0, turned.1));
+        self.turns.push(turned);
         self.decide("turned", vec![("right", json!(round_to(turned.0, 1))), ("up", json!(round_to(turned.1, 1))), ("seen", json!(changed))]);
         if !changed {
             // The Target camera holds on a selection (Auto-mine, live): C drops it. Whether the ship
