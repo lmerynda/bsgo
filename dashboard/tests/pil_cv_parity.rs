@@ -126,3 +126,43 @@ fn median_and_percentile_match_numpy() {
         }
     }
 }
+
+/// Pillow's box blur as the per-pixel window sum it was written as before 2026-12-24, when a
+/// running sum replaced it (the 4K rock proposals' radius-36 blurs took 1.8 s per frame).
+fn window_sum_blur(plane: &Plane, float_radius: f64) -> Plane {
+    let rows = |p: &Plane| {
+        let radius = float_radius as i64;
+        let ww = ((1u64 << 24) as f64 / (float_radius * 2.0 + 1.0)) as u64;
+        let fw = ((1u64 << 24) - (radius as u64 * 2 + 1) * ww) / 2;
+        let mut out = Plane::new(p.width, p.height);
+        for y in 0..p.height {
+            let row = &p.data[y * p.width..(y + 1) * p.width];
+            let at = |i: i64| row[i.clamp(0, p.width as i64 - 1) as usize] as u64;
+            for x in 0..p.width as i64 {
+                let acc: u64 = (x - radius..=x + radius).map(at).sum();
+                out.data[y * p.width + x as usize] = ((acc * ww + (at(x - radius - 1) + at(x + radius + 1)) * fw + (1 << 23)) >> 24) as u8;
+            }
+        }
+        out
+    };
+    let flip = |p: &Plane| {
+        let mut out = Plane::new(p.height, p.width);
+        for y in 0..p.height { for x in 0..p.width { out.data[x * p.height + y] = p.data[y * p.width + x]; } }
+        out
+    };
+    flip(&rows(&flip(&rows(plane))))
+}
+
+#[test]
+fn box_blur_keeps_its_bytes_at_the_wide_radii_4k_frames_use() {
+    let (w, h) = (97, 41);
+    let data = (0..w * h).map(|i| ((i * 7919 + i / w * 31) % 256) as u8).collect();
+    let plane = Plane { width: w, height: h, data };
+    for radius in [36.0, 24.0, 23.6, 2.5, 0.7, 1.0, 60.0, 200.0] {
+        assert_eq!(pil::box_blur(&plane, radius).data, window_sum_blur(&plane, radius).data, "radius {radius}");
+    }
+    let line = Plane { width: 1, height: 5, data: vec![0, 255, 9, 200, 3] };
+    assert_eq!(pil::box_blur(&line, 36.0).data, window_sum_blur(&line, 36.0).data, "one pixel wide");
+    assert!(pil::box_blur(&Plane::new(0, 0), 36.0).data.is_empty(), "empty");
+    assert!(pil::box_blur(&Plane::new(0, 3), 2.0).data.is_empty(), "no columns");
+}

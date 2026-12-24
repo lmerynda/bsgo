@@ -289,11 +289,19 @@ fn blur_rows(plane: &Plane, float_radius: f64) -> Plane {
     let fw = ((1u64 << 24) - (radius as u64 * 2 + 1) * ww) / 2;
     let last = plane.width as i64 - 1;
     let mut out = Plane::new(plane.width, plane.height);
+    if plane.width == 0 {
+        return out;
+    }
+    // A running window sum: summing the window afresh per pixel took 1.8 s of a 4K frame's
+    // rock proposals (radius 36, live 2026-12-24), and every scan pass was refused as stale.
     for y in 0..plane.height {
         let row = &plane.data[y * plane.width..(y + 1) * plane.width];
         let at = |i: i64| row[i.clamp(0, last) as usize] as u64;
+        let mut acc: u64 = (-radius..=radius).map(at).sum();
         for x in 0..plane.width as i64 {
-            let acc: u64 = (x - radius..=x + radius).map(at).sum();
+            if x > 0 {
+                acc = acc + at(x + radius) - at(x - radius - 1);
+            }
             let bulk = acc * ww + (at(x - radius - 1) + at(x + radius + 1)) * fw;
             out.data[y * plane.width + x as usize] = ((bulk + (1 << 23)) >> 24) as u8;
         }
