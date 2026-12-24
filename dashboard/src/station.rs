@@ -118,12 +118,12 @@ pub fn command_offered(image: Option<&RgbImage>, scale: Option<f64>) -> bool {
     correlation(&known, &seen).is_some_and(|score| score >= COMMAND_MATCH)
 }
 
+/// The given scale, else the docked bar's own, else the height rule (HUD 1.0). The bar is taken as
+/// measured however near the rule it is: live 2026-12-24 at 4K it was 0.9% larger, inside a 2% band
+/// that kept the rule, and the hangar's thin rails fell beside their boxes (hangar_not_opened).
 pub fn scale_of(image: &RgbImage, scale: Option<f64>) -> f64 {
     let rule = image.height() as f64 / 1665.0;
-    // The bar measured within 2% of the height rule is HUD 1.0, where the rule was calibrated.
-    scale.filter(|s| *s != 0.0)
-        .or_else(|| bar_scale(image).filter(|measured| (measured / rule - 1.0).abs() > 0.02))
-        .unwrap_or(rule)
+    scale.filter(|s| *s != 0.0).or_else(|| bar_scale(image)).unwrap_or(rule)
 }
 
 /// The docked bar's button pitch in HUD units: separators 285 px apart at 0.8649 (2560 x 1440,

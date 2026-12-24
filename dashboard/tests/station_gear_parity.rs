@@ -2,6 +2,7 @@
 //! its own size and shrunk to 1920 x 1080 (goldens/station_gear.json, dashboard/parity/station_gear.py).
 //! Learnt-crop scores, bright shares and red shares compare exactly; cv2.matchTemplate's icon
 //! scores within 1e-4 (as tests/pil_cv_parity.rs), and on the same side of ICON_MATCH.
+//! Recorded from Rust since 2026-12-24: the 1920 x 1080 rows with the docked bar in view, placed by the bar's own measured scale.
 
 use bsgo::fixtures::{self, golden};
 use bsgo::gear::{self, ICON_MATCH};

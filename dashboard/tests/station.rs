@@ -113,3 +113,16 @@ fn the_own_hull_bar_is_no_friendly_name() {
     bsgo::pil::paste(&mut elsewhere, &bsgo::fixtures::image("dashboard/assets/data/flight-tartalon-hull-3840-at-40-125.png"), 1400, 700);
     assert_eq!(bsgo::station::friendly_names(&elsewhere, 1.5124).len(), 1);
 }
+
+#[test]
+fn an_open_hangar_reads_open_when_the_bar_is_a_little_off_the_height_rule() {
+    // Live 2026-12-24 at 4K: the bar measured 0.9% over the height rule, the rule was kept, and
+    // the rails fell beside their boxes: the open hangar read shut (hangar_not_opened).
+    let mut frame = RgbImage::new(3840, 2160);
+    for (name, x, y) in [("hangar-4k-name-3840-at-610-350", 610, 350), ("hangar-4k-rails-3840-at-1280-330", 1280, 330),
+                         ("hangar-4k-bar-3840-at-800-1920", 800, 1920)] {
+        bsgo::pil::paste(&mut frame, &bsgo::fixtures::image(&format!("dashboard/assets/data/{name}.png")), x, y);
+    }
+    assert!(!hangar_open(Some(&frame), Some(2160.0 / 1665.0)), "the height rule misses the rails");
+    assert!(hangar_open(Some(&frame), None));
+}
