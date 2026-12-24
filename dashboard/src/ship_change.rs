@@ -432,6 +432,13 @@ impl ShipChange {
                 if !in_space {
                     return Ok(self.fail("undock_unconfirmed", Vec::new()));
                 }
+                // Another ship's hull: the change did not happen, whatever the hangar read said (live
+                // 2026-12-24: the Fenrir undocked, 4719, and the run ended ship_changed to the Hel).
+                let hull_max = Ship::field(snapshot.as_deref(), "hull_max").and_then(|hull| hull.as_f64());
+                if let Some((flown, _)) = SHIP_HULL.iter().find(|(_, hull)| hull_max == Some(*hull as f64))
+                    && self.ship_name.as_deref().is_some_and(|wanted| wanted != *flown) {
+                    return Ok(self.fail("ship_not_changed", vec![("flown", json!(flown))]));
+                }
                 self.core.update(vec![("state", json!("recorded")), ("reason", json!("ship_changed"))]);
                 return Ok(None);
             }

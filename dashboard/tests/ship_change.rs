@@ -48,6 +48,8 @@ struct Game {
     slot_frames: BTreeMap<usize, &'static str>,
     /// DOCK clicks the game does not take before one docks.
     dock_ignored: usize,
+    /// The hangar draws no COMMAND the reader knows.
+    command_hidden: bool,
 }
 
 impl Game {
@@ -60,7 +62,7 @@ impl Game {
         Game { state: start.into(), slot: hangar_open.then_some(14), commanded: None, captures: 0, jumped_at: 0, clicks: Vec::new(),
                keys_seen: 0, flying, map, card, blank, slots,
                slot_frames: BTreeMap::from([(0, "slot-00-raider"), (7, "slot-07-advanced-spectre"), (11, "slot-11-advanced-hel"),
-                                            (12, "slot-12-advanced-jormung")]), dock_ignored: 0 }
+                                            (12, "slot-12-advanced-jormung")]), dock_ignored: 0, command_hidden: false }
     }
 
     fn at(&self, place: (i64, i64), anchor: Anchor) -> (i64, i64) {
@@ -89,6 +91,8 @@ impl Game {
                     self.state = "confirm".into();
                 } else if near(point, self.at(station::HANGAR, Anchor::Bottom), 40) {
                     self.state = "docked".into(); // the Hangar button is a toggle
+                } else if near(point, self.at(station::UNDOCK, Anchor::Top), 30) {
+                    self.state = "loading".into();
                 }
             }
             "confirm" if near(point, self.at(station::OK, Anchor::Centre), 25) => {
@@ -113,6 +117,11 @@ impl Game {
         }
         if self.state == "loading" {
             self.state = "space".into();
+            self.flying = match self.commanded {
+                Some(11) => 5005,
+                Some(12) => 7147,
+                _ => self.flying,
+            };
             return self.blank.clone();
         }
         match self.state.as_str() {
@@ -123,7 +132,14 @@ impl Game {
             "selected" => load("outpost-selected"),
             "docked" | "confirm" | "commanded" => load("docked"),
             "hangar" if self.slot == Some(14) => load("hangar-open-surtur"),
-            "hangar" => load(self.slot.and_then(|slot| self.slot_frames.get(&slot)).copied().unwrap_or("slot-00-raider")),
+            "hangar" => {
+                let mut frame = load(self.slot.and_then(|slot| self.slot_frames.get(&slot)).copied().unwrap_or("slot-00-raider"));
+                if self.command_hidden {
+                    let (x, y) = self.at(station::COMMAND, Anchor::Centre);
+                    bsgo::pil::paste(&mut frame, &RgbImage::new(300, 60), x - 150, y - 30);
+                }
+                frame
+            }
             _ => self.blank.clone(), // jumping, space
         }
     }
@@ -265,4 +281,16 @@ fn a_dock_click_the_game_does_not_take_is_clicked_again() {
     let game = game.lock().unwrap();
     let dock = game.at(station::DOCK, Anchor::Top);
     assert!(!game.clicks.iter().any(|(state, point)| state == "docked" && near(*point, dock, 30)), "UNDOCK sits where DOCK was: never clicked once docked");
+}
+
+/// Live 2026-12-24 at 4K: COMMAND was missed, the Hel taken for the ship flown, the old ship undocked,
+/// and the run ended ship_changed.
+#[test]
+fn undocking_in_another_ship_is_no_ship_change() {
+    let scratch = Scratch::new("ship-change");
+    let mut start = Game::new("hangar", true, 7147);
+    start.command_hidden = true;
+    let game = Arc::new(Mutex::new(start));
+    let result = run_change(&scratch.0, &game, "Hel");
+    assert_eq!(result["reason"], "ship_not_changed", "{:?}", kinds(&result));
 }

@@ -62,7 +62,9 @@ pub fn clear_best(scores: &[f64]) -> Option<usize> {
 pub const RAILS: [BoxHud; 2] = [(-476, -486, -472, 440), (-450, -486, -446, 440)];
 pub const RAIL_RED: f64 = 0.5;
 pub const COMMAND_BOX: BoxHud = (-367, 444, -113, 486); // CENTRE: around the COMMAND button
-pub const COMMAND_MATCH: f64 = 0.9; // live: 1.0 when it shows; 0.28 at most for the ship flown now (DONE instead)
+/// Live: 1.0 where it was learnt (1440), 0.893 on every 4K frame that shows it (2026-12-24: at 0.9 the
+/// Hel's COMMAND was missed and the Hel taken for the ship flown); 0.28 at most without it.
+pub const COMMAND_MATCH: f64 = 0.6;
 
 /// The hangar's thumbnails, row by row, CENTRE (live: 9 then 6).
 pub fn slots() -> Vec<Point> {

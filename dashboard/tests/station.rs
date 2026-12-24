@@ -126,3 +126,15 @@ fn an_open_hangar_reads_open_when_the_bar_is_a_little_off_the_height_rule() {
     assert!(!hangar_open(Some(&frame), Some(2160.0 / 1665.0)), "the height rule misses the rails");
     assert!(hangar_open(Some(&frame), None));
 }
+
+#[test]
+fn command_is_read_at_4k() {
+    // Live 2026-12-24 at 4K: the button's crop fits 0.893 there and COMMAND read as not offered.
+    let offered = |name: &str| {
+        let mut frame = RgbImage::new(3840, 2160);
+        bsgo::pil::paste(&mut frame, &bsgo::fixtures::image(&format!("dashboard/assets/data/{name}.png")), 1400, 1640);
+        bsgo::station::command_offered(Some(&frame), Some(1.3087))
+    };
+    assert!(offered("hangar-4k-command-3840-at-1400-1640"));
+    assert!(!offered("hangar-4k-no-command-3840-at-1400-1640"), "the ship flown now offers none");
+}
