@@ -17,6 +17,9 @@ flies to **85.8, 56.1, 0.0** within **400 m**, then starts the NPC farm.
    degrees), legs stay under 700 m.
 5. **Round**: the way bends round known large bodies (`SPOTS`' `around`). In Gemino that includes the
    hostile structure at the centre, 45 units wide.
+   So do the four Cylon stations and the capital ship by the Gemino beacon (off the map 2026-12-24).
+   A leg whose metres do not fit the units moved rammed something (live: 837 m for 5.1 units): the
+   heading is unknown then, and a new 250 m leg measures it.
 6. **At the spot**: turn to what the farm looks at (Gemino: the near planetoid).
 
 It ends as an auto stop with its cause: map_unread, did_not_move, no_headway, speed_unread,

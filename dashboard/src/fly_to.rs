@@ -47,14 +47,17 @@ pub struct Spot {
 pub const SPOTS: &[(&str, Spot)] = &[
     // The user (2026-12-22): "This is where we should move to start Gemino farm", within 400 m, read
     // off the map there. The ship faced the near planetoid. Around: off the same map, the planetoids,
-    // and the blue structure at the centre inside its yellow ring.
+    // and the blue structure at the centre inside its yellow ring. The last five: the four Cylon stations
+    // and the capital ship parked among them, by the beacon, at the same places in both flights' maps of
+    // 2026-12-24; the second flight rammed the capital ship.
     ("gemino_farm", Spot {
         at: [85.8, 56.1, 0.0],
         climb: None,
         face: [73.0, -22.0, 0.0],
         nose_down: false,
         around: &[(0.0, 0.0, 45.0), (73.0, -22.0, 14.0), (65.0, -65.0, 14.0), (-31.6, 71.2, 14.0), (14.9, 80.8, 14.0),
-                  (-15.6, 90.0, 8.0), (-60.0, 55.0, 6.0), (-18.7, 42.8, 8.0)],
+                  (-15.6, 90.0, 8.0), (-60.0, 55.0, 6.0), (-18.7, 42.8, 8.0),
+                  (44.3, 67.1, 3.5), (76.7, 59.0, 3.5), (56.3, 46.8, 3.5), (64.5, 79.3, 3.5), (60.5, 63.2, 4.5)],
     }),
     // The user (2026-12-23), flown in the Fenrir: from the beacon straight up to 49.4 ("only height is
     // relevant"), then to about 4 km from the only planetoid: "This is our exact spot all 3
@@ -255,10 +258,19 @@ pub fn climb_goal(at: Position, spot: Position, height: f64) -> Position {
     [at[0] + dx / flat * reach, at[1] + dy / flat * reach, height]
 }
 
+/// Whether a leg of `metres` that moved the ship `units` can have been a straight one.
+///
+/// Live 2026-12-24 in Gemino: a leg that rammed the capital ship by the beacon flew 837 m for 5.1 units
+/// and left the ship pointing 85 degrees from the way it had moved (its icon on the map).
+pub fn straight(metres: f64, units: f64) -> bool {
+    metres < 0.8 * PROBE_M || (50.0..=100.0).contains(&(metres / units))
+}
+
 /// Where to fly now: `to`, or beside the first body the straight way there would pass too near.
 pub fn waypoint(from: Position, to: Position, around: &[(f64, f64, f64)]) -> Position {
     const MARGIN: f64 = 4.0;
-    const BESIDE: f64 = 12.0;
+    /// Units clear of a body's edge, by its radius: small ones stand close together.
+    const BESIDE: (f64, f64) = (5.0, 12.0);
     let way = [to[0] - from[0], to[1] - from[1]];
     let long = way[0].hypot(way[1]);
     if long < 1.0 {
@@ -269,6 +281,7 @@ pub fn waypoint(from: Position, to: Position, around: &[(f64, f64, f64)]) -> Pos
     for &(x, y, radius) in around {
         let from_body = (from[0] - x).hypot(from[1] - y);
         // Already near it: keep from getting much nearer, but do not flee.
+        let beside = radius + radius.clamp(BESIDE.0, BESIDE.1);
         let radius = radius.min(from_body - MARGIN - 1.0);
         let along = (x - from[0]) * ahead[0] + (y - from[1]) * ahead[1];
         if radius <= 0.0 || along <= 0.0 || along >= long {
@@ -280,7 +293,7 @@ pub fn waypoint(from: Position, to: Position, around: &[(f64, f64, f64)]) -> Pos
             continue;
         }
         let side = if miss > 0.5 { [nearest[0] / miss, nearest[1] / miss] } else { [-ahead[1], ahead[0]] };
-        first = Some((along, [x + side[0] * (radius + BESIDE), y + side[1] * (radius + BESIDE), to[2]]));
+        first = Some((along, [x + side[0] * beside, y + side[1] * beside, to[2]]));
     }
     first.map_or(to, |(_, beside)| beside)
 }
@@ -405,12 +418,20 @@ impl FlyTo {
                 if self.stuck >= 2 {
                     return Ok(self.end("did_not_move", vec![]));
                 }
+            } else if !straight(metres, units) {
+                // Something was rammed: where the ship moved is not where it points. A probe leg measures that anew.
+                self.attitude = None;
+                self.trusted = false;
+                self.astray += 1;
+                self.decide("rammed", vec![("units", json!(round_to(units, 1))), ("metres", json!(metres.round()))]);
+                if self.astray >= 3 {
+                    return Ok(self.end("steering_failed", vec![]));
+                }
             } else {
                 self.stuck = 0;
                 let went = unit(moved);
                 let off = self.attitude.map(|aimed| between(aimed.forward, went));
-                // A reading far from any plausible scale is a leg that was not straight.
-                if metres >= 0.8 * PROBE_M && (50.0..=100.0).contains(&(metres / units)) {
+                if metres >= 0.8 * PROBE_M {
                     self.metres_per_unit = Some(metres / units);
                 }
                 if let Some(off) = off {
@@ -443,7 +464,9 @@ impl FlyTo {
         if units * self.metres_per_unit.unwrap_or(SCALE_CAUTIOUS_M) <= ARRIVE_M {
             return Ok(match self.attitude {
                 Some(_) => Some("face".into()),
-                None => self.end("at_spot", vec![]), // it was there already, as the user parked it
+                None if self.legs == 0 => self.end("at_spot", vec![]), // it was there already, as the user parked it
+                None if self.legs < self.options.max_legs => Some("probe".into()), // rammed on the way in: a heading first, to face by
+                None => self.end("at_spot", vec![]),
             });
         }
         if self.legs >= self.options.max_legs || self.clock() - self.started > self.options.max_seconds {

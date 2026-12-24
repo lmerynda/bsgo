@@ -7,7 +7,7 @@ mod support;
 
 use bsgo::exception::Exception;
 use bsgo::fixtures;
-use bsgo::fly_to::{Attitude, FlyOptions, run_fly_to, spot_named, waypoint};
+use bsgo::fly_to::{Attitude, FlyOptions, run_fly_to, spot_named, straight, waypoint};
 use bsgo::pil::{self, Filter};
 use bsgo::program::RunOptions;
 use bsgo::ship::Dispatcher;
@@ -35,6 +35,9 @@ struct Space {
     dead_controls: bool,
     no_map: bool,
     hull_after: Option<i64>,
+    /// Rammed once this many units along: held there for 10 s at speed, and spun to this heading.
+    rams: Option<(f64, f64)>,
+    held_until: f64,
     digits: RgbImage,
 }
 
@@ -42,7 +45,7 @@ impl Space {
     fn new(at: [f64; 3], yaw: f64) -> Space {
         let forward = pointing(yaw, 0.0);
         Space { now: 0.0, at, attitude: Attitude::rolled(forward, 0.0), toward: forward, speed: 0.0, throttle: false, map: false, keys_seen: 0, path: vec![at],
-                gain: 1.0, dead_controls: false, no_map: false, hull_after: None,
+                gain: 1.0, dead_controls: false, no_map: false, hull_after: None, rams: None, held_until: 0.0,
                 digits: fixtures::image("dashboard/assets/data/system-map/digits.png") }
     }
 
@@ -60,6 +63,14 @@ impl Space {
                 self.attitude = self.attitude.toward([0, 1, 2].map(|i| from[i] * keep + to[i] * take));
             }
             self.speed = (self.speed + if self.throttle { 2.75 * dt } else { -2.75 * dt }).clamp(0.0, 36.0);
+            if let Some((_, yaw)) = self.rams.filter(|(units, _)| (0..3).map(|i| (self.at[i] - self.path[0][i]).powi(2)).sum::<f64>().sqrt() >= *units) {
+                self.toward = pointing(yaw, 0.0);
+                self.attitude = self.attitude.toward(self.toward);
+                (self.rams, self.held_until) = (None, self.now + 10.0);
+            }
+            if self.now < self.held_until {
+                continue;
+            }
             for (axis, part) in self.attitude.forward.into_iter().enumerate() {
                 self.at[axis] += part * self.speed * dt / UNIT;
             }
@@ -209,6 +220,39 @@ fn a_ship_that_starts_upside_down_or_on_its_side_still_arrives() {
     for roll in [90.0, 180.0, 270.0] {
         let level = Space::new([100.0, 0.0, -30.0], -45.0);
         arrives(Space { attitude: Attitude::rolled(level.toward, roll), ..level });
+    }
+}
+
+/// Live 2026-12-24 in Gemino (inc-7b27e532): the first leg rammed a capital ship and spun; its
+/// displacement was taken for the heading and the flight ended steering_failed.
+#[test]
+fn a_ship_that_rams_something_measures_its_heading_anew_and_arrives() {
+    assert!(!straight(837.0, 5.1) && !straight(1322.0, 11.5), "the live legs that were not straight");
+    assert!(straight(266.0, 3.6) && straight(654.0, 8.6) && straight(5374.0, 72.0), "live legs that were");
+    let (_, log) = arrives(Space { rams: Some((8.0, -125.0)), ..Space::new([100.0, 0.0, -10.0], -45.0) });
+    assert!(log.contains("\"rammed\""), "{log}");
+}
+
+/// Off the map 2026-12-24: from where the ship arrives, the way to the Gemino spot leads between the
+/// stations and the capital ship by the beacon, not through them.
+#[test]
+fn the_way_from_the_gemino_beacon_keeps_clear_of_the_stations() {
+    let spot = spot_named("gemino_farm").unwrap();
+    let parked = [(44.3, 67.1), (76.7, 59.0), (56.3, 46.8), (64.5, 79.3), (60.5, 63.2)];
+    for start in [[51.2, 60.4, 1.0], [51.7, 58.1, -1.2], [51.1, 61.7, -1.2]] {
+        let mut at: [f64; 3] = start;
+        for _ in 0..400 {
+            let to = waypoint(at, spot.at, spot.around);
+            let left = (0..3).map(|i| (to[i] - at[i]).powi(2)).sum::<f64>().sqrt();
+            if left < 0.1 {
+                break;
+            }
+            at = [0, 1, 2].map(|i| at[i] + (to[i] - at[i]) * (0.5 / left).min(1.0));
+            for (x, y) in parked {
+                assert!((at[0] - x).hypot(at[1] - y) >= 6.0, "{at:?} is at {x}, {y}");
+            }
+        }
+        assert!(metres_off(at) <= 100.0, "{at:?}");
     }
 }
 
