@@ -130,3 +130,28 @@ Every step has a timeout and a concrete failure cause (auto stop): `jump_out_of_
 - All 47 named sectors are measured from one 2026-11-24 map; X-marked sectors are not. Only the
   Bonamist → Muninn → Hatir route has been flown.
 - The Hel's loadout at Hatir (Auto-mine expects it as before).
+
+## The day (`wingman day`, 2026-12-24)
+
+The user's end goal: "just run it automatically every day, including changing ships, taking new
+missions in Tartalon". The day is switches in a row, run in the dashboard (like the panel's
+Switch), from `dashboard/config/day.json`:
+
+    {"timed": [{"activity": "spectris_farm", "minutes": 45}], "then": "gemino_farm"}
+
+Each timed part switches, then runs its minutes; the next part's switch stops it. The last part
+runs on until stopped. A part that cannot switch ends the day with its cause (the operator
+incidents take it from there); `stop-everything` ends it. `wingman day status` shows the part
+and when it ends. Live 2026-12-24: Spectris 45 min, then the switch to Gemino, the farm running.
+
+Found that day, for what the day should hold:
+
+- **Quests drop out of the list when done.** "DAILY 0/6" in the evening meant six left of the
+  morning's twelve, not a reset. Platforms and Drones (daily and weekly) were done, so a Spectris
+  part gave nothing more that week. A day picked by the open quests needs the list read
+  (Pilot Log > ASSIGNMENTS, below); not built.
+- **Missions are Pilot Log (I) > ASSIGNMENTS**, anywhere: each quest with objectives, rewards
+  and a COMPLETE button once done, and COMPLETE ALL. 47 Tartalon's ring station has no DOCK (flown
+  to right over its hub) and its own card has no Beacon row. What "taking new missions in
+  Tartalon" means is the user's to say; nothing is claimed or taken by Wingman yet.
+- Not scheduled: starting the day by itself each day is standing automation, the user's call.
