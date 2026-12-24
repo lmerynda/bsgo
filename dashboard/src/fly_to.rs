@@ -117,6 +117,10 @@ const UNSURE_LEG_M: f64 = 700.0;
 /// Map units under the climb height that count as there; nearer the spot than this, no climb.
 const CLIMB_SLACK: f64 = 3.0;
 const CLIMB_SKIP: f64 = 15.0;
+/// Degrees the climb rises at, toward the spot. Straight up was the user's way, but a 90-degree
+/// pitch does not steer: live 2026-12-24 in Spectris three climb legs rose 0.7, 4.9 and ~5 units
+/// while going 8-9 units sideways, 57-85 degrees off, and the flight ended steering_failed.
+const CLIMB_PITCH: f64 = 35.0;
 /// Legs this long get the booster too (the user 2026-12-23: "full throttle with booster while we
 /// transition over target distances. Just slow down as we approach").
 const BOOST_M: f64 = 1500.0;
@@ -174,6 +178,17 @@ fn between(a: Heading, b: Heading) -> f64 {
     };
     let (a, b) = (vector(a), vector(b));
     (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).clamp(-1.0, 1.0).acos().to_degrees()
+}
+
+/// The climb's goal: `height`, reached at CLIMB_PITCH on the way toward `spot` (no further than it).
+pub fn climb_goal(at: Position, spot: Position, height: f64) -> Position {
+    let (dx, dy) = (spot[0] - at[0], spot[1] - at[1]);
+    let flat = dx.hypot(dy);
+    let reach = ((height - at[2]).max(0.0) / CLIMB_PITCH.to_radians().tan()).min(flat);
+    if flat == 0.0 {
+        return [at[0], at[1], height];
+    }
+    [at[0] + dx / flat * reach, at[1] + dy / flat * reach, height]
 }
 
 /// Where to fly now: `to`, or beside the first body the straight way there would pass too near.
@@ -385,7 +400,7 @@ impl FlyTo {
     fn state_leg(&mut self, ship: &Arc<Ship>) -> Next {
         let (Some(at), Some(_)) = (self.at, self.heading) else { return Ok(Some("locate".into())) };
         let goal = match self.spot.climb {
-            Some(height) if !self.climbed => [at[0], at[1], height],
+            Some(height) if !self.climbed => climb_goal(at, self.spot.at, height),
             _ => waypoint(at, self.spot.at, self.spot.around),
         };
         let way = minus(goal, at);

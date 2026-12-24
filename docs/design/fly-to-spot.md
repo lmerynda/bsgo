@@ -43,7 +43,9 @@ Another spot is one entry in `fly_to::SPOTS` plus arrive "spot" on its activity
 Flown by the user in the Fenrir, read off the map after each move:
 
 1. From the beacon **straight up to height 49.4** (map 80.7, 18.4, 49.4): "only height is relevant".
-   Spot field `climb`: the first legs aim straight up until the height is within 3 units; skipped when
+   Spot field `climb`: the first legs climb at 35 degrees toward the spot until the height is within 3
+   units (straight up did not steer: live 2026-12-24 three legs rose ~11 units in all, going 8-9 units
+   sideways each, and ended steering_failed); skipped when
    the ship is already within 15 units of the spot.
 2. Toward the only planetoid, to about 4 km from it: **47.7, -7.2, 32.8**, "our exact spot all 3
    coordinates". Full throttle plus one click on the booster (right of the radar) on legs of 1500 m or
