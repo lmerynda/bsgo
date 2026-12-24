@@ -107,7 +107,10 @@ impl Travel {
     fn state_where(&mut self, ship: &Arc<Ship>) -> Result<Option<String>, Exception> {
         let image = ship.capture(30.0)?;
         self.keep(&image, "where");
-        if station::docked(Some(&image), None) {
+        // A read flight speed is space: Spectris' red nebula behind the bottom centre read 0.46-0.5
+        // red like the station's button bar (live 2026-12-24: the jump landed, then ended "docked").
+        let flying = Ship::field(ship.latest().as_deref(), "speed").is_some_and(|speed| speed.is_number());
+        if !flying && station::docked(Some(&image), None) {
             return Ok(self.fail("docked", Vec::new())); // jumps start in space only
         }
         let read = read_sector(&image, None);
