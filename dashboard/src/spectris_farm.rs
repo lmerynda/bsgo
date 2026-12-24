@@ -17,7 +17,8 @@
 //!   end it: nothing else is clicked, since toggled rockets fire at whatever is selected (live
 //!   2026-12-14 in Serpentos, a drone judged down while alive sent the next clicks' rockets into two
 //!   strong NPCs). After `silent_seconds` of quiet the target is given up. HP not
-//!   dropping for `stall_seconds` is noted once; it stays watched (every weapon is on it).
+//!   dropping for `stall_seconds` is noted once; it stays watched (every weapon is on it). One still at
+//!   full HP after `UNHIT_SECONDS` of lit launchers is out of their reach: F off, passed over.
 //!   A drone gets a rocket budget by its maximum HP (`drone_rockets`): the user (2026-12-14), "if
 //!   the drone has 800-900 hp then we need max 15 rockets (3 salvos), then we can switch target; if
 //!   the drone has 1500-1800 then we need 30 rockets (6 salvos)". Rockets fired are counted from the
@@ -68,6 +69,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub const PLATFORM_HP: i64 = 1250;
+/// Seconds of lit launchers with the target still at full HP: out of their reach (rockets fly about
+/// 85 m/s, so 3 km takes 35 s).
+const UNHIT_SECONDS: f64 = 60.0;
 
 pub type MarkersFn = Arc<dyn Fn(&RgbImage, f64, Colour, Option<&mut Map<String, Value>>) -> Vec<Value> + Send + Sync>;
 pub type SquadFn = Arc<dyn Fn(&RgbImage, Option<f64>) -> Map<String, Value> + Send + Sync>;
@@ -190,6 +194,8 @@ pub struct SpectrisFarm {
     marker_ids: u64,
     /// Looks left to read the rocket pool at the start: until one reads.
     pool_looks: u32,
+    /// Ranges of targets the rockets never hit: (metres, passed over until).
+    unreached: Vec<(f64, f64)>,
 }
 
 fn now() -> f64 {
@@ -253,7 +259,7 @@ impl SpectrisFarm {
         core.update(vec![("counts", Value::Object(counts.clone()))]);
         Ok(SpectrisFarm { core, o, colours, hulls: VecDeque::new(), guns: false, auto_repair, restock, ammo: None,
                           slots: BTreeMap::new(), look_id: 0, inspected: VecDeque::new(), passed: Vec::new(), finishing: Vec::new(),
-                          squad_passed: BTreeMap::new(), reset_view: false, target: None, counts, marker_ids: 0, pool_looks: 20 })
+                          squad_passed: BTreeMap::new(), reset_view: false, target: None, counts, marker_ids: 0, pool_looks: 20, unreached: Vec::new() })
     }
 
     /// `counts[key] = value`, live in the result as Python's shared dict is.
@@ -494,6 +500,10 @@ impl SpectrisFarm {
             if let Some(distance) = int(marker.get("distance")).filter(|d| *d >= 1000) {
                 if distance as f64 > self.o.rocket_range {
                     out_of_range.push(marker.clone());
+                    continue;
+                }
+                if self.unreached.iter().any(|(d, until)| *until > at && (distance as f64 - d).abs() <= self.o.pass_metres) {
+                    passed_over.push(marker.clone());
                     continue;
                 }
                 // With platforms first, a strong drone's range can also be a platform's range.
@@ -798,6 +808,20 @@ impl SpectrisFarm {
             && target.best.is_none_or(|best| hp < best) {
             target.best = Some(hp);
             target.drop_at = at;
+        }
+        if let Some(target) = self.target.clone()
+            && target.best.is_some() && target.best == int(Some(&target.max_hp)) && at - target.fired_at > UNHIT_SECONDS {
+            // Live 2026-12-23 in the Fenrir: a platform at 2918 m, past its Hounders' 2805 m, kept every
+            // launcher lit for 12 minutes and never lost a point. F off; it is passed over (a platform
+            // for the run, as it stays put).
+            ship.press("F", Some(&format!("spectris_{}_unreached", target.what)))?;
+            self.guns_off(ship)?;
+            let until = if target.what == "platform" { f64::INFINITY } else { at + self.o.pass_seconds };
+            self.unreached.push((int(Some(&target.distance)).unwrap_or(0) as f64, until));
+            self.add_count("unreached");
+            self.decide("target_unreached", vec![("what", json!(target.what)), ("distance", target.distance.clone())]);
+            self.target = None;
+            return Ok(Some("look".into()));
         }
         self.publish(None, vec![]);
         let stalled = self.target.as_ref().is_some_and(|t| at - t.drop_at > self.o.stall_seconds && !t.stalled);
