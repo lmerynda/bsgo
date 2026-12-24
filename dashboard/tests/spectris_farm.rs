@@ -971,9 +971,24 @@ fn a_pool_that_ran_dry_beside_another_launchers_own_ammo_is_restocked() {
         let reads = reads.clone();
         o.readers.ammo = Arc::new(move |_, _, slots| { reads.lock().unwrap().push(slots.to_vec()); Some(0) });
     }).until(|s| s.buttons.as_ref().is_some_and(|b| b.lock().unwrap().iter().any(|b| b.1 == "right"))));
-    assert_eq!(read.lock().unwrap().first(), Some(&vec![1, 3]), "the dark launchers' pool is read");
+    assert_eq!(read.lock().unwrap()[..3], [vec![1], vec![2], vec![3]], "every launcher's plate is read on its own");
     let buttons: Vec<String> = lock(&scene).buttons.as_ref().unwrap().lock().unwrap().iter().map(|b| b.1.clone()).collect();
     assert_eq!(buttons, ["left", "right"], "the target is clicked, F lights only slot 2, then a dry slot is right-clicked");
+}
+
+#[test]
+fn an_empty_launcher_that_stays_lit_is_restocked_at_the_timed_read() {
+    // Live 2026-12-24 in Gemino: slots 2-7 read 0 under their white outline while slot 1's own
+    // missile stayed dark and unread; the farm fired nothing for 10 minutes.
+    let scene = shared(Scene::new(vec![((1500, 1100), t(719).at(2100).blue())]));
+    let scratch = Scratch::new("spectris");
+    farm(&scratch.0, &scene, run().blue().timeout(3.0).set(|o| {
+        o.pool_check_seconds = 0.0;
+        o.readers.ammo = Arc::new(|_, _, slots| if slots == [2] { Some(0) } else { Some(1443) });
+    }).until(|s| s.buttons.as_ref().is_some_and(|b| b.lock().unwrap().iter().any(|b| b.1 == "right"))));
+    let buttons: Vec<String> = lock(&scene).buttons.as_ref().unwrap().lock().unwrap().iter().map(|b| b.1.clone()).collect();
+    assert_eq!(buttons, ["left", "right"], "F lights every slot, yet the empty one is read and right-clicked");
+    assert!(journal(&scratch.0).contains("\"slot\": 2"), "the lowest plate, slot 2's, is the pool that counts");
 }
 
 #[test]

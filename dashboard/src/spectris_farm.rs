@@ -43,10 +43,11 @@
 //! it rested while a 580-HP Elite Viper shot it to half). Repair: the shared auto-repair, when on.
 //! Ammo: read at the first looks until it reads (a low pool is topped up before the first target), then only
 //! when F leaves a rocket slot dark (the user 2026-12-14: "we should NOT be checking
-//! the count of ammo before every single shot"). Then the dark slots' pool is read off their plates;
-//! below `restock_below` the shared ammo restock buys a batch for the last dark slot, when on, and a
-//! pool that reads 0 with no launcher lit ends the run. Not only when every slot is dark: launchers
-//! can have pools of their own, and one still lit hid an empty one for 48 minutes (live 2026-12-23).
+//! the count of ammo before every single shot"), or `pool_check_seconds` after the last read. Then
+//! every rocket slot's plate is read on its own; the lowest reading below `restock_below` has the
+//! shared ammo restock buy a batch for that slot, when on, and a pool that reads 0 with no launcher
+//! lit ends the run. Launchers can have pools of their own, and one still lit hid an empty one for
+//! 48 minutes (live 2026-12-23); an empty launcher can also stay lit (live 2026-12-24).
 //!
 //! Deviations: the readers Python's tests patched (hostile_markers, slot_states,
 //! read_squad_targets, rocket_ammo) are fields of `Readers`, the real ones by default; markers are
@@ -136,6 +137,8 @@ pub struct SpectrisFarmOptions {
     pub gun_slots: Vec<u8>,
     pub restock_enabled: Switch,
     pub restock_below: i64,
+    /// Seconds between plate reads while every rocket slot lights: a lit launcher can be empty.
+    pub pool_check_seconds: f64,
     pub restock_batch: i64,
     pub readers: Readers,
     pub hud_lost_seconds: f64,
@@ -149,7 +152,7 @@ impl Default for SpectrisFarmOptions {
             poll: 2.0, stall_seconds: 120.0, settle: 0.4, follow: 40.0, rocket_range: crate::loadout::FARM_RANGE, hull_rest: 0.8,
             misclick: 200, pass_seconds: 30.0, pass_metres: 20.0, prey: "yellow".into(), hit: 20.0, hit_window: 8.0,
             repair_at: 1000.0, repair_wait: 60.0, repair_enabled: Arc::new(|| true), rocket_slots: (1..=8).collect(),
-            gun_slots: Vec::new(), restock_enabled: Arc::new(|| true), restock_below: 300, restock_batch: 2000,
+            gun_slots: Vec::new(), restock_enabled: Arc::new(|| true), restock_below: 300, restock_batch: 2000, pool_check_seconds: 120.0,
             readers: Readers::default(), hud_lost_seconds: crate::ship::HUD_LOST_SECONDS,
         }
     }
@@ -192,6 +195,8 @@ pub struct SpectrisFarm {
     pub target: Option<Target>,
     counts: Map<String, Value>,
     marker_ids: u64,
+    /// When the plates were last read.
+    pool_read_at: f64,
     /// Looks left to read the rocket pool at the start: until one reads.
     pool_looks: u32,
     /// Ranges of targets the rockets never hit: (metres, passed over until).
@@ -259,7 +264,7 @@ impl SpectrisFarm {
         core.update(vec![("counts", Value::Object(counts.clone()))]);
         Ok(SpectrisFarm { core, o, colours, hulls: VecDeque::new(), guns: false, auto_repair, restock, ammo: None,
                           slots: BTreeMap::new(), look_id: 0, inspected: VecDeque::new(), passed: Vec::new(), finishing: Vec::new(),
-                          squad_passed: BTreeMap::new(), reset_view: false, target: None, counts, marker_ids: 0, pool_looks: 20, unreached: Vec::new() })
+                          squad_passed: BTreeMap::new(), reset_view: false, target: None, counts, marker_ids: 0, pool_read_at: now(), pool_looks: 20, unreached: Vec::new() })
     }
 
     /// `counts[key] = value`, live in the result as Python's shared dict is.
@@ -715,13 +720,22 @@ impl SpectrisFarm {
             (image, scale) = self.view(ship)?;
         }
         let dark = self.dark_rocket_slots();
-        if !dark.is_empty() {
-            // A launcher F left dark: now its pool is worth a read. Launchers can have pools of their
-            // own (live 2026-12-23, the Fenrir: Heavy Warheads in 1 and 3, another missile in 2), so a
-            // pool can run dry while another launcher still lights.
-            self.ammo = (self.o.readers.ammo)(&image, scale, &dark);
-            self.decide("rockets_silent", vec![("ammo", json!(self.ammo)), ("slots", json!(dark))]);
-            if let Some(&slot) = dark.last()
+        if !dark.is_empty() || now() - self.pool_read_at >= self.o.pool_check_seconds {
+            // A launcher F left dark, or a while since the last read: now the pools are worth a read.
+            // Launchers can have pools of their own (live 2026-12-23, the Fenrir: Heavy Warheads in 1
+            // and 3, another missile in 2), so a pool can run dry while another launcher still lights.
+            // And an empty launcher can stay lit (live 2026-12-24 in Gemino: slots 2-7 read 0 under
+            // their white outline while slot 1's own missile stayed dark and unread; the farm fired
+            // nothing for 10 minutes). So every rocket slot's plate is read on its own and the
+            // lowest reading is the pool that counts.
+            self.pool_read_at = now();
+            let low = self.o.rocket_slots.iter()
+                .filter_map(|&slot| (self.o.readers.ammo)(&image, scale, &[slot]).map(|ammo| (slot, ammo)))
+                .min_by_key(|&(_, ammo)| ammo);
+            self.ammo = low.map(|(_, ammo)| ammo);
+            self.decide("pool_read", vec![("ammo", json!(self.ammo)), ("slot", json!(low.map(|(slot, _)| slot))),
+                                          ("dark", json!(dark))]);
+            if let Some((slot, _)) = low
                 && slot != 0 && self.restock(ship, scale, slot)? {
                 let count = self.restock.count as i64;
                 self.set_count("restocks", count);
