@@ -81,7 +81,9 @@ pub const SPOTS: &[(&str, Spot)] = &[
         climb: None,
         face: [74.3, -12.2, 0.0],
         nose_down: false,
-        around: &[],
+        // That planetoid. Live 2026-12-24, arriving from Calibaan at 100.9, 35.1, the straight leg
+        // passed 13.6 units from its centre, rammed it and slid off to 148.4, 11.8.
+        around: &[(74.3, -12.2, 14.0)],
     }),
 ];
 

@@ -256,6 +256,27 @@ fn the_way_from_the_gemino_beacon_keeps_clear_of_the_stations() {
     }
 }
 
+/// Live 2026-12-24 in Hatir, arriving from Calibaan: the straight leg to the mining spot rammed the
+/// planetoid the farm faces. From the places the map read, the way keeps clear of it.
+#[test]
+fn the_way_to_the_hatir_spot_keeps_clear_of_the_planetoid() {
+    let spot = spot_named("hatir_mining").unwrap();
+    for start in [[100.9, 35.1, 13.2], [97.9, 25.3, 11.9], [145.5, 6.9, 34.2]] {
+        let mut at: [f64; 3] = start;
+        for _ in 0..600 {
+            let to = waypoint(at, spot.at, spot.around);
+            let left = (0..3).map(|i| (to[i] - at[i]).powi(2)).sum::<f64>().sqrt();
+            if left < 0.1 {
+                break;
+            }
+            at = [0, 1, 2].map(|i| at[i] + (to[i] - at[i]) * (0.5 / left).min(1.0));
+            assert!((at[0] - 74.3).hypot(at[1] + 12.2) >= 14.0, "{at:?} from {start:?} is at the planetoid");
+        }
+        let off = (0..3).map(|i| (at[i] - spot.at[i]).powi(2)).sum::<f64>().sqrt();
+        assert!(off < 1.0, "{at:?} from {start:?}");
+    }
+}
+
 /// Live 2026-12-24 in Spectris, the two flights that ended steering_failed: from the first heading,
 /// each leg's turns (degrees right, up) and where the map showed the ship went (yaw, pitch).
 #[test]
