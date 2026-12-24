@@ -2399,9 +2399,10 @@ impl Mining {
     /// `transit_range`), at cruise speed, and mine on there; tried before a beacon
     /// jump. Live in Hatir, the beacon sat in open space 7 km from the belt, and a dry field beside
     /// scanned rocks 1.5-2.5 km off jumped there. Not twice without a rock between. `within`: only
-    /// wanted rocks this near (a slight move), no unscanned ones.
+    /// wanted rocks this near (a slight move), no unscanned ones. Never in place: live 2026-12-24
+    /// the fresh-scan transit set off 3.7 km from the user's Hatir spot.
     fn transit(&mut self, within: Option<f64>) -> R<bool> {
-        if self.l.transit_range == 0.0 || self.transits != 0 && self.total_mined() == self.transited_with {
+        if self.l.in_place || self.l.transit_range == 0.0 || self.transits != 0 && self.total_mined() == self.transited_with {
             return Ok(false);
         }
         // Wanted rocks this view showed scanned go first (live in Hatir: three Tylium rocks at 2.6 km
