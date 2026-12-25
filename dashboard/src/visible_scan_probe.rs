@@ -289,6 +289,9 @@ pub const UNCHANGED_AFTER: f64 = 0.7;
 /// the click, capture and reading included, so the game itself selects sooner.
 pub const BLIND_Z_AFTER: f64 = 0.3;
 
+/// Fresh frames a blind pass reads for new rocks before it ends with none left to click.
+pub const BLIND_DRY_LOOKS: u32 = 3;
+
 impl VisibleScanOptions {
     pub fn new(profile: &str, expected_window_id: &str, frame_size: (u32, u32), expected_scene: Option<Value>) -> Self {
         VisibleScanOptions {
@@ -630,14 +633,23 @@ where S: Source + 'static, F: FnOnce() -> Result<S, Exception>, R: FnOnce() -> R
         let mut selected = scene.marker.filter(|_| scene.scan_state != "scanned").map(|b| Point {
             x: round_int((b.0 + b.2) as f64 / 2.0), y: round_int((b.1 + b.3) as f64 / 2.0), unit: 1.0, selected: true });
         let mut misses = 0u32;
+        let mut dry_looks = 0u32;
         while attempted.len() < 32 && monotonic() < overall {
             let candidate = match selected.take() {
                 Some(point) => point,
                 None => match next_candidate_default(&scene.candidates, &attempted, &far, &shunned) {
                     Some(point) => point,
+                    None if o.blind_z_after.is_some() && dry_looks < BLIND_DRY_LOOKS => {
+                        // Rock proposals differ frame to frame: live 2026-12-25 a new pass 2 s
+                        // later found 1-5 more rocks in the same view, 18 passes in 85 s.
+                        dry_looks += 1;
+                        (snapshot, scene) = run.next_image(monotonic() + 3.0, &end_reason)?;
+                        continue;
+                    }
                     None => break,
                 },
             };
+            dry_looks = 0;
             run.shared().candidate = Some(candidate.clone());
             attempted.push(candidate.clone());
             let mut row = Map::new();

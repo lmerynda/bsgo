@@ -449,24 +449,14 @@ fn pass_outcome(points: &[(i64, i64)], scans: i64) -> serde_json::Map<String, se
 }
 
 #[test]
-fn blind_scan_passes_leave_every_point_clicked_in_the_view_until_a_pass_sends_no_z() {
+fn scan_field_passes_leave_every_point_clicked_in_the_view_until_a_pass_sends_no_z() {
     let mut clicked = std::collections::VecDeque::new();
     for pass in 0..5 {
-        remember_clicks(&mut clicked, &pass_outcome(&[(100 + pass, 200), (-5, 2160)], 2), true);
+        remember_clicks(&mut clicked, &pass_outcome(&[(100 + pass, 200), (-5, 2160)], 2));
     }
     let points: Vec<(i64, i64)> = clicked.iter().flatten().copied().collect();
-    assert_eq!(points.len(), 10, "five blind passes in one view: all ten clicked points are left alone");
+    assert_eq!(points.len(), 10, "five passes in one view: all ten clicked points are left alone");
     assert!(points.contains(&(100, 200)), "the first pass's point is still skipped after five passes");
-    remember_clicks(&mut clicked, &pass_outcome(&[], 0), true);
+    remember_clicks(&mut clicked, &pass_outcome(&[], 0));
     assert!(clicked.is_empty(), "a pass with no Z means the run turns or moves: the new view starts clean");
-}
-
-#[test]
-fn verified_scan_passes_leave_only_the_last_three_passes_points() {
-    let mut clicked = std::collections::VecDeque::new();
-    for pass in 0..5 {
-        remember_clicks(&mut clicked, &pass_outcome(&[(pass, pass)], 0), false);
-    }
-    let points: Vec<(i64, i64)> = clicked.iter().flatten().copied().collect();
-    assert_eq!(points, vec![(2, 2), (3, 3), (4, 4)], "a verified miss may be retried once SKIP_PASSES passes went by");
 }
