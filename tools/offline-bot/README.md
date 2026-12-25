@@ -557,7 +557,8 @@ sector's outpost, then starts the activity or says to fly to the farm spot and p
 each activity flies is set in `dashboard/config/activity-ships.json`, read at every switch. The
 ship change is its own routine (`wingman start ship_change --ship Hel|Jormung|Nidhogg|Fenrir`, ship_change.rs):
 beside the outpost it clicks the long red name labels until DOCK shows; otherwise it first jumps to
-the own sector's beacon (galaxy map, 0 Tylium) and does that there; DOCK; Hangar (only while shut:
+the own sector's beacon (galaxy map, 0 Tylium), waits until the landing banner is gone (it takes
+the first click) and does that there; DOCK; Hangar (only while shut:
 it is a toggle); each thumbnail until the name atop its description matches the learnt crop
 (data/ship-names); COMMAND, Ok; UNDOCK until the flight HUD's hull reads. Each step that fails
 ends it as an auto stop with its cause (beacon_jump_failed, no_beacon_row, dock_not_offered, hangar_not_opened,

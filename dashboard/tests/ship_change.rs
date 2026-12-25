@@ -44,10 +44,13 @@ struct Game {
     map: RgbImage,
     card: RgbImage,
     blank: RgbImage,
+    banner: RgbImage,
     slots: Vec<(i64, i64)>,
     slot_frames: BTreeMap<usize, &'static str>,
     /// DOCK clicks the game does not take before one docks.
     dock_ignored: usize,
+    /// Captures the landing banner still shows for after the jump; it takes any click for itself.
+    landing: usize,
     /// The hangar draws no COMMAND the reader knows.
     command_hidden: bool,
 }
@@ -58,11 +61,14 @@ impl Game {
         let mut card = map.clone();
         bsgo::pil::paste(&mut card, &map_image("bonamist-card-2560-at-1400-650"), 1400, 650);
         let blank = RgbImage::new(2560, 1440);
+        let mut landing = RgbImage::new(3840, 2160);
+        bsgo::pil::paste(&mut landing, &fixtures::image("dashboard/assets/data/station/entering-banner-3840-at-1300-420.png"), 1300, 420);
+        let banner = image::imageops::resize(&landing, 2560, 1440, image::imageops::FilterType::Triangle);
         let slots = station::slots().iter().map(|slot| station::point(&blank, *slot, Anchor::Centre, None)).collect();
         Game { state: start.into(), slot: hangar_open.then_some(14), commanded: None, captures: 0, jumped_at: 0, clicks: Vec::new(),
-               keys_seen: 0, flying, map, card, blank, slots,
+               keys_seen: 0, flying, map, card, blank, banner, slots,
                slot_frames: BTreeMap::from([(0, "slot-00-raider"), (7, "slot-07-advanced-spectre"), (11, "slot-11-advanced-hel"),
-                                            (12, "slot-12-advanced-jormung")]), dock_ignored: 0, command_hidden: false }
+                                            (12, "slot-12-advanced-jormung")]), dock_ignored: 0, landing: 0, command_hidden: false }
     }
 
     fn at(&self, place: (i64, i64), anchor: Anchor) -> (i64, i64) {
@@ -77,6 +83,7 @@ impl Game {
                 self.state = "jumping".into();
                 self.jumped_at = self.captures;
             }
+            "arrival" if self.landing > 0 => self.landing = 0, // "perform any action to enter": the click is gone
             "arrival" if near(point, (1771, 614), 30) => self.state = "selected".into(), // the outpost's name: DOCK shows
             "selected" if near(point, self.at(station::DOCK, Anchor::Top), 30) && self.dock_ignored > 0 => self.dock_ignored -= 1,
             "selected" if near(point, self.at(station::DOCK, Anchor::Top), 30) => self.state = "docked".into(),
@@ -128,6 +135,10 @@ impl Game {
             "flight" => load("flight-start"),
             "map" => self.map.clone(),
             "card" => self.card.clone(),
+            "arrival" if self.landing > 0 => {
+                self.landing -= 1;
+                self.banner.clone()
+            }
             "arrival" => load("arrival"),
             "selected" => load("outpost-selected"),
             "docked" | "confirm" | "commanded" => load("docked"),
@@ -265,6 +276,22 @@ fn a_sector_card_without_a_beacon_row_ends_with_its_own_cause() {
     assert_eq!(result["reason"], "no_beacon_row");
     assert_eq!(result["steps"], serde_json::json!([]));
     assert_eq!(game.lock().unwrap().state, "flight", "the map is closed again");
+}
+
+/// Live 2026-12-25 in Exrun: the click on the outpost's name was sent under the landing banner, which
+/// took it, and the run ended dock_not_offered.
+#[test]
+fn nothing_is_clicked_under_the_landing_banner() {
+    let scratch = Scratch::new("ship-change");
+    let mut game = Game::new("flight", false, 7147);
+    game.landing = 3;
+    let game = Arc::new(Mutex::new(game));
+    let result = run_change(&scratch.0, &game, "Hel");
+    let kinds = kinds(&result);
+    assert_eq!(result["reason"], "ship_changed", "{kinds:?}");
+    let game = game.lock().unwrap();
+    let arrival: Vec<_> = game.clicks.iter().filter(|(state, _)| state == "arrival").collect();
+    assert_eq!(arrival.len(), 1, "one click, on the outpost's name, once the banner is gone: {arrival:?}");
 }
 
 /// Live 2026-12-24 at Gemino: the first DOCK click, 0.3 s after the button showed, was not taken.

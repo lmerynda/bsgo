@@ -27,7 +27,6 @@ use crate::galaxy_map::{beacon_point, card_shown, map_shown, sector_point};
 use crate::program::{Core, Program, RunOptions, run_program};
 use crate::pyjson::{round_int, round_to};
 use crate::ship::Ship;
-use crate::spectris_vision::{Colour, all_labels};
 use crate::station::{self, Anchor, Point};
 use image::RgbImage;
 use serde_json::{Map, Value, json};
@@ -54,7 +53,7 @@ pub fn real_clock() -> Clock {
 /// Looks (one a second) after which DOCK, still offered, is clicked again.
 const DOCK_AGAIN_LOOKS: usize = 5;
 
-/// The longest wait, after undocking, for the sector-entry banner to go.
+/// The longest wait, after undocking or a beacon jump, for the sector-entry banner to go.
 const ENTRY_SECONDS: f64 = 15.0;
 
 pub struct ShipChangeOptions {
@@ -63,8 +62,6 @@ pub struct ShipChangeOptions {
     pub dock_seconds: f64,
     pub undock_seconds: f64,
     pub settle: f64,
-    /// m: the beacon jump lands ~450 m from the outpost.
-    pub outpost_range: i64,
     pub slots: Option<Vec<Point>>,
     pub names: PathBuf,
     pub sleep: Sleep,
@@ -73,7 +70,7 @@ pub struct ShipChangeOptions {
 
 impl Default for ShipChangeOptions {
     fn default() -> Self {
-        ShipChangeOptions { undock: true, jump_seconds: 150.0, dock_seconds: 30.0, undock_seconds: 75.0, settle: 1.5, outpost_range: 1500,
+        ShipChangeOptions { undock: true, jump_seconds: 150.0, dock_seconds: 30.0, undock_seconds: 75.0, settle: 1.5,
                             slots: None, names: station::names(), sleep: real_sleep(), clock: real_clock() }
     }
 }
@@ -219,11 +216,28 @@ impl ShipChange {
             let image = ship.capture(30.0)?;
             if station::dock_offered(Some(&image), None) || crate::sector::entering_banner(&image) {
                 self.keep(&image, "arrived");
+                // Live 2026-12-25 in Exrun: the first click, on the outpost's name, was sent under the
+                // banner and only entered the sector; the outpost stayed unselected (dock_not_offered).
+                self.wait_entered(ship, &image)?;
                 break;
             }
         }
         self.done("beacon_jump");
         Ok(Some("dock".into()))
+    }
+
+    /// The ship enters a sector 10 s after a jump or an undocking, under its banner, which takes the
+    /// first click or key for itself: wait until it is gone.
+    fn wait_entered(&self, ship: &Arc<Ship>, image: &RgbImage) -> Result<(), Exception> {
+        let entered_by = self.clock() + ENTRY_SECONDS;
+        let mut entering = crate::sector::entering_banner(image);
+        while entering && self.clock() < entered_by && !ship.canceled() {
+            self.publish(Some("entering_sector"), Vec::new());
+            self.sleep(1.0);
+            entering = crate::sector::entering_banner(&ship.capture(30.0)?);
+        }
+        self.decide("entered", vec![("banner_left", json!(!entering))]);
+        Ok(())
     }
 
     fn close_map(&self, ship: &Arc<Ship>) -> Result<bool, Exception> {
@@ -237,14 +251,11 @@ impl ShipChange {
         Err(Exception::runtime("galaxy_map_left_open"))
     }
 
-    /// DOCK shows once the outpost is selected (live: a click on its label). Friendly (red)
-    /// labels nearest first, within `outpost_range`, until DOCK shows: the frame, or None.
+    /// DOCK shows once the outpost is selected, by a click on its name (one on its distance label
+    /// selects nothing). Friendly (red) names, widest first, until DOCK shows: the frame, or None.
     fn select_outpost(&mut self, ship: &Arc<Ship>, image: &RgbImage) -> Result<Option<RgbImage>, Exception> {
         let scale = ship.scale(ship.latest().as_deref()).filter(|s| *s != 0.0).unwrap_or(1.0);
-        // Names first (a click on the outpost's name selects it), then near distance labels.
-        let mut points: Vec<Point> = station::friendly_names(image, scale).into_iter().take(6).collect();
-        points.extend(all_labels(image, scale, Colour::Red, None).iter()
-            .filter(|label| label.distance <= self.options.outpost_range).map(|label| (label.x, label.y)).take(3));
+        let points: Vec<Point> = station::friendly_names(image, scale).into_iter().take(6).collect();
         let mut tried = Vec::new();
         for (x, y) in points {
             if ship.canceled() {
@@ -438,16 +449,9 @@ impl ShipChange {
                 if !in_space {
                     return Ok(self.fail("undock_unconfirmed", Vec::new()));
                 }
-                // The ship enters the sector 10 s after undocking, under its banner. Live 2026-12-25 in
-                // Gemino, scans sent under it counted 2 of 48 Z; after it, 14 of 47 on the same field.
-                let entered_by = self.clock() + ENTRY_SECONDS;
-                let mut entering = crate::sector::entering_banner(&undocked);
-                while entering && self.clock() < entered_by && !ship.canceled() {
-                    self.publish(Some("entering_sector"), Vec::new());
-                    self.sleep(1.0);
-                    entering = crate::sector::entering_banner(&ship.capture(30.0)?);
-                }
-                self.decide("entered", vec![("banner_left", json!(!entering))]);
+                // Live 2026-12-25 in Gemino, scans sent under the banner counted 2 of 48 Z; after it,
+                // 14 of 47 on the same field.
+                self.wait_entered(ship, &undocked)?;
                 // Another ship's hull: the change did not happen, whatever the hangar read said (live
                 // 2026-12-24: the Fenrir undocked, 4719, and the run ended ship_changed to the Hel).
                 let hull_max = Ship::field(snapshot.as_deref(), "hull_max").and_then(|hull| hull.as_f64());
