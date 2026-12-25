@@ -148,7 +148,7 @@ impl SceneRecognizer<Pixel> for SceneReader {
         let fill = if sample.view_changed { 255 } else { (sample.sequence * self.reader.drift).min(255) as u8 };
         let scene = Scene {
             candidates: self.reader.candidates.clone().unwrap_or_else(|| vec![Point::new(500, 500)]),
-            dialog: false, fingerprint: Some(vec![fill; 14400]),
+            dialog: bsgo::dialogs::Dialog::Closed, fingerprint: Some(vec![fill; 14400]),
             marker: (sample.clicked && !sample.marker_hidden).then_some((475 + shift, 475 + shift, 525 + shift, 525 + shift)),
             scan_state: if sample.scanned { "scanned" } else { "unknown" }.into(),
             resource: sample.scanned.then(|| "Water".to_string()),
@@ -541,7 +541,7 @@ fn equally_far_proposals_go_in_their_given_order() {
 
 #[test]
 fn nearness_is_measured_in_native_pixels() {
-    let scene = Scene { candidates: vec![], dialog: false, fingerprint: None, marker: Some((1724, 1121, 1797, 1178)),
+    let scene = Scene { candidates: vec![], dialog: bsgo::dialogs::Dialog::Closed, fingerprint: None, marker: Some((1724, 1121, 1797, 1178)),
                         scan_state: "unknown".into(), resource: None };
     let centre = Point { x: 1760, y: 1150, unit: 1.5, selected: false };
     assert!(marker_matches(&scene, &mut Point { x: 1760 + 85, ..centre.clone() }, false));

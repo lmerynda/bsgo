@@ -7,6 +7,10 @@
 //! screen, its buttons a dark red ((116, 37, 37)) row under it. Flight views there spread 27-37.
 //! Places are HUD units from the screen's centre (pixels / HUD factor; measured at 0.8678).
 //!
+//! Live in Gemino (2026-12-25, 4K): a blind scan's Z on a player's stationary mining ship opened
+//! "CALL MINING SHIP - Stationary mining ship connect call successful. Continue operation? COST:
+//! 100.0" with Cancel / Order in the same places; a click on Order pays. It closed by itself.
+//!
 //! The game's exit prompt, "ARE YOU SURE YOU WANT TO EXIT THE GAME? YES / NO", is a smaller box
 //! near the top: its inside a flat dark red ((13, 1, 1)) above the text and under the buttons.
 //! Live it came up twice in a night (Escape from a phone over RustDesk, it seems) and the game
@@ -21,8 +25,9 @@ pub type HudBox = (i64, i64, i64, i64);
 
 pub const BODY: HudBox = (-346, 0, 346, 75); // the message area
 pub const BUTTONS: [HudBox; 2] = [(-12, 109, 127, 144), (196, 109, 334, 144)]; // No, Yes
-pub const FLAT: f64 = 4.; // the body's spread: 0 live on the dialog
-pub const DARK: f64 = 40.; // its mean brightness: 15 live
+/// The share of the body in the panel's flat dark grey: 0.96 live on the mining-ship dialog, whose
+/// COST line sits in the body; at most 0.03 on 13 flight frames (2026-12-25, Gemino at 4K).
+pub const PANEL_SHARE: f64 = 0.6;
 pub const RED: f64 = 0.5; // share of a button box in its red
 pub const EXIT_BANDS: [HudBox; 2] = [(-184, -574, 184, -565), (-184, -463, 184, -454)]; // flat dark red inside the exit prompt
 
@@ -67,6 +72,29 @@ pub fn exit_prompt(rgb: &RgbImage, scale: f64) -> bool {
     true
 }
 
+/// The game dialog up, if any. `TwoButton.no` is the centre of its left button, the answer that
+/// takes nothing: No to a squadron invitation, Cancel to calling a mining ship.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Dialog {
+    Closed,
+    TwoButton { no: (i64, i64) },
+    /// Its YES quits the game: never clicked.
+    ExitPrompt,
+}
+
+pub fn dialog(image: Option<&RgbImage>, scale: Option<f64>) -> Dialog {
+    let Some(rgb) = image else { return Dialog::Closed };
+    let s = scale.filter(|&s| s != 0.0).unwrap_or(rgb.height() as f64 / 1665.0);
+    if exit_prompt(rgb, s) {
+        return Dialog::ExitPrompt;
+    }
+    if !dialog_shown(image, scale) {
+        return Dialog::Closed;
+    }
+    let (x0, y0, x1, y1) = region(rgb, s, BUTTONS[0]);
+    Dialog::TwoButton { no: (((x0 + x1) / 2) as i64, ((y0 + y1) / 2) as i64) }
+}
+
 /// Whether a two-button game dialog (an invitation, the exit prompt) is up.
 pub fn dialog_shown(image: Option<&RgbImage>, scale: Option<f64>) -> bool {
     let Some(rgb) = image else { return false };
@@ -78,8 +106,14 @@ pub fn dialog_shown(image: Option<&RgbImage>, scale: Option<f64>) -> bool {
     if body.0 == body.2 || body.1 == body.3 {
         return false;
     }
-    let all = values(rgb, body, None);
-    if np::std(&all) > FLAT || np::mean(&all) > DARK {
+    // The panel is a flat grey near (15, 15, 15); a line of text in it (live 2026-12-25, "CALL MINING
+    // SHIP ... COST: 100.0", Cancel / Order) took the whole body's spread past any flat limit.
+    let (x0, y0, x1, y1) = body;
+    let panel = (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y))).filter(|&(x, y)| {
+        let p = rgb.get_pixel(x as u32, y as u32).0;
+        p.iter().all(|v| (10..=20).contains(v)) && p.iter().max().unwrap() - p.iter().min().unwrap() <= 3
+    }).count();
+    if (panel as f64) < PANEL_SHARE * ((x1 - x0) * (y1 - y0)) as f64 {
         return false;
     }
     let red = |hud_box: HudBox| {

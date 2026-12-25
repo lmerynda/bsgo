@@ -8,7 +8,7 @@
 //! dispatcher thread) live in one mutex.
 
 use crate::diagnostics::{DiagnosticRun, Settings, write_json};
-use crate::dialogs::dialog_shown;
+use crate::dialogs::{Dialog, dialog};
 use crate::exception::Exception;
 use crate::execution_status::Update;
 use crate::hud_reader::Box4;
@@ -49,7 +49,7 @@ impl Point {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scene {
     pub candidates: Vec<Point>,
-    pub dialog: bool,
+    pub dialog: Dialog,
     pub fingerprint: Option<Vec<u8>>,
     pub marker: Option<Box4>,
     pub scan_state: String,
@@ -223,7 +223,7 @@ impl<T: Sample> SceneRecognizer<T> for VisibleSceneRecognizer<T> {
                 (box_, classification)
             }
         };
-        let scene = Scene { candidates: proposals.1, dialog: dialog_shown(Some(&image), lanes.scale), fingerprint: proposals.0,
+        let scene = Scene { candidates: proposals.1, dialog: dialog(Some(&image), lanes.scale), fingerprint: proposals.0,
             marker, scan_state: classification.as_ref().map_or("unknown", |c| c.scan_state).into(),
             resource: classification.and_then(|c| c.resource).map(str::to_string) };
         drop(lanes);
@@ -333,6 +333,8 @@ struct Shared {
     context: Option<ObservationContext>,
     fingerprint: Option<Vec<u8>>,
     candidate: Option<Point>,
+    /// A dialog's No / Cancel the pass may click.
+    dismiss: Option<(i64, i64)>,
     pin: Option<Reading>,
     request_at: Option<f64>,
 }
@@ -476,6 +478,10 @@ impl<T> Pass<T> {
                 s.window_id == self.expected_window_id && s.frame_size == self.frame_size && s.layout == self.layout);
         }
         let Ok(scene) = self.current(snapshot.as_deref()) else { return false };
+        let dismiss = self.shared().dismiss;
+        if record.kind == "mouse_click" && let Some(no) = dismiss {
+            return record.x == Some(no.0) && record.y == Some(no.1) && scene.dialog == (Dialog::TwoButton { no });
+        }
         let Some(mut candidate) = candidate else { return false };
         if record.kind == "mouse_click" {
             return record.x == Some(candidate.x) && record.y == Some(candidate.y)
@@ -634,6 +640,7 @@ where S: Source + 'static, F: FnOnce() -> Result<S, Exception>, R: FnOnce() -> R
             x: round_int((b.0 + b.2) as f64 / 2.0), y: round_int((b.1 + b.3) as f64 / 2.0), unit: 1.0, selected: true });
         let mut misses = 0u32;
         let mut dry_looks = 0u32;
+        let mut dismissed = 0u32;
         while attempted.len() < 32 && monotonic() < overall {
             let candidate = match selected.take() {
                 Some(point) => point,
@@ -669,7 +676,31 @@ where S: Source + 'static, F: FnOnce() -> Result<S, Exception>, R: FnOnce() -> R
                 (snapshot, scene) = run.next_image(monotonic() + 3.0, &end_reason)?;
                 continue;
             }
-            if scene.dialog {
+            if let Dialog::TwoButton { no } = scene.dialog && o.blind_z_after.is_some() && dismissed < 3 {
+                // Blind Z on a rock already scanned offers a mining ship for it (live 2026-12-25:
+                // "CALL MINING SHIP ... COST: 100.0", Cancel / Order) and no scan counts while it
+                // is up: answer Cancel, the left button, and go on. Never Order, never the exit prompt.
+                rows.pop();
+                attempted.pop();
+                dismissed += 1;
+                {
+                    let mut shared = run.shared();
+                    shared.dismiss = Some(no);
+                    shared.request_at = Some(monotonic());
+                }
+                let click = backend.click_mouse(no.0, no.1, "left", &context("dialog_no"))
+                    .map_err(|e| Halt::Error(e.message().to_string()))?;
+                let answered = delivered(&[click], monotonic() + 2.0);
+                run.shared().dismiss = None;
+                match answered {
+                    Ok(_) | Err(Halt::ClickWithheld) => count(&mut progress, "dialogs_dismissed"),
+                    Err(other) => return Err(other),
+                }
+                publish("selecting", &progress, &rows);
+                (snapshot, scene) = run.next_image(monotonic() + 3.0, &end_reason)?;
+                continue;
+            }
+            if scene.dialog != Dialog::Closed {
                 // A game dialog (live: a squadron invitation) answers to clicks: never click into it.
                 rows.pop();
                 result.insert("state".into(), json!("recorded"));
