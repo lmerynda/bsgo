@@ -175,3 +175,18 @@ Found that day, for what the day should hold:
   maintain planetoid to the left side while outpost is behind you." So in 227 Gemino the scan run
   starts at the Cylon outpost and heads away from it, the outpost behind the ship and the planetoid
   on its left, and keeps that line as it moves.
+- **Scan Field presses Z after every click without checking the selection** (the user,
+  2026-12-25: "There is no penalty for hitting scan if the target is not valid. In general the
+  approach should be to follow process and catch errors to rectify them or restart the whole
+  procedure instead of verifying every single thing."). Measured that night on one Gemino field
+  reset by dock/undock: 18 scans in 85 s blind against 15 in 134 s verified.
+- **Game rules found while scanning blind** (live 2026-12-25, Gemino):
+  - Z on an asteroid that is already scanned opens "CALL MINING SHIP ... COST: 100.0" with Cancel
+    and Order; no scan counts while it is up. The scan pass answers Cancel, never Order.
+  - Scans sent under the 10 s "Perform any action to enter the sector" banner after undocking do
+    not count; the undock waits for it to go.
+  - Dock/undock reset the field once and then not on four repeats within 40 minutes: the weekly
+    counter, not the reset, says whether a field is fresh.
+- Open: the scan line's direction on the map. Three fly_to arrivals by the Gemino outpost showed
+  views that do not match the facing fly_to reported, so the line (outpost behind, planetoid on the
+  left) waits for the user to confirm it on screen.
