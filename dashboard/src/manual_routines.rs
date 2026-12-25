@@ -584,6 +584,9 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
             if crate::manual_assist::truthy(args.assessment.get("max_hp")) {
                 farm.drone_max_hp = whole(&args.assessment["max_hp"], "max_hp")?;
             }
+            if let Some(slots) = args.assessment.get("farm_set_slots").and_then(Value::as_array) {
+                farm.farm_set_slots = slots.iter().filter_map(Value::as_u64).map(|n| n as u8).collect();
+            }
             if args.assessment.get("one_at_a_time") == Some(&json!(true)) {
                 farm.drone_rockets = vec![]; // every rocket stays on a target until it is down
             }
