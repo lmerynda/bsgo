@@ -1290,3 +1290,31 @@ fn a_hud_hidden_for_a_moment_does_not_end_the_farm() {
     let result = farm(&scratch.0, &scene, run().timeout(3.0).set(|o| o.hud_lost_seconds = 1.5));
     assert_eq!(result["reason"], json!("stopped"));
 }
+
+#[test]
+fn a_damaged_drone_gets_the_rockets_before_a_nearer_undamaged_one() {
+    // The user (2026-12-25): an NPC turns on the ship only once damaged, so a damaged one is coming.
+    let (fresh, damaged) = ((1500, 1100), (1200, 1400));
+    let mut hurt = t(800).at(2600);
+    hurt.hp = 300.0;
+    let scene = shared(Scene::new(vec![(fresh, t(800).at(1800)), (damaged, hurt)]));
+    let scratch = Scratch::new("spectris");
+    let result = farm(&scratch.0, &scene, run().no_platforms().until(move |s| s.hp(damaged) <= 0.0));
+    let fired: Vec<Value> = result["loop"]["decisions"].as_array().unwrap().iter()
+        .filter(|d| d["kind"] == "drone_fired").map(|d| d["distance"].clone()).collect();
+    assert_eq!(fired.first(), Some(&json!(2600)), "the damaged drone first: {fired:?}");
+}
+
+#[test]
+fn an_undamaged_drone_inside_1500_m_is_left_alone() {
+    let (near, hurt_near) = ((1500, 1100), (1200, 1400));
+    let mut hurt = t(800).at(1200);
+    hurt.hp = 300.0;
+    let scene = shared(Scene::new(vec![(near, t(800).at(1400)), (hurt_near, hurt)]));
+    let scratch = Scratch::new("spectris");
+    let result = farm(&scratch.0, &scene, run().no_platforms().timeout(3.0));
+    let fired: Vec<Value> = result["loop"]["decisions"].as_array().unwrap().iter()
+        .filter(|d| d["kind"] == "drone_fired").map(|d| d["distance"].clone()).collect();
+    assert!(!fired.contains(&json!(1400)), "the undamaged drone at 1400 m was fired at: {fired:?}");
+    assert!(fired.contains(&json!(1200)), "a damaged drone that near is still fired at: {fired:?}");
+}

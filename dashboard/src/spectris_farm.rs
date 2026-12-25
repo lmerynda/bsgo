@@ -26,6 +26,10 @@
 //!   2026-12-14); once the budget is spent F goes off, the rockets in flight finish it, and it
 //!   is left alone for `pass_seconds` (same maximum HP within `finishing_metres`). Platforms keep
 //!   every rocket until they are down.
+//! - Aggro (the user 2026-12-25): an NPC turns on the ship only once it is damaged. A damaged drone
+//!   is coming at the ship and gets the rockets first; undamaged ones are kept aside until the
+//!   markers have been looked at, then the nearest is fired at, and one nearer than
+//!   `undamaged_min_range` (1.5 km) is left alone. See docs/design/npc-farm.md.
 //! - waiting: nothing to shoot: look again after `look_interval`.
 //!
 //! F and G are toggles. Live in Gemino (2026-11-13), F with rockets firing turned them all off: an F
@@ -109,6 +113,8 @@ pub struct SpectrisFarmOptions {
     pub drone_rockets: Vec<(i64, i64)>,
     /// How fast the launchers fire together (live 2026-12-14 in Spectris: ~155 rockets in ~190 s).
     pub rockets_per_second: f64,
+    /// An undamaged drone nearer than this is left alone: hit, it would reach the ship (the user 2026-12-25).
+    pub undamaged_min_range: f64,
     /// How long rockets may stay quiet on a target the card shows alive before it is given up.
     pub silent_seconds: f64,
     /// How far a drone left to its rockets may drift and still be known as that drone.
@@ -148,7 +154,7 @@ impl Default for SpectrisFarmOptions {
     fn default() -> Self {
         SpectrisFarmOptions {
             platform_hp: PLATFORM_HP, drone_max_hp: 1800, drone_rockets: vec![(1000, 15), (1800, 30)],
-            rockets_per_second: 0.8, silent_seconds: 60.0, finishing_metres: 400.0, platforms: true, drones: true, clicks_per_look: 8, look_interval: 5.0,
+            rockets_per_second: 0.8, undamaged_min_range: 1500.0, silent_seconds: 60.0, finishing_metres: 400.0, platforms: true, drones: true, clicks_per_look: 8, look_interval: 5.0,
             poll: 2.0, stall_seconds: 120.0, settle: 0.4, follow: 40.0, rocket_range: crate::loadout::FARM_RANGE, hull_rest: 0.8,
             misclick: 200, pass_seconds: 30.0, pass_metres: 20.0, prey: "yellow".into(), hit: 20.0, hit_window: 8.0,
             repair_at: 1000.0, repair_wait: 60.0, repair_enabled: Arc::new(|| true), rocket_slots: (1..=8).collect(),
@@ -554,8 +560,9 @@ impl SpectrisFarm {
         let mut last_clicked: Option<u64> = None;
         while (!uninspected.is_empty() || !drones.is_empty()) && !ship.canceled() {
             let choosing_drone = uninspected.is_empty();
-            if tried >= self.o.clicks_per_look && !platform_priority {
-                break;
+            if tried >= self.o.clicks_per_look && !platform_priority && !choosing_drone {
+                uninspected.clear(); // the undamaged drones kept aside are still chosen from
+                continue;
             }
             if choosing_drone {
                 // The nearest scouted drone (live 2026-12-14 the last one clicked, at 2781 m, was
@@ -644,8 +651,12 @@ impl SpectrisFarm {
                     self.finishing.retain(|(_, _, until)| *until > at);
                     let finishing = self.finishing.iter().any(|(metres, max_hp, _)| card.get("max_hp") == Some(max_hp)
                         && (range - metres).abs() <= self.o.finishing_metres);
+                    // The user (2026-12-25): an NPC turns on the ship only once damaged, so rockets
+                    // pre-deal damage from range; an undamaged one inside 1.5 km is left alone.
+                    let undamaged = int(card.get("current_hp")).is_some_and(|hp| Some(hp) == int(card.get("max_hp")));
                     let why = if !self.o.drones { Some("drones_off") } else if out_of_range { Some("out_of_rocket_range") }
-                        else if finishing { Some("drone_finishing") } else { None };
+                        else if finishing { Some("drone_finishing") }
+                        else if undamaged && range < self.o.undamaged_min_range { Some("undamaged_too_close") } else { None };
                     if let Some(why) = why {
                         if let Some(last) = self.inspected.back_mut() {
                             last.insert("skipped".into(), json!(why));
@@ -658,6 +669,13 @@ impl SpectrisFarm {
                         // current at the end, since the selected marker's bracket cannot be clicked again.
                         drones.push((clicked.clone(), clicked_id));
                         self.record_probe(&probe, &clicked, "drone_deferred_for_platforms", vec![]);
+                        continue;
+                    }
+                    if undamaged && !choosing_drone && clicked.get("squad_slot").is_none() {
+                        // A damaged drone is coming at the ship and gets the rockets first (the user
+                        // 2026-12-25); undamaged ones wait until the markers have been looked at.
+                        drones.push((clicked.clone(), clicked_id));
+                        self.record_probe(&probe, &clicked, "drone_deferred_for_damaged", vec![]);
                         continue;
                     }
                     self.record_probe(&probe, &clicked, "fire_drone", vec![]);

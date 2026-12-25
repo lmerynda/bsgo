@@ -61,12 +61,11 @@ pub fn listener() -> PathBuf {
 /// Spectris farm presets, as the panel's farm modes send them: their request's options.
 pub fn farm(routine: &str) -> Option<Value> {
     match routine {
-        // Gemino: blue NPCs of any HP, every rocket on one until it is down. The user (2026-12-25):
-        // "15 rockets do a ship for good before it comes to us". The 15-rocket budget counted rockets
-        // by time at 0.8/s, but the Fenrir's slot-1 plate dropped 0.21/s of fire, so its "15" was a
-        // few: live over 1.8 h, 245 targets engaged for 74 kills, 129 of them already damaged, the
-        // survivors closing to 400-1200 m and putting the hull to rest 116 times.
-        "gemino_farm" => Some(json!({"targets": ["Drones"], "prey": "blue", "max_hp": 1000000, "one_at_a_time": true})),
+        // Gemino: blue NPCs of any HP, 15 rockets each, then the next (the user 2026-12-25: firing
+        // enough and moving on kills sooner, and they respawn sooner). The budget's 0.8 rockets/s
+        // needs the farm gear's six launchers: with the PvP set on (three launchers) the plate dropped
+        // 0.21/s and 245 targets were engaged for 74 kills.
+        "gemino_farm" => Some(json!({"targets": ["Drones"], "prey": "blue", "max_hp": 1000000})),
         // Spectris (the user 2026-12-23): "farming platforms and if platforms are waiting to be
         // respawned then drones with 8XX hp"; its 1650-HP drones are passed over.
         "spectris_farm" => Some(json!({"targets": ["Platforms", "Drones"], "prey": "yellow", "max_hp": 900})),

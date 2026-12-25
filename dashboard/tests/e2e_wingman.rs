@@ -371,7 +371,7 @@ fn farm_presets_start_spectris_farm_with_their_targets_prey_and_hp_limit() {
         let a = d.game.assessment.lock().unwrap().clone();
         assert_eq!((&a["targets"], &a["prey"], &a["max_hp"], a.get("platform_hp").cloned().unwrap_or(Value::Null)),
                    (&targets, &json!(prey), &json!(max_hp), platform_hp), "{preset}");
-        let focused = ["gemino_farm", "serpentos_farm"].contains(&preset);
+        let focused = preset == "serpentos_farm";
         assert_eq!(a.get("one_at_a_time"), focused.then_some(&json!(true)), "{preset}: every rocket stays on one target");
         d.game.end(json!({}));
         d.wait_for_idle();
