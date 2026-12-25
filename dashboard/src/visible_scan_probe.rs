@@ -273,6 +273,9 @@ pub struct VisibleScanOptions {
     pub scan_within: Option<f64>,
     pub give_up_after: u32,
     pub on_image: Option<OnImage>,
+    /// Blind: Z this many seconds after each click lands, with no check that a rock got selected,
+    /// and on to the next rock. None: Z only on a verified newly selected asteroid.
+    pub blind_z_after: Option<f64>,
 }
 
 /// Seconds after a click by which an image shows nothing newly selected: the click missed.
@@ -280,13 +283,19 @@ pub struct VisibleScanOptions {
 /// after the click (p90), 4 later than 0.7 s; at 1.2 s each of 127 misses held the pass ~1.8 s.
 pub const UNCHANGED_AFTER: f64 = 0.7;
 
+/// Blind scans press Z this long after the click lands. A miss costs nothing (the user,
+/// 2026-12-25: a Z on no valid target has no penalty); a Z before the game selected the rock
+/// scans the previous target instead. Live 2026-12-24 frames showed selections 0.24-0.57 s after
+/// the click, capture and reading included, so the game itself selects sooner.
+pub const BLIND_Z_AFTER: f64 = 0.3;
+
 impl VisibleScanOptions {
     pub fn new(profile: &str, expected_window_id: &str, frame_size: (u32, u32), expected_scene: Option<Value>) -> Self {
         VisibleScanOptions {
             profile: profile.into(), expected_window_id: expected_window_id.into(), frame_size, expected_scene,
             configuration: json!({}), scope: "native".into(), safe_scene_assessed: false, cancel_file: None, stop_when: None,
             unchanged_after: UNCHANGED_AFTER, confirm: false, colour_within: None, z_again: 2.5, z_presses: 3, skip: Vec::new(),
-            scan_within: None, give_up_after: 10, on_image: None,
+            scan_within: None, give_up_after: 10, on_image: None, blind_z_after: None,
         }
     }
 }
@@ -330,6 +339,7 @@ struct Pass<T> {
     frame_size: (u32, u32),
     layout: String,
     confirm: bool,
+    blind: bool,
     cancel_path: Option<PathBuf>,
     store: Arc<SnapshotStore>,
     recognizer: Arc<dyn SceneRecognizer<T>>,
@@ -457,6 +467,11 @@ impl<T> Pass<T> {
             return false;
         }
         let snapshot = self.store.latest();
+        if self.blind && record.kind == "key_down" {
+            // No view check: a selecting click turns the ship a little before Z goes.
+            return record.key.as_deref() == Some("Z") && !self.canceled() && snapshot.is_some_and(|s|
+                s.window_id == self.expected_window_id && s.frame_size == self.frame_size && s.layout == self.layout);
+        }
         let Ok(scene) = self.current(snapshot.as_deref()) else { return false };
         let Some(mut candidate) = candidate else { return false };
         if record.kind == "mouse_click" {
@@ -565,7 +580,7 @@ where S: Source + 'static, F: FnOnce() -> Result<S, Exception>, R: FnOnce() -> R
         let source = source_factory().map_err(exception)?;
         let recognizer = scene_recognizer_factory(recognizer_factory().map_err(exception)?, o.on_image.take());
         let run = Arc::new(Pass { expected_window_id: o.expected_window_id.clone(), frame_size: o.frame_size,
-            layout: layout.clone(), confirm: o.confirm, cancel_path: cancel_path.clone(), store: store.clone(),
+            layout: layout.clone(), confirm: o.confirm, blind: o.blind_z_after.is_some(), cancel_path: cancel_path.clone(), store: store.clone(),
             recognizer: recognizer.clone(), shared: Mutex::new(Shared::default()), sequence: Mutex::new(0),
             healthy_at: Mutex::new(monotonic()) });
         pass = Some(run.clone());
@@ -675,6 +690,44 @@ where S: Source + 'static, F: FnOnce() -> Result<S, Exception>, R: FnOnce() -> R
                 Err(other) => return Err(other),
             };
             count(&mut progress, "clicks_sent");
+            if let Some(after) = o.blind_z_after {
+                // Follow the process, catch errors later (the user, 2026-12-25): Z whatever the
+                // click selected; a miss costs nothing and the quest counter tells the rate.
+                while monotonic() < clicked_at + after {
+                    if run.canceled() {
+                        return Err(halt("cancel_requested"));
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                run.shared().request_at = Some(monotonic());
+                let (down, up) = backend.press_key("Z", &context("blind_visible_rock"))
+                    .map_err(|e| Halt::Error(e.message().to_string()))?;
+                match delivered(&[down, up], monotonic() + 2.0) {
+                    Ok(_) => {
+                        count(&mut progress, "scan_inputs_sent");
+                        count(row!(), "z");
+                        row!().insert("status".into(), json!("scan_sent_blind"));
+                    }
+                    Err(Halt::Error(text)) if text == "input_not_delivered" => {
+                        row!().insert("status".into(), json!("z_withheld"));
+                    }
+                    Err(other) => return Err(other),
+                }
+                publish("selecting", &progress, &rows);
+                match run.next_image(monotonic() + 3.0, &end_reason) {
+                    Ok(next) => (snapshot, scene) = next,
+                    Err(Halt::ViewChanged) => {
+                        // A click on debris steers the ship: settle and go on with the new view.
+                        if progress["view_settles"].as_i64().unwrap() >= 8 {
+                            return Err(Halt::ViewChanged);
+                        }
+                        count(&mut progress, "view_settles");
+                        (snapshot, scene) = run.settle()?;
+                    }
+                    Err(other) => return Err(other),
+                }
+                continue;
+            }
             let deadline = monotonic() + 4.0;
             let mut first: Option<Reading> = None;
             let mut pin: Option<Reading> = None;

@@ -186,6 +186,8 @@ pub struct Start {
     pub survey: Option<i64>,
     /// Auto-mine: stay where the ship is (no jumps or moves).
     pub in_place: bool,
+    /// Scan Field: Z after every click without checking what got selected.
+    pub blind: bool,
     pub ship: Option<String>,
     pub sector: Option<String>,
     /// fly_to: the activity whose farm spot to fly to.
@@ -204,7 +206,7 @@ impl Start {
             .map(|items| items.iter().map(pyjson::py_str).collect::<Vec<_>>());
         Start { resources: list("resources"), targets: list("targets"), prey: text("prey"),
                 max_hp: request.get("max_hp").and_then(Value::as_i64), survey: request.get("survey").and_then(Value::as_i64),
-                in_place: request.get("in_place").is_some_and(truthy), ship: text("ship"), sector: text("sector"), spot: text("spot"),
+                in_place: request.get("in_place").is_some_and(truthy), blind: request.get("blind").is_some_and(truthy), ship: text("ship"), sector: text("sector"), spot: text("spot"),
                 steps: request.get("steps").cloned().filter(|v| !v.is_null()), ops: request.get("ops").cloned().filter(|v| !v.is_null()),
                 stay: request.get("stay").is_some_and(truthy), undock: request.get("undock").is_some_and(truthy) }
     }
@@ -421,6 +423,9 @@ impl Wingman {
         if let Some(resources) = args.resources.as_ref().filter(|r| !r.is_empty()) {
             request["resources"] = json!(resources);
         }
+        if args.blind {
+            request["blind"] = json!(true);
+        }
         self.post("/api/manual-actions", &json!({"action": "start", "routine": routine, "request": request, "source": "cli"}))
     }
 
@@ -603,7 +608,7 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
                 } else {
                     args.options.insert(name.to_string(), values);
                 }
-            } else if ["--why", "--stay-docked", "--undock", "--in-place"].contains(&name) {
+            } else if ["--why", "--stay-docked", "--undock", "--in-place", "--blind"].contains(&name) {
                 args.flags.insert(name.to_string());
             } else {
                 return Err(format!("unrecognized arguments: {name}"));
@@ -800,6 +805,7 @@ fn start_command(w: &Wingman, args: &Args) -> Outcome {
         steps: option("--steps").map(|t| json_argument(t)).transpose().map_err(Err)?,
         ops: option("--ops").map(|t| json_argument(t)).transpose().map_err(Err)?,
         in_place: args.flags.contains("--in-place"),
+        blind: args.flags.contains("--blind"),
         stay: args.flags.contains("--stay-docked"),
         undock: args.flags.contains("--undock"),
     };

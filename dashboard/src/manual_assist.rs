@@ -928,6 +928,9 @@ impl ManualAssistController {
                 rejection = rejection.or(Some("fresh_target_assessment_token_required".into()));
             }
             assessment = request.get("supervisor_assessment").cloned().unwrap_or(json!({}));
+            if name == "scan_field" && request.get("blind") == Some(&json!(true)) && let Some(map) = assessment.as_object_mut() {
+                map.insert("blind".into(), json!(true)); // Z after every click, unverified
+            }
             let required: &[&str] = if name == "approach_current_target" {
                 &["clear_corridor", "aligned_heading", "safe_stopped_scene", "flight_point"] } else { &["safe_stopped_scene"] };
             if !assessment.is_object() || required.iter().any(|key| assessment.get(*key) != Some(&json!(true))) {

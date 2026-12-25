@@ -45,7 +45,7 @@ use crate::state::{FieldValue, Snapshot, SnapshotStore};
 use crate::stationary_scan::{py_eq, stationary_scan_values};
 use crate::sync::Event;
 use crate::throttle_probe::{ThrottleProbeOptions, run_throttle_probe};
-use crate::visible_scan_probe::{VisibleScanOptions, run_visible_scan_pass, visible_scene_recognizer};
+use crate::visible_scan_probe::{BLIND_Z_AFTER, VisibleScanOptions, run_visible_scan_pass, visible_scene_recognizer};
 use image::RgbImage;
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
@@ -86,6 +86,25 @@ fn decision_frames(frame: FrameFn, directory: std::path::PathBuf) -> crate::mini
 /// missed click in six passes in a row (98 of 143 clicks selected nothing). Rocks move with the ship,
 /// so only the last few passes count.
 pub const SKIP_PASSES: usize = 3;
+
+/// The points the next scan_field pass leaves. Verified passes leave what the last
+/// SKIP_PASSES passes clicked. Blind passes Z every point they click, so they leave every point
+/// clicked in this view, and forget them all once a pass sends no Z (the run then turns or moves).
+pub fn remember_clicks(clicked: &mut VecDeque<Vec<(i64, i64)>>, outcome: &Map<String, Value>, blind: bool) {
+    if blind {
+        let sent = outcome.get("visible_scan").and_then(|v| v.get("scan_inputs_sent")).and_then(Value::as_i64).unwrap_or(0);
+        if sent == 0 {
+            clicked.clear();
+            return;
+        }
+        clicked.push_back(clicked_points(outcome));
+        return;
+    }
+    clicked.push_back(clicked_points(outcome));
+    if clicked.len() > SKIP_PASSES {
+        clicked.pop_front();
+    }
+}
 
 /// Where a pass clicked, whatever came of it.
 pub fn clicked_points(outcome: &Map<String, Value>) -> Vec<(i64, i64)> {
@@ -667,6 +686,7 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
             let (pass_dispatcher, pass_options) = (dispatcher.clone(), self.visible_options(name, args));
             let options_template = Arc::new(Mutex::new(pass_options));
             let mut clicked: VecDeque<Vec<(i64, i64)>> = VecDeque::new();
+            let blind = args.assessment.get("blind") == Some(&json!(true));
             let pass_runner: PassRunner = Box::new(move |path: &Path| {
                 // Frames every .2 s: the pass waits on the game, not on its own captures.
                 let template = options_template.lock().unwrap();
@@ -676,13 +696,11 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
                     (template.configuration.clone(), template.scope.clone(), template.safe_scene_assessed, template.cancel_file.clone());
                 drop(template);
                 options.skip = clicked.iter().flatten().copied().collect();
+                options.blind_z_after = blind.then_some(BLIND_Z_AFTER);
                 let (sources, recognizers) = (source_factory.clone(), recognizer_factory.clone());
                 let outcome = run_visible_scan_pass(path, move || sources(0.2), move || recognizers(), &pass_dispatcher,
                                                     visible_scene_recognizer(), options)?;
-                clicked.push_back(clicked_points(&outcome));
-                if clicked.len() > SKIP_PASSES {
-                    clicked.pop_front();
-                }
+                remember_clicks(&mut clicked, &outcome, blind);
                 Ok(outcome)
             });
             let mut options = FieldScanOptions::new(self.observe(), &self.profile, self.frame_size, &args.cancel_file);
