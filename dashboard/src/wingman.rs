@@ -65,7 +65,8 @@ pub fn farm(routine: &str) -> Option<Value> {
         // enough and moving on kills sooner, and they respawn sooner). The budget's 0.8 rockets/s
         // needs the farm gear's six launchers: with the PvP set on (three launchers) the plate dropped
         // 0.21/s and 245 targets were engaged for 74 kills.
-        "gemino_farm" => Some(json!({"targets": ["Drones"], "prey": "blue", "max_hp": 1000000})),
+        // Its gear (the Fenrir's farm set): warheads in 2-7 on one pool, its own missile in 1 and 8.
+        "gemino_farm" => Some(json!({"targets": ["Drones"], "prey": "blue", "max_hp": 1000000, "farm_set_slots": [2, 3, 4, 5, 6, 7]})),
         // Spectris (the user 2026-12-23): "farming platforms and if platforms are waiting to be
         // respawned then drones with 8XX hp"; its 1650-HP drones are passed over.
         "spectris_farm" => Some(json!({"targets": ["Platforms", "Drones"], "prey": "yellow", "max_hp": 900})),

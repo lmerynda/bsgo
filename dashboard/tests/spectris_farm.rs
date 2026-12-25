@@ -1318,3 +1318,28 @@ fn an_undamaged_drone_inside_1500_m_is_left_alone() {
     assert!(!fired.contains(&json!(1400)), "the undamaged drone at 1400 m was fired at: {fired:?}");
     assert!(fired.contains(&json!(1200)), "a damaged drone that near is still fired at: {fired:?}");
 }
+
+#[test]
+fn the_pvp_set_on_the_farm_set_slots_ends_the_run_before_any_rocket() {
+    // Live 2026-12-24: the Fenrir farmed Gemino in its PvP set, launchers 1-3 (1280) and guns 4-8 (4936).
+    let scene = shared(Scene::new(vec![((1500, 1100), t(719).at(2100).blue())]));
+    let scratch = Scratch::new("spectris");
+    let result = farm(&scratch.0, &scene, run().blue().timeout(3.0).set(|o| {
+        o.farm_set_slots = vec![2, 3, 4, 5, 6, 7];
+        o.readers.ammo = Arc::new(|_, _, slots| Some(if slots[0] <= 3 { 1280 } else { 4936 }));
+    }));
+    assert_eq!(result["reason"], json!("farm_gear_missing"));
+    assert!(!lock(&scene).keys().contains(&"F".into()), "no rocket fired in the wrong gear");
+}
+
+#[test]
+fn the_farm_set_on_reads_one_pool_and_the_farm_goes_on() {
+    let scene = shared(Scene::new(vec![((1500, 1100), t(719).at(2100).blue())]));
+    let scratch = Scratch::new("spectris");
+    let result = farm(&scratch.0, &scene, run().blue().timeout(3.0).set(|o| {
+        o.farm_set_slots = vec![2, 3, 4, 5, 6, 7];
+        o.readers.ammo = Arc::new(|_, _, slots| Some(if slots[0] == 1 || slots[0] == 8 { 1230 } else { 1365 }));
+    }));
+    assert_ne!(result["reason"], json!("farm_gear_missing"));
+    assert!(journal(&scratch.0).contains("farm_gear_on"));
+}

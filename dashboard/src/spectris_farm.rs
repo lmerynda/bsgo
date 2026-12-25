@@ -115,6 +115,9 @@ pub struct SpectrisFarmOptions {
     pub rockets_per_second: f64,
     /// An undamaged drone nearer than this is left alone: hit, it would reach the ship (the user 2026-12-25).
     pub undamaged_min_range: f64,
+    /// Slots the activity's farm set fills with one ammo type (the Fenrir's warheads in 2-7): their
+    /// plates must read the same before anything is fired at, or the run ends `farm_gear_missing`.
+    pub farm_set_slots: Vec<u8>,
     /// How long rockets may stay quiet on a target the card shows alive before it is given up.
     pub silent_seconds: f64,
     /// How far a drone left to its rockets may drift and still be known as that drone.
@@ -154,7 +157,7 @@ impl Default for SpectrisFarmOptions {
     fn default() -> Self {
         SpectrisFarmOptions {
             platform_hp: PLATFORM_HP, drone_max_hp: 1800, drone_rockets: vec![(1000, 15), (1800, 30)],
-            rockets_per_second: 0.8, undamaged_min_range: 1500.0, silent_seconds: 60.0, finishing_metres: 400.0, platforms: true, drones: true, clicks_per_look: 8, look_interval: 5.0,
+            rockets_per_second: 0.8, undamaged_min_range: 1500.0, farm_set_slots: Vec::new(), silent_seconds: 60.0, finishing_metres: 400.0, platforms: true, drones: true, clicks_per_look: 8, look_interval: 5.0,
             poll: 2.0, stall_seconds: 120.0, settle: 0.4, follow: 40.0, rocket_range: crate::loadout::FARM_RANGE, hull_rest: 0.8,
             misclick: 200, pass_seconds: 30.0, pass_metres: 20.0, prey: "yellow".into(), hit: 20.0, hit_window: 8.0,
             repair_at: 1000.0, repair_wait: 60.0, repair_enabled: Arc::new(|| true), rocket_slots: (1..=8).collect(),
@@ -207,6 +210,8 @@ pub struct SpectrisFarm {
     pool_looks: u32,
     /// Ranges of targets the rockets never hit: (metres, passed over until).
     unreached: Vec<(f64, f64)>,
+    /// Looks left to read `farm_set_slots` at the start: until every plate reads.
+    gear_looks: u32,
 }
 
 fn now() -> f64 {
@@ -268,9 +273,11 @@ impl SpectrisFarm {
             counts.insert(key.into(), json!(0));
         }
         core.update(vec![("counts", Value::Object(counts.clone()))]);
+        let o_farm_set = !o.farm_set_slots.is_empty();
         Ok(SpectrisFarm { core, o, colours, hulls: VecDeque::new(), guns: false, auto_repair, restock, ammo: None,
                           slots: BTreeMap::new(), look_id: 0, inspected: VecDeque::new(), passed: Vec::new(), finishing: Vec::new(),
-                          squad_passed: BTreeMap::new(), reset_view: false, target: None, counts, marker_ids: 0, pool_read_at: now(), pool_looks: 20, unreached: Vec::new() })
+                          squad_passed: BTreeMap::new(), reset_view: false, target: None, counts, marker_ids: 0, pool_read_at: now(), pool_looks: 20, unreached: Vec::new(),
+                          gear_looks: if o_farm_set { 20 } else { 0 } })
     }
 
     /// `counts[key] = value`, live in the result as Python's shared dict is.
@@ -493,6 +500,28 @@ impl SpectrisFarm {
             ship.click(x, y, "spectris_notification_ok", "left")?;
             self.decide("notification_dismissed", vec![]);
             return Ok(Some("look".into()));
+        }
+        if self.gear_looks > 0 {
+            // The user (2026-12-25): each activity has its gear set. Live 2026-12-24 the Fenrir farmed
+            // Gemino in its PvP set (launchers 1-3 at 1280 rounds, guns 4-8 at 4936): the 15-rocket
+            // budget was a few rockets and 245 targets gave 74 kills. The farm set's warheads share
+            // one pool, so their plates read the same.
+            let readings: Vec<Option<i64>> = self.o.farm_set_slots.iter().map(|&slot| (self.o.readers.ammo)(&image, scale, &[slot])).collect();
+            if readings.iter().all(Option::is_some) {
+                self.gear_looks = 0;
+                let same = readings.windows(2).all(|pair| pair[0] == pair[1]);
+                self.decide(if same { "farm_gear_on" } else { "farm_gear_missing" },
+                            vec![("slots", json!(self.o.farm_set_slots)), ("plates", json!(readings))]);
+                if !same {
+                    self.core.update(vec![("state", json!("recorded")), ("reason", json!("farm_gear_missing"))]);
+                    return Ok(None);
+                }
+            } else {
+                self.gear_looks -= 1;
+                if self.gear_looks == 0 {
+                    self.decide("farm_gear_unread", vec![("plates", json!(readings))]);
+                }
+            }
         }
         if self.pool_looks > 0 {
             // The user (2026-12-23, 200 rounds left): "Buy more rockets and start farming". The pool is
