@@ -141,7 +141,7 @@ impl ShipChange {
         let image = ship.capture(30.0)?;
         // A tooltip left by the mouse (live 2026-11-29: a hold row's, over the station bar after a
         // stopped gear run) hides what is read: off to an empty corner of the view first.
-        let (x, y) = station::point(&image, crate::gear::REST, Anchor::Centre, None);
+        let (x, y) = station::point(&image, crate::gear::REST, Anchor::Centre, flight_scale(ship));
         ship.hover(x, y, "ship_change_rest")?;
         self.sleep(0.8);
         let image = ship.capture(30.0)?;
@@ -278,7 +278,7 @@ impl ShipChange {
                 image = ship.capture(30.0)?;
             }
         }
-        let (x, y) = station::point(&image, station::DOCK, Anchor::Top, None);
+        let (x, y) = station::point(&image, station::DOCK, Anchor::Top, flight_scale(ship));
         ship.click(x, y, "dock", "left")?;
         self.decide("dock", vec![("point", pair((x, y)))]);
         let until = self.clock() + self.options.dock_seconds;
@@ -290,7 +290,7 @@ impl ShipChange {
             // Live 2026-12-24 at Gemino (4K): the click 0.3 s after DOCK showed was not taken and the
             // ship sat 31 s beside the outpost (dock_failed); one click on it later docked at once.
             if looks % DOCK_AGAIN_LOOKS == 0 && station::dock_offered(Some(&image), None) {
-                let (x, y) = station::point(&image, station::DOCK, Anchor::Top, None);
+                let (x, y) = station::point(&image, station::DOCK, Anchor::Top, flight_scale(ship));
                 ship.click(x, y, "dock_again", "left")?;
                 self.decide("dock_again", vec![("point", pair((x, y))), ("looks", json!(looks))]);
                 continue;
@@ -480,6 +480,13 @@ impl Program for ShipChange {
 }
 
 /// Docked there is no hull: inputs are gated by the stop file and focus only.
+/// The measured HUD factor for in-flight places (DOCK, the rest point): there is no docked bar
+/// to size them by, and the height rule is not the player's HUD. Live 2026-12-25 at 4K (HUD
+/// 1.51, rule 1.30) six DOCK clicks fell between the button's icon and its label.
+fn flight_scale(ship: &Ship) -> Option<f64> {
+    ship.scale(ship.latest().as_deref()).filter(|s| *s > 0.0)
+}
+
 pub fn run_ship_change(output: &Path, ship: Option<&str>, change: ShipChangeOptions, mut options: RunOptions)
                        -> Result<Map<String, Value>, Exception> {
     let mut program = ShipChange::new(ship, change)?;
