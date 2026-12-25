@@ -98,6 +98,16 @@ pub const SPOTS: &[(&str, Spot)] = &[
         // passed 13.6 units from its centre, rammed it and slid off to 148.4, 11.8.
         around: &[(74.3, -12.2, 14.0)],
     }),
+    // The user (2026-12-25), while Hatir is Colonial: "try exrun to the left from the outpost". The
+    // outpost sits at 92.7, -34.8, -2.3 (read off the map docked out); left on the map, ~3 km out.
+    // Around: the planetoids off the same map.
+    ("exrun_mining", Spot {
+        at: [50.0, -35.0, -2.0],
+        climb: None,
+        face: [0.0, 0.0, 0.0],
+        nose_down: false,
+        around: &[(-75.0, 2.0, 10.0), (51.0, 52.0, 10.0), (-2.0, -71.0, 10.0), (-87.0, -79.0, 10.0)],
+    }),
 ];
 
 pub fn spot_named(name: &str) -> Option<&'static Spot> {

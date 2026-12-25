@@ -242,11 +242,14 @@ fn another_sector_changes_ship_here_first_then_jumps_there_and_starts() {
 }
 
 #[test]
-fn exrun_mining_jumps_there_in_the_hel_and_mines() {
+fn exrun_mining_jumps_there_in_the_hel_flies_left_of_the_outpost_and_mines_in_place() {
+    // The user (2026-12-25): "try exrun to the left from the outpost".
     let dashboard = Dashboard::in_sector("HATIR");
     let out = run(&dashboard, "exrun_mining");
     assert_eq!(dashboard.calls(), [call("start", "ship_change", json!({"ship": "Hel"})),
-                                   call("start", "travel", json!({"sector": "276 EXRUN"})), call("start", "auto_mine", json!({}))]);
+                                   call("start", "travel", json!({"sector": "276 EXRUN"})),
+                                   call("start", "fly_to", json!({"spot": "exrun_mining"})),
+                                   call("start", "auto_mine", json!({"in_place": true}))]);
     assert_eq!(out["accepted"], json!(true));
 }
 

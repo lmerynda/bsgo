@@ -62,7 +62,8 @@ pub const ACTIVITIES: &[(&str, Activity)] = &[
     // field was dry, and Auto-mine wandered off.
     ("hatir_mining", in_place(activity("Hatir asteroid farm", "HATIR", "auto_mine", "spot", &[]))),
     // The user (2026-11-24): "exrun has ok asteroid mining as well".
-    ("exrun_mining", activity("Exrun asteroid farm", "276 EXRUN", "auto_mine", "beacon", &[])),
+    // The user (2026-12-25): mine left of the outpost (fly_to::SPOTS), in place.
+    ("exrun_mining", in_place(activity("Exrun asteroid farm", "276 EXRUN", "auto_mine", "spot", &[]))),
     ("bonamist_farm", activity("Bonamist farm", "51 BONAMIST", "bonamist_farm", "user", &[])),
     ("spectris_farm", activity("Spectris farm", "SPECTRIS", "spectris_farm", "spot", &[])),
     ("gemino_farm", activity("Gemino farm", "227 GEMINO", "gemino_farm", "spot", &[])),
