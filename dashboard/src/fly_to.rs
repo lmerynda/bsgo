@@ -59,6 +59,19 @@ pub const SPOTS: &[(&str, Spot)] = &[
                   (-15.6, 90.0, 8.0), (-60.0, 55.0, 6.0), (-18.7, 42.8, 8.0),
                   (44.3, 67.1, 3.5), (76.7, 59.0, 3.5), (56.3, 46.8, 3.5), (64.5, 79.3, 3.5), (60.5, 63.2, 4.5)],
     }),
+    // The user (2026-12-25), for asteroid scans while Hatir is Colonial: "Try Gemini, right from
+    // the outpost, maintain planetoid to the left side while outpost is behind you." At: where the
+    // beacon jumps landed by the outpost (51.2-51.7, 58.1-61.7 on 2026-12-24); the outpost was down
+    // (progress 80%) that night. Face: the planetoid west of it, to turn from.
+    ("gemino_scan", Spot {
+        at: [51.5, 60.0, 0.0],
+        climb: None,
+        face: [14.9, 80.8, 0.0],
+        nose_down: false,
+        around: &[(0.0, 0.0, 45.0), (73.0, -22.0, 14.0), (65.0, -65.0, 14.0), (-31.6, 71.2, 14.0), (14.9, 80.8, 14.0),
+                  (-15.6, 90.0, 8.0), (-60.0, 55.0, 6.0), (-18.7, 42.8, 8.0),
+                  (44.3, 67.1, 3.5), (76.7, 59.0, 3.5), (56.3, 46.8, 3.5), (64.5, 79.3, 3.5), (60.5, 63.2, 4.5)],
+    }),
     // The user (2026-12-23), flown in the Fenrir: from the beacon straight up to 49.4 ("only height is
     // relevant"), then to about 4 km from the only planetoid: "This is our exact spot all 3
     // coordinates". There: "turn the ship facing space in between two platforms first. And then move
