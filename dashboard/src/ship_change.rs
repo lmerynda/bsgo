@@ -141,7 +141,7 @@ impl ShipChange {
         let image = ship.capture(30.0)?;
         // A tooltip left by the mouse (live 2026-11-29: a hold row's, over the station bar after a
         // stopped gear run) hides what is read: off to an empty corner of the view first.
-        let (x, y) = station::point(&image, crate::gear::REST, Anchor::Centre, flight_scale(ship));
+        let (x, y) = station::point(&image, crate::gear::REST, Anchor::Centre, None);
         ship.hover(x, y, "ship_change_rest")?;
         self.sleep(0.8);
         let image = ship.capture(30.0)?;
@@ -480,7 +480,7 @@ impl Program for ShipChange {
 }
 
 /// Docked there is no hull: inputs are gated by the stop file and focus only.
-/// The measured HUD factor for in-flight places (DOCK, the rest point): there is no docked bar
+/// The measured HUD factor for the in-flight DOCK button: there is no docked bar
 /// to size them by, and the height rule is not the player's HUD. Live 2026-12-25 at 4K (HUD
 /// 1.51, rule 1.30) six DOCK clicks fell between the button's icon and its label.
 fn flight_scale(ship: &Ship) -> Option<f64> {
