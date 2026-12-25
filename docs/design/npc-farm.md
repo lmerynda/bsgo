@@ -24,3 +24,9 @@ From the logs of 2026-12-25 (the distances are on the target card when fired):
 | Focused, 23 min | 0 of 18 | 8 | 10 |
 
 Five focused targets were dropped as out of reach (full HP after 60 s of lit launchers), at 2272–2919 m.
+
+## Gear and the rocket budget
+
+- Fire enough, then move on: about 15 rockets per ~800 HP NPC, then the next target. Kills come sooner and the NPCs respawn sooner, which keeps the circuit turning (the user, 2026-12-25). More rockets than needed are fine.
+- The budget counts rockets by time at 0.8 a second, which needs the farm gear's six launchers. On 2026-12-25 the Fenrir farmed Gemino in its PvP set: three launchers (slots 1–3, 1280 rounds) and five guns (slots 4–8, 4936 rounds). The plate dropped 0.21 a second, so each "15" was a few rockets, which explains the 245 engagements for 74 kills.
+- Order: a damaged NPC first, at any distance. Then the nearest undamaged NPC beyond 1.5 km. An undamaged NPC inside 1.5 km is left alone (the user's choice).
