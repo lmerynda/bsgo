@@ -32,7 +32,8 @@ pub const ROUTINES: [&str; 7] = ["auto_mine", "spectris_farm", "npc_fight", "sca
 pub const DANGER: [&str; 6] = ["hostile_near", "under_attack", "hull_lost", "hull_below_half", "retreat", "destroyed"];
 /// Endings that did what was asked: travel and ship change end by themselves when done. Live 2026-11-27
 /// a travel's "arrived" reached the hand-over, skipped only because another hand-over looked busy.
-pub const DONE: [&str; 4] = ["arrived", "at_spot", "ship_changed", "ship_already"];
+/// "docked": a ship change asked only to dock (live 2026-12-25 each field reset opened an incident).
+pub const DONE: [&str; 5] = ["arrived", "at_spot", "ship_changed", "ship_already", "docked"];
 /// `claude agents` states of a session that is no longer working: live 2026-11-26/27 a hand-over that had
 /// reported and committed at 16:18 stayed "busy"/"blocked" over its leftover background shell, and every
 /// failure for the next 30 hours was skipped as previous_hand_over_still_working.
@@ -490,7 +491,8 @@ mod tests {
 
     #[test]
     fn a_travel_or_ship_change_that_did_its_job_is_not_handed_over() {
-        for (routine, cause) in [("travel", "arrived"), ("fly_to", "at_spot"), ("ship_change", "ship_changed"), ("ship_change", "ship_already")] {
+        for (routine, cause) in [("travel", "arrived"), ("fly_to", "at_spot"), ("ship_change", "ship_changed"), ("ship_change", "ship_already"),
+                                ("ship_change", "docked")] {
             let h = hand(false, false);
             assert_eq!(h.hand.handle(&failure(routine, cause, "auto"))["why"], json!("finished"));
             assert!(h.calls.lock().unwrap().is_empty());
