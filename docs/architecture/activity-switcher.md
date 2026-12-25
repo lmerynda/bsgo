@@ -170,3 +170,8 @@ Found that day, for what the day should hold:
   rows read 100000/100000, Auto-mine takes Water only (`wingman resources Water`). Done by hand that
   evening; Wingman does not read the quest rows to switch by itself yet. Its scan passes count
   toward Asteroids scanned (daily 150) while it mines.
+- **Asteroid scanning while Hatir is Colonial** (the user, 2026-12-25 00:10, after a player killed
+  the Hel in Hatir and Exrun's beacon area proved sparse): "Try Gemini, right from the outpost,
+  maintain planetoid to the left side while outpost is behind you." So in 227 Gemino the scan run
+  starts at the Cylon outpost and heads away from it, the outpost behind the ship and the planetoid
+  on its left, and keeps that line as it moves.
