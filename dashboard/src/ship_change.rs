@@ -54,6 +54,9 @@ pub fn real_clock() -> Clock {
 /// Looks (one a second) after which DOCK, still offered, is clicked again.
 const DOCK_AGAIN_LOOKS: usize = 5;
 
+/// The longest wait, after undocking, for the sector-entry banner to go.
+const ENTRY_SECONDS: f64 = 15.0;
+
 pub struct ShipChangeOptions {
     pub undock: bool,
     pub jump_seconds: f64,
@@ -435,6 +438,16 @@ impl ShipChange {
                 if !in_space {
                     return Ok(self.fail("undock_unconfirmed", Vec::new()));
                 }
+                // The ship enters the sector 10 s after undocking, under its banner. Live 2026-12-25 in
+                // Gemino, scans sent under it counted 2 of 48 Z; after it, 14 of 47 on the same field.
+                let entered_by = self.clock() + ENTRY_SECONDS;
+                let mut entering = crate::sector::entering_banner(&undocked);
+                while entering && self.clock() < entered_by && !ship.canceled() {
+                    self.publish(Some("entering_sector"), Vec::new());
+                    self.sleep(1.0);
+                    entering = crate::sector::entering_banner(&ship.capture(30.0)?);
+                }
+                self.decide("entered", vec![("banner_left", json!(!entering))]);
                 // Another ship's hull: the change did not happen, whatever the hangar read said (live
                 // 2026-12-24: the Fenrir undocked, 4719, and the run ended ship_changed to the Hel).
                 let hull_max = Ship::field(snapshot.as_deref(), "hull_max").and_then(|hull| hull.as_f64());
