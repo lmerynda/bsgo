@@ -20,6 +20,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+/// How long a program waits for the dispatcher's answer to one input. The dispatcher answers as
+/// soon as Windows took the input or it was refused, so only a stuck dispatcher runs this out.
+///
+/// Live 2026-12-25 in Hatir: a freeze of about 2 s (the window capture stalled too) held a click
+/// for 1.85 s; it was then injected, but the 1.5 s wait had already ended a good mining run.
+pub const DELIVERY_SECONDS: f64 = 10.0;
+
 pub const MAX_INPUT_SEQUENCE: u64 = 0xFFFFFF;
 pub const KEYEVENTF_EXTENDEDKEY: u32 = 1;
 pub const KEYEVENTF_KEYUP: u32 = 2;

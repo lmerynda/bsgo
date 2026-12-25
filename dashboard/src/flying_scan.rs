@@ -8,6 +8,7 @@
 use crate::diagnostics::{DiagnosticRun, DispatcherDeliveries, RunJournal, Settings, write_json};
 use crate::exception::Exception;
 use crate::input::{ActionRecord, BackendOptions, RecordingInputBackend};
+use crate::native_input::DELIVERY_SECONDS;
 use crate::manual_assist::{Reading, SnapshotProvider, same_target, target_reading};
 use crate::pyjson::float;
 use crate::scan_probe::{by_request, cancel_exists, input_exception, monotonic, number, reason as context, resolve};
@@ -36,7 +37,7 @@ impl FlyingScanOptions {
         -> Self {
         FlyingScanOptions { observe, expected_target, configuration: json!({}), profile: profile.into(), frame_size,
                             cancel_file: cancel_file.into(), scope: "native".into(), scanner_range: 4000.0,
-                            result_seconds: 6.0, delivery_timeout: 1.5 }
+                            result_seconds: 6.0, delivery_timeout: DELIVERY_SECONDS }
     }
 }
 

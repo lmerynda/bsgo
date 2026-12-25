@@ -20,7 +20,7 @@ use crate::event_log;
 use crate::exception::Exception;
 use crate::input::{ActionRecord, Context, InputError, RecordingInputBackend};
 use crate::manual_assist::HULL_FLOOR;
-use crate::native_input::DeliveryRecord;
+use crate::native_input::{DELIVERY_SECONDS, DeliveryRecord};
 use crate::pyjson::{round_int, round_to};
 use crate::state::Snapshot;
 use image::RgbImage;
@@ -134,7 +134,7 @@ pub struct ShipOptions {
 
 impl ShipOptions {
     pub fn new(observe: Observe, frame: Frame, cancel_file: impl Into<PathBuf>) -> Self {
-        ShipOptions { observe, frame, cancel_file: cancel_file.into(), focused: None, focus_wait: 300.0, delivery_timeout: 1.5,
+        ShipOptions { observe, frame, cancel_file: cancel_file.into(), focused: None, focus_wait: 300.0, delivery_timeout: DELIVERY_SECONDS,
                       on_wait: None, guard: None, hull_wait: 30.0, hull_floor: HULL_FLOOR }
     }
 }

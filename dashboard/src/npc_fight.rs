@@ -43,6 +43,7 @@ use crate::event_log;
 use crate::exception::Exception;
 use crate::execution_status::Update;
 use crate::input::{BackendOptions, Context, Journal, RecordingInputBackend};
+use crate::native_input::DELIVERY_SECONDS;
 use crate::npc_stats::RunRecorder;
 use crate::program::DispatcherFactory;
 use crate::pyjson::{float, round_int, round_to};
@@ -117,7 +118,7 @@ impl NpcFightOptions {
                cancel_file: impl Into<PathBuf>, observe: Option<Observe>) -> Self {
         NpcFightOptions {
             dispatcher_factory, configuration, profile: profile.into(), frame_size, cancel_file: cancel_file.into(), observe,
-            scope: "native".into(), gap: (0.1, 0.5), delay: (1.0, 2.0), rng: None, delivery_timeout: 1.5, guns_state: None,
+            scope: "native".into(), gap: (0.1, 0.5), delay: (1.0, 2.0), rng: None, delivery_timeout: DELIVERY_SECONDS, guns_state: None,
             frame: None, gun_slots: Vec::new(), rocket_slots: Vec::new(), max_range: Number::from(2500),
             confirm_timeout: 1.5, settle: 0.15, stall_seconds: 8.0, stats_directory: None,
             repair_enabled: Arc::new(|| true), repair_at: 1000.0, repair_wait: 60.0, focused: None, focus_wait: 300.0,

@@ -24,6 +24,7 @@ use crate::event_log;
 use crate::exception::Exception;
 use crate::execution_status::Update;
 use crate::input::{ActionRecord, BackendOptions, RecordingInputBackend};
+use crate::native_input::DELIVERY_SECONDS;
 use crate::manual_assist::HULL_FLOOR;
 use crate::pyjson::{self, round_to};
 use crate::ship::{Dispatcher, Frame, Guard, Observe, Ship, ShipOptions};
@@ -251,7 +252,7 @@ impl RunOptions {
                cancel_file: impl Into<PathBuf>) -> Self {
         RunOptions { dispatcher_factory, observe, frame, configuration: Map::new(), profile: profile.into(), frame_size,
                      cancel_file: cancel_file.into(), scope: "native".into(), focused: None, focus_wait: 300.0,
-                     delivery_timeout: 1.5, guard: None, max_frames: 1 }
+                     delivery_timeout: DELIVERY_SECONDS, guard: None, max_frames: 1 }
     }
 }
 

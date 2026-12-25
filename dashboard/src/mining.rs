@@ -55,6 +55,7 @@ use crate::exception::Exception;
 use crate::execution_status::Update;
 use crate::hud_reader::Box4;
 use crate::input::{ActionRecord, BackendOptions, Context, RecordingInputBackend};
+use crate::native_input::DELIVERY_SECONDS;
 use crate::manual_assist::hull_ok;
 use crate::npc_fight::{Check, FrameFn, SlotStatesFn};
 use crate::program::{DispatcherFactory, stopped_by};
@@ -363,7 +364,7 @@ impl MiningOptions {
             fire_from: 1200., fire_on: 1000., stop_at: 700., max_target_distance: 2000., stall_seconds: 12.,
             approach_seconds: 120., stop_timeout: 30., turn_seconds: 4., deceleration: 2.75, roam_distance: 1000.,
             roam_moves: 5, turn_views: 8, turn_settle: 8., lost_seconds: 1.5, yield_delay: 1.5, focused: None,
-            focus_wait: 300., delivery_timeout: 1.5, weapons_state: None, moving_state: None, choose: None,
+            focus_wait: 300., delivery_timeout: DELIVERY_SECONDS, weapons_state: None, moving_state: None, choose: None,
             hull_drop: 200., hull_window: 4., hull_drain: 400., drain_window: 30., threat_every: 2., player_range: 3000.,
             retreat_seconds: 150., retreat_calm: 8., close_range: 800., platform_range: 2000., turn_clicks: 10,
             laser_slots: Vec::new(), read_slots: None, rock_seconds: 180., brake_at: None, scan_while_mining: true,

@@ -23,6 +23,8 @@ pub struct FakeDispatcher {
     keys: Arc<Mutex<Vec<String>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
     pub error: Mutex<Option<String>>,
+    /// Seconds each input is held before it is delivered, as when Windows freezes.
+    pub stall: Arc<Mutex<f64>>,
 }
 
 impl FakeDispatcher {
@@ -32,7 +34,8 @@ impl FakeDispatcher {
 
     pub fn with(backend: Arc<RecordingInputBackend>, ignore: bool, cancel_on_scan: Option<PathBuf>) -> Arc<Self> {
         Arc::new(FakeDispatcher { backend, ignore, cancel_on_scan, stop: Arc::new(AtomicBool::new(false)),
-            deliveries: Arc::default(), held: Arc::default(), keys: Arc::default(), thread: Mutex::new(None), error: Mutex::new(None) })
+            deliveries: Arc::default(), held: Arc::default(), keys: Arc::default(), thread: Mutex::new(None), error: Mutex::new(None),
+            stall: Arc::default() })
     }
 
     /// Keys pressed down and delivered, in order.
@@ -45,10 +48,13 @@ impl Dispatcher for FakeDispatcher {
     fn start(&self) -> Result<(), Exception> {
         let (backend, stop, deliveries, held, keys) = (self.backend.clone(), self.stop.clone(), self.deliveries.clone(),
                                                        self.held.clone(), self.keys.clone());
+        let stall = self.stall.clone();
         let (ignore, cancel_on_scan) = (self.ignore, self.cancel_on_scan.clone());
         *self.thread.lock().unwrap() = Some(std::thread::spawn(move || {
             while !stop.load(Ordering::SeqCst) {
                 let Ok(Some(request)) = backend.get_action(Some(0.01)) else { continue };
+                let held_for = *stall.lock().unwrap();
+                std::thread::sleep(std::time::Duration::from_secs_f64(held_for));
                 let key = request.key.clone().unwrap_or_default();
                 let mut permitted = request.kind == "key_up" && held.lock().unwrap().contains(&key);
                 permitted = permitted || backend.delivery_allowed(&request);

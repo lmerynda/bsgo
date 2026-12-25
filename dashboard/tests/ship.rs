@@ -142,6 +142,17 @@ fn a_programs_guard_replaces_the_hull_gate() {
     assert!(rig.ship.click(1, 1, "select", "left").is_err());
 }
 
+/// Live 2026-12-25 in Hatir: a freeze held a click for 1.85 s and a 1.5 s wait ended the run.
+#[test]
+fn a_click_held_by_a_short_freeze_is_still_delivered() {
+    let rig = ship_rig(|_| {});
+    *rig.dispatcher.stall.lock().unwrap() = 1.9;
+    let before = monotonic();
+    let at = rig.ship.click(2662, 1386, "mining_select", "left").unwrap();
+    assert!(at - before >= 1.9);
+    assert_eq!(rig.ship.backend.records().len(), 1, "waited for, not clicked again");
+}
+
 #[test]
 fn no_dispatcher_answer_is_a_delivery_timeout() {
     let scratch = Scratch::new();

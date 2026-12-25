@@ -23,6 +23,7 @@ use crate::diagnostics::{DiagnosticRun, RunJournal, Settings, write_json};
 use crate::exception::Exception;
 use crate::execution_status::Update;
 use crate::input::{ActionRecord, BackendOptions, RecordingInputBackend};
+use crate::native_input::DELIVERY_SECONDS;
 use crate::manual_assist::{SnapshotProvider, hull_ok, truthy};
 use crate::pyjson::{float, round_int, round_to};
 use crate::scan_probe::{cancel_exists, input_exception, monotonic, number, reason as context, resolve};
@@ -90,7 +91,7 @@ impl FieldScanOptions {
             observe, configuration: json!({}), profile: profile.into(), frame_size, cancel_file: cancel_file.into(),
             scope: "native".into(), cycles: None, frame: None, heading_of: along_the_belt(),
             turn_of: Box::new(crate::visible_scan_vision::turn_point), max_turns: 4, settle_seconds: 6.0, max_distance: 1000.0,
-            brake_margin: 150.0, max_move_seconds: 60.0, stop_timeout: 30.0, turn_seconds: 1.5, delivery_timeout: 1.5,
+            brake_margin: 150.0, max_move_seconds: 60.0, stop_timeout: 30.0, turn_seconds: 1.5, delivery_timeout: DELIVERY_SECONDS,
             moving_state: None, focused: None, focus_wait: 300.0,
         }
     }

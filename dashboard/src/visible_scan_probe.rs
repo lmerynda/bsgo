@@ -13,6 +13,7 @@ use crate::exception::Exception;
 use crate::execution_status::Update;
 use crate::hud_reader::Box4;
 use crate::input::{ActionRecord, RecordingInputBackend};
+use crate::native_input::DELIVERY_SECONDS;
 use crate::manual_assist::{Reading, same_target, scan_scene_reading, target_reading};
 use crate::pyjson::round_int;
 use crate::recognition::{RecognitionResult, Recognizer, Sample, Source};
@@ -694,7 +695,7 @@ where S: Source + 'static, F: FnOnce() -> Result<S, Exception>, R: FnOnce() -> R
                 }
                 let click = backend.click_mouse(no.0, no.1, "left", &context("dialog_no"))
                     .map_err(|e| Halt::Error(e.message().to_string()))?;
-                let answered = delivered(&[click], monotonic() + 2.0);
+                let answered = delivered(&[click], monotonic() + DELIVERY_SECONDS);
                 run.shared().dismiss = None;
                 match answered {
                     Ok(_) | Err(Halt::ClickWithheld) => count(&mut progress, "dialogs_dismissed"),
@@ -716,7 +717,7 @@ where S: Source + 'static, F: FnOnce() -> Result<S, Exception>, R: FnOnce() -> R
             run.shared().request_at = Some(monotonic());
             let click = backend.click_mouse(candidate.x, candidate.y, "left", &context("visible_rock_candidate"))
                 .map_err(|e| Halt::Error(e.message().to_string()))?;
-            let clicked_at = match delivered(&[click], monotonic() + 2.0) {
+            let clicked_at = match delivered(&[click], monotonic() + DELIVERY_SECONDS) {
                 Ok(at) => at,
                 Err(Halt::ClickWithheld) => {
                     // The click's guard saw the rock gone or the image stale and withheld the
@@ -749,7 +750,7 @@ where S: Source + 'static, F: FnOnce() -> Result<S, Exception>, R: FnOnce() -> R
                 run.shared().request_at = Some(monotonic());
                 let (down, up) = backend.press_key("Z", &context("blind_visible_rock"))
                     .map_err(|e| Halt::Error(e.message().to_string()))?;
-                match delivered(&[down, up], monotonic() + 2.0) {
+                match delivered(&[down, up], monotonic() + DELIVERY_SECONDS) {
                     Ok(_) => {
                         count(&mut progress, "scan_inputs_sent");
                         count(row!(), "z");
@@ -883,7 +884,7 @@ where S: Source + 'static, F: FnOnce() -> Result<S, Exception>, R: FnOnce() -> R
                             .map_err(|e| Halt::Error(e.message().to_string()))?;
                         count(progress, "scan_inputs_sent");
                         count(row, "z");
-                        delivered(&[down, up], monotonic() + 2.0)
+                        delivered(&[down, up], monotonic() + DELIVERY_SECONDS)
                     };
                     let mut scanned_at = press_z(&mut progress, row!())?;
                     row!().insert("status".into(), json!("scan_sent_result_unverified"));
