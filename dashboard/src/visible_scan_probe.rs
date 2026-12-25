@@ -641,7 +641,11 @@ where S: Source + 'static, F: FnOnce() -> Result<S, Exception>, R: FnOnce() -> R
         let mut misses = 0u32;
         let mut dry_looks = 0u32;
         let mut dismissed = 0u32;
-        while attempted.len() < 32 && monotonic() < overall {
+        // The limit is on this pass's own candidates: live 2026-12-25 in Hatir a blind pass clicked 32
+        // rocks, the next one began with those 32 as its skip list, ended at once and the run turned
+        // away from a dense view.
+        let skipped = attempted.len();
+        while attempted.len().saturating_sub(skipped) < 32 && monotonic() < overall {
             let candidate = match selected.take() {
                 Some(point) => point,
                 None => match next_candidate_default(&scene.candidates, &attempted, &far, &shunned) {
@@ -920,7 +924,7 @@ where S: Source + 'static, F: FnOnce() -> Result<S, Exception>, R: FnOnce() -> R
         }
         if result["reason"] == json!("not_started") {
             let reason = if monotonic() >= overall { "pass_time_limit_reached" }
-                else if attempted.len() >= 32 { "candidate_limit_reached" } else { "visible_pass_complete" };
+                else if attempted.len().saturating_sub(skipped) >= 32 { "candidate_limit_reached" } else { "visible_pass_complete" };
             result.insert("state".into(), json!("recorded"));
             result.insert("reason".into(), json!(reason));
         }
