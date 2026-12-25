@@ -33,6 +33,16 @@ fn in_flight_there_is_no_bar() {
 }
 
 #[test]
+fn in_flight_at_4k_the_experience_bar_is_no_bar() {
+    // Live 2026-12-25: the experience bar's segments read as a bar at 1.41 and ship_change's
+    // first hover fell off the frame. The strip is that frame's bottom 120 rows.
+    let strip = bsgo::fixtures::image("dashboard/assets/data/flight-bottom-xp-bar-4k.png");
+    let mut frame = RgbImage::new(3840, 2160);
+    bsgo::pil::paste(&mut frame, &strip, 0, 2040);
+    assert_eq!(bar_scale(&frame), None);
+}
+
+#[test]
 fn an_open_hangar_reads_open_at_a_small_hud() {
     // Live 2026-12-16 at HUD 0.72: the scrollbar's second rail filled a third of its box and the
     // open hangar read shut (hangar_not_opened).

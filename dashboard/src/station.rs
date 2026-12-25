@@ -132,6 +132,9 @@ pub fn scale_of(image: &RgbImage, scale: Option<f64>) -> f64 {
 /// HUD 1.0).
 const BUTTON_PITCH: f64 = 285.0 / (1440.0 / 1665.0);
 
+/// The least height of a docked bar's button face, as a share of the frame's height.
+pub const FACE_HEIGHT: f64 = 0.006;
+
 /// The station scale off the docked button bar: the spacing of the thin separators between its
 /// red button faces, on the lowest row that shows two or more of them evenly spaced, over
 /// BUTTON_PITCH; None with no bar (in flight, or a window over it). Live 2026-12-16 on 1440 at
@@ -167,8 +170,17 @@ pub fn bar_scale(image: &RgbImage) -> Option<f64> {
         // Separators of the bar: a thin gap between two faces, each face under a button's width
         // (a seventh of the frame: 0.11 at HUD 1.0).
         let widest = width / 7;
+        // Button faces are tall; live 2026-12-25 at 4K in flight the experience bar (a red line
+        // a few pixels high along the bottom, in segments) read as a bar at 1.41, and the rest
+        // point it placed fell off the frame (ship_change ended before its first step).
+        let tall = |(left, right): (u32, u32)| {
+            let x = (left + right) / 2;
+            let above = (0..=y).rev().take_while(|&row| red(x, row)).count();
+            let below = (y + 1..height).take_while(|&row| red(x, row)).count();
+            (above + below) as f64 >= (FACE_HEIGHT * height as f64).max(4.0)
+        };
         let separators: Vec<f64> = faces.windows(2)
-            .filter(|pair| pair[1].0 - pair[0].1 <= thin && pair.iter().all(|(l, r)| r - l <= widest))
+            .filter(|pair| pair[1].0 - pair[0].1 <= thin && pair.iter().all(|&(l, r)| r - l <= widest && tall((l, r))))
             .map(|pair| (pair[0].1 + pair[1].0) as f64 / 2.0).collect();
         if separators.len() < 2 {
             continue;
