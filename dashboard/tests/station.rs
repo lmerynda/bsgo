@@ -118,10 +118,10 @@ fn the_own_hull_bar_is_no_friendly_name() {
     let mut frame = RgbImage::new(3840, 2160);
     bsgo::pil::paste(&mut frame, &bsgo::fixtures::image("dashboard/assets/data/flight-tartalon-hull-3840-at-40-125.png"), 40, 125);
     assert_eq!(bsgo::station::friendly_names(&frame, 1.5124), []);
-    // The same red bar anywhere else in the view still reads as a name.
+    // Nor is it anywhere else in the view: its red is deeper than a letter's.
     let mut elsewhere = RgbImage::new(3840, 2160);
     bsgo::pil::paste(&mut elsewhere, &bsgo::fixtures::image("dashboard/assets/data/flight-tartalon-hull-3840-at-40-125.png"), 1400, 700);
-    assert_eq!(bsgo::station::friendly_names(&elsewhere, 1.5124).len(), 1);
+    assert_eq!(bsgo::station::friendly_names(&elsewhere, 1.5124), []);
 }
 
 #[test]
