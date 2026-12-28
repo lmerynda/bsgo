@@ -8,7 +8,8 @@ flies to **85.8, 56.1, 0.0** within **400 m**, then starts the NPC farm.
 ## How it works (routine `fly_to`, dashboard/src/fly_to.rs)
 
 1. **Where**: M opens the sector map; the coordinates in its bottom bar are read (system_map.rs,
-   any window size, twice alike), and M closes it.
+   any window size, twice alike), and M closes it. The box cuts off a long line
+   ("105.6, -124.8, -0." in Exrun, 2026-12-28): the height may lack its decimal, never its point.
 2. **Heading**: the map does not give it, so a 250 m leg straight ahead measures it: the
    displacement is the heading. Something bright in the way turns the ship right first.
 3. **Turn**: right-clicks on empty space at the angle wanted, 28 degrees at most per click.

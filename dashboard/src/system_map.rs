@@ -80,8 +80,11 @@ fn digit(plane: &Plane, area: Area) -> Option<char> {
     (best >= SCORE && lead >= LEAD || best >= THIN.0 && lead >= THIN.1).then(|| char::from(b'0' + scores[0].1 as u8))
 }
 
-/// "x, y, z", each with exactly one decimal as the map writes them.
+/// "x, y, z", each with exactly one decimal as the map writes them. The bar's box is narrower than
+/// its longest text and cuts the end off: live 2026-12-28 in Exrun it showed "105.6, -124.8, -0.",
+/// so the height alone may end in its point (less than one unit off).
 fn parse(text: &str) -> Option<Position> {
+    let text = if text.ends_with('.') { format!("{text}0") } else { text.to_string() };
     let numbers: Vec<f64> = text.split(',').map(|part| {
         let (whole, tenth) = part.strip_prefix('-').unwrap_or(part).split_once('.')?;
         let digits = |t: &str, most: usize| (1..=most).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_digit());
@@ -165,8 +168,12 @@ fn read(plane: &Plane, bright: u8) -> Option<Position> {
         for run in row.chunk_by(|a, b| b.0 as f64 - a.2 as f64 <= 2.2 * tall as f64).filter(|run| run.len() >= 6) {
             let (top, bottom) = (run.iter().map(|g| g.1).min()?, run.iter().map(|g| g.3).max()?);
             let left = run[0].0.saturating_sub(tall * 3 / 4); // a minus sign before the first digit
-            if let Some(position) = line(plane, (left, top, run[run.len() - 1].2, bottom), bright) {
-                return Some(position);
+            let end = run[run.len() - 1].2;
+            // A cut-off height ends in its point, which is no digit of the run.
+            for right in [end, (end + tall / 2).min(plane.width)] {
+                if let Some(position) = line(plane, (left, top, right, bottom), bright) {
+                    return Some(position);
+                }
             }
         }
     }
