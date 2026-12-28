@@ -339,7 +339,7 @@ pub fn log_origin(image: &RgbImage, scale: Option<f64>) -> (i64, i64, i64, i64) 
 }
 
 /// The log box, brought to its measured size.
-fn log_crop(image: &RgbImage, scale: Option<f64>) -> RgbImage {
+pub fn log_crop(image: &RgbImage, scale: Option<f64>) -> RgbImage {
     let (x0, y0, x1, y1) = log_origin(image, scale);
     let (crop, k) = (pil::crop(image, x0, y0, x1, y1), factor(image, scale));
     if (k - 1.).abs() > 0.01 {
