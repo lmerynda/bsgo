@@ -321,6 +321,11 @@ pub fn classify_selected_marker(image: &RgbImage, b: Box4, marker_location_verif
         // Keep a hue gap so blended/ambiguous colors are not named. Yellow
         // Tylium is dimmer; red barren textures are much darker still.
         if saturation > 0.35 {
+            // Live 2026-12-28: the gold aiming ring on a rock in laser range has Tylium's native
+            // colour, so a brown rock under it read as Tylium. On resampled frames it counts for nothing.
+            if scaled_hud && 0.095 <= hue && hue < 0.18 {
+                continue;
+            }
             let mut resource = if 0.50 < hue && hue < 0.595 && value > 0.65 { Some(0) }
                 else if 0.605 < hue && hue < 0.72 && value > 0.65 { Some(1) }
                 else if 0.10 < hue && hue < 0.18 && value > 0.55 { Some(2) }

@@ -398,9 +398,11 @@ fn brown_candidates(image: &RgbImage) -> Vec<Candidate> {
 }
 
 /// Scanned-rock colours on frames resampled from 4K (selected_scan_vision's live
-/// bands), as PIL HSV bytes: hue range, minimum saturation, minimum value.
+/// bands), as PIL HSV bytes: hue range, minimum saturation, minimum value. Tylium: scanned rocks
+/// read saturation 237-255, plain brown ones 112-148 (live 2026-12-28 in Hatir, where at 120 brown
+/// rocks and the orange sky were taken for Tylium and four rocks in five paid Water).
 pub const SCANNED_BANDS: [(&str, (u8, u8), u8, u8); 3] = [
-    ("Tylium", (11, 36), 120, 115), ("Water", (138, 162), 150, 25), ("Titanium", (190, 222), 100, 77)];
+    ("Tylium", (11, 36), 200, 115), ("Water", (138, 162), 150, 25), ("Titanium", (190, 222), 100, 77)];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScannedRock {
