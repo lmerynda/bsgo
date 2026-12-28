@@ -98,6 +98,16 @@ pub const SPOTS: &[(&str, Spot)] = &[
         // passed 13.6 units from its centre, rammed it and slid off to 148.4, 11.8.
         around: &[(74.3, -12.2, 14.0)],
     }),
+    // The user (2026-12-27): "Try calibaan as we were doing yesterday"; the jump-in point by the
+    // planetoid, among big rocks, "we are in a good spot". Since Calibaan has an outpost the jump lands
+    // at its beacon (-15.9, -51.6). Face and around: the big rocks off the system map from there.
+    ("calibaan_mining", Spot {
+        at: [8.9, -98.0, -2.2],
+        climb: None,
+        face: [40.0, -81.0, 0.0],
+        nose_down: false,
+        around: &[(28.0, -35.0, 12.0), (40.0, -81.0, 12.0)],
+    }),
     // The user (2026-12-25), while Hatir is Colonial: "try exrun to the left from the outpost". The
     // outpost sits at 92.7, -34.8, -2.3 (read off the map docked out); left on the map, ~3 km out.
     // Around: the planetoids off the same map.

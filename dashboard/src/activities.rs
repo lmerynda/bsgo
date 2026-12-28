@@ -63,9 +63,10 @@ pub const ACTIVITIES: &[(&str, Activity)] = &[
     ("hatir_mining", in_place(activity("Hatir asteroid farm", "HATIR", "auto_mine", "spot", &[]))),
     // The user (2026-12-27): "calibaan should be prioritized over exrun". The jump-in point by the
     // planetoid (map 8.9, -98.0, -2.2) sits among big rocks: the user called it a good spot, and
-    // there it gave ~58k Tylium and 53k Titanium in 20 minutes. Calibaan has no beacon to jump to,
-    // so the jump leaves the ship there.
-    ("calibaan_mining", in_place(activity("Calibaan asteroid farm", "CALIBAAN", "auto_mine", "beacon", &[]))),
+    // there it gave ~58k Tylium and 53k Titanium in 20 minutes. Live 2026-12-27 19:43 Calibaan had a
+    // Fortified Cylon Outpost: the jump left the Hel at its beacon (-15.9, -51.6), where 12 minutes of
+    // scans found no Tylium or Titanium, so the ship flies to the planetoid spot (fly_to::SPOTS).
+    ("calibaan_mining", in_place(activity("Calibaan asteroid farm", "CALIBAAN", "auto_mine", "spot", &[]))),
     // The user (2026-11-24): "exrun has ok asteroid mining as well".
     // The user (2026-12-25): mine left of the outpost (fly_to::SPOTS), in place.
     ("exrun_mining", in_place(activity("Exrun asteroid farm", "276 EXRUN", "auto_mine", "spot", &[]))),
