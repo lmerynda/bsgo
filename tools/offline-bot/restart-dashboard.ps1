@@ -51,8 +51,10 @@ if ($built -ne 0 -or -not (Test-Path -LiteralPath $stagedExe)) {
 # A routine may have started during the build.
 Assert-NoRoutineOwner
 
+# The wingman agent's MCP server (`wingman-mcp`) runs this exe too: it keeps the old build until the agent ends.
 $launchers = @(Get-CimInstance Win32_Process -Filter "Name='bsgo-dashboard.exe'" |
-    Where-Object { $_.ExecutablePath -and [System.IO.Path]::GetFullPath($_.ExecutablePath) -eq $dashboardExe })
+    Where-Object { $_.ExecutablePath -and [System.IO.Path]::GetFullPath($_.ExecutablePath) -eq $dashboardExe -and
+                   $_.CommandLine -notmatch 'wingman-mcp' })
 $panelApp = (Resolve-Path (Join-Path $workspacePath 'wingman-app/desktop/build/compose/binaries/main/app/Wingman') -ErrorAction SilentlyContinue).Path
 $panels = @(Get-CimInstance Win32_Process -Filter "Name='Wingman.exe'" |
     Where-Object { $panelApp -and $_.ExecutablePath -like "$panelApp*" })

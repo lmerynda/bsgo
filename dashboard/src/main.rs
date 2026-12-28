@@ -3,6 +3,7 @@
 //!
 //! - `bsgo-dashboard [--workspace W] [--runs-root R] [--port P] [--no-browser] [--dashboard]`
 //! - `bsgo-dashboard wingman <command> ...` drives the running dashboard
+//! - `bsgo-dashboard wingman-mcp` serves those commands as MCP tools over stdio (the wingman agent)
 //! - `bsgo-dashboard manual-assist-session ...` runs one pinned session with its own server
 //! - `bsgo-dashboard stats ...`, `log-retention ...`, `run-timing <run>`
 
@@ -24,6 +25,7 @@ fn main() {
     let rest = argv.get(1..).unwrap_or_default();
     let code = match argv.first().map(String::as_str) {
         Some("wingman") => bsgo::wingman::main(rest),
+        Some("wingman-mcp") => bsgo::wingman_mcp::main(),
         Some("manual-assist-session") => bsgo::manual_assist_session::main(rest),
         Some("stats") => print_result(bsgo::stats::main(rest)),
         Some("log-retention") => print_result(bsgo::log_retention::main(rest,
