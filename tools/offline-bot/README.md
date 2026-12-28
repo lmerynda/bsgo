@@ -1203,7 +1203,9 @@ cluster of rock proposals marks unscanned or out-of-range rocks
 steers the ship there (a click on a rock would select it), then PageUp gives full
 throttle. The distance is added up from the HUD speed on each fresh image and
 PageDown comes 150 m early for the coast; two fresh images must read speed 0
-before the next pass. Without a dense spot to steer toward the run ends: live,
+before the next pass. Without a dense spot in view after its four turns it turns on,
+a whole circle of 13 turns at most (live 2026-12-28 the belt lay behind the ship);
+with none all the way round the run ends: live,
 it flew on as it faced from the middle of an unscanned field. A pass cut short
 by a view change, or refused for want of a readable still scene, is run again
 (up to 3 times) before any move, and keys wait for the game to be in front, the

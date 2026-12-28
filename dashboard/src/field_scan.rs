@@ -9,8 +9,8 @@
 //! (visible_scan_vision.dense_heading), PageUp gives full throttle, and the distance is added
 //! up from the HUD speed on each fresh image; PageDown comes `brake_margin` m early for the
 //! coast, then two fresh images must read speed 0 before the next pass. Without a dense spot
-//! the stopped ship turns: a right-click on empty sky at the view's edge (turn_point), up to
-//! `max_turns` times in a row; then the run ends. After every move or turn the next pass waits
+//! the stopped ship turns on: a right-click on empty sky at the view's edge (turn_point), up to
+//! `circle_turns` times in a row, back to the first view; then the run ends. After every move or turn the next pass waits
 //! for the view to hold still (live, passes right after a move ended at once on a turning view). A hull below half ends the run (it may regenerate while scanning); PageDown
 //! is always allowed through, also after a stop request. It reads the dashboard's live
 //! observations, like Auto-fight, and one fresh frame per move from `frame` for the heading.
@@ -68,8 +68,10 @@ pub struct FieldScanOptions {
     pub heading_of: HeadingOf,
     /// Where to right-click to turn the stopped ship, or None.
     pub turn_of: HeadingOf,
-    /// Turns in a row without a dense spot before the run ends.
+    /// Views looked at by turning before a move.
     pub max_turns: usize,
+    /// Turns in a row without a dense spot before the run ends: the whole circle.
+    pub circle_turns: usize,
     /// Longest wait for the view to change (after a turn) and hold still.
     pub settle_seconds: f64,
     pub max_distance: f64,
@@ -90,7 +92,7 @@ impl FieldScanOptions {
         FieldScanOptions {
             observe, configuration: json!({}), profile: profile.into(), frame_size, cancel_file: cancel_file.into(),
             scope: "native".into(), cycles: None, frame: None, heading_of: along_the_belt(),
-            turn_of: Box::new(crate::visible_scan_vision::turn_point), max_turns: 4, settle_seconds: 6.0, max_distance: 1000.0,
+            turn_of: Box::new(crate::visible_scan_vision::turn_point), max_turns: 4, circle_turns: 13, settle_seconds: 6.0, max_distance: 1000.0,
             brake_margin: 150.0, max_move_seconds: 60.0, stop_timeout: 30.0, turn_seconds: 1.5, delivery_timeout: DELIVERY_SECONDS,
             moving_state: None, focused: None, focus_wait: 300.0,
         }
@@ -356,6 +358,11 @@ impl Run<'_> {
         // Live: with no heading the ship flew on as it faced, in the middle of a field it had
         // not scanned. No blind moves.
         let Some(heading) = self.heading().filter(truthy_value) else {
+            // Live 2026-12-28 in Crucis: four turns to the right left the belt behind the ship, and
+            // the run ended on the last view alone. Turn on, all the way round, before giving up.
+            if self.turns < self.o.circle_turns && self.turn()? {
+                return Ok(());
+            }
             return Err(Stop::NoHeading("no_dense_rocks_to_move_toward".into()));
         };
         self.turns = 0;

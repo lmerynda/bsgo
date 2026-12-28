@@ -93,6 +93,8 @@ struct Field {
     passes: Option<Box<dyn FnMut() -> Map<String, Value>>>,
     during_move: Option<Hook>,
     heading: Option<Value>,
+    /// Views without a dense spot before one shows it.
+    heading_after: usize,
     /// Turns in place before a move (`max_turns`); none by default, so a scanned-out view moves.
     turns: usize,
     cycles: Option<i64>,
@@ -100,7 +102,7 @@ struct Field {
 
 impl Default for Field {
     fn default() -> Self {
-        Field { passes: None, during_move: None, heading: Some(json!({"x": 1700, "y": 600, "rocks": 5})), turns: 0, cycles: None }
+        Field { passes: None, during_move: None, heading: Some(json!({"x": 1700, "y": 600, "rocks": 5})), heading_after: 0, turns: 0, cycles: None }
     }
 }
 
@@ -140,8 +142,7 @@ fn run_field(directory: &Path, ship: &Ship, field: Field) -> Outcome {
     if let Some(heading) = field.heading {
         let counted = headings.clone();
         options.heading_of = Box::new(move |_image| {
-            counted.fetch_add(1, Ordering::SeqCst);
-            Some(heading.clone())
+            (counted.fetch_add(1, Ordering::SeqCst) >= field.heading_after).then(|| heading.clone())
         });
     }
     let result = run_field_scan(&directory.join("run"), runner, &factory, options).unwrap();
@@ -215,16 +216,28 @@ fn a_pass_cut_short_at_once_is_scanned_again_before_any_move() {
 }
 
 #[test]
-fn with_nothing_dense_to_steer_toward_it_turns_four_times_then_ends_instead_of_flying_blind() {
+fn with_nothing_dense_to_steer_toward_it_turns_the_whole_circle_then_ends_instead_of_flying_blind() {
     let directory = scratch();
     let ship = Ship::new();
     // The real heading reader on an empty frame finds nothing; the real turn point finds sky.
     let run = run_field(&directory.0, &ship, Field { heading: None, turns: 4, ..Field::default() });
     assert_eq!((&run.result["state"], &run.result["reason"]), (&json!("recorded"), &json!("no_dense_rocks_to_move_toward")));
-    assert_eq!(ship.keys().unwrap(), ["click"; 4], "four turns, no thrust");
+    assert_eq!(ship.keys().unwrap(), ["click"; 13], "a whole circle of turns, no thrust");
     let buttons = ship.0.lock().unwrap().dispatcher.as_ref().unwrap().buttons();
     assert!(buttons.iter().all(|(_, button)| button == "right"), "{buttons:?}");
-    assert_eq!((run.calls.len(), &run.result["moves"]), (5, &json!(0)), "the first view and one after each turn");
+    assert_eq!((run.calls.len(), &run.result["moves"]), (14, &json!(0)), "the first view and one after each turn");
+}
+
+#[test]
+fn a_belt_left_behind_by_the_first_turns_is_found_by_turning_on() {
+    // Live 2026-12-28 in Crucis: the views after four turns held no cluster, the belt lay behind.
+    let directory = scratch();
+    let ship = Ship::new();
+    let run = run_field(&directory.0, &ship, Field { heading_after: 3, turns: 4, cycles: Some(9), ..Field::default() });
+    assert_eq!(ship.thrust_keys(), ["PageUp", "PageDown"]);
+    let buttons: Vec<String> = ship.0.lock().unwrap().dispatcher.as_ref().unwrap().buttons().into_iter().map(|(_, b)| b).collect();
+    assert_eq!(buttons, ["right", "right", "right", "right", "right", "right", "right", "left"], "seven turns, then the heading click");
+    assert_eq!((&run.result["moves"], &run.result["reason"]), (&json!(1), &json!("cycle_limit_reached")));
 }
 
 #[test]
