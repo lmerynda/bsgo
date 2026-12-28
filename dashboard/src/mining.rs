@@ -2641,7 +2641,7 @@ impl Mining {
 
     /// A dry field with no far rock and no beacon: fly up to `move_on_distance` toward the
     /// densest rocks in view and mine on there. False once `move_ons` moves in a row gave no rock,
-    /// or when no cluster shows to fly to.
+    /// or when no view all around shows a cluster clear of platforms.
     fn move_on(&mut self) -> R<bool> {
         let total = self.total_mined();
         if total != self.moved_on.1 {
@@ -2655,9 +2655,17 @@ impl Mining {
         if !self.regenerate()? {
             return Ok(false);
         }
-        if !self.roam(Some(self.l.move_on_distance))? {
-            self.decide("move_on", vec![("done", json!(false)), ("reason", json!("no_cluster_in_view"))]);
-            return Ok(false);
+        self.reset_spot(); // look all around from this view
+        while !self.roam(Some(self.l.move_on_distance))? {
+            // Live 2026-12-28 in Exrun: a yellow label 3.8 km ahead in the one view tried ended the
+            // run, the other views never looked at.
+            if self.canceled() || self.spot.turns >= self.l.turn_views || !self.turn(Toward::Turn, false)? {
+                let turns = self.spot.turns;
+                self.decide("move_on", vec![("done", json!(false)), ("reason", json!("no_cluster_in_view")),
+                                            ("turns", json!(turns))]);
+                return Ok(false);
+            }
+            self.check_threats()?;
         }
         self.moved_on.0 += 1;
         self.decide("move_on", vec![("done", json!(true)), ("moves", json!(self.moved_on.0))]);
