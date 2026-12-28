@@ -78,6 +78,11 @@ impl Shape {
         Shape { width: plane.width, height: plane.height, data: plane.data.iter().map(|&v| v as f32 / 255f32).collect() }
     }
 
+    /// A word's saved picture.
+    pub fn load(path: &Path) -> Shape {
+        Shape::from_plane(&gray(path))
+    }
+
     /// `float(np.abs(self - other).mean())`.
     pub fn difference(&self, other: &Shape) -> f64 {
         let differences: Vec<f32> = self.data.iter().zip(&other.data).map(|(a, b)| (a - b).abs()).collect();
@@ -417,7 +422,7 @@ pub fn red(crop: &RgbImage) -> Mask {
     }).collect() }
 }
 
-static RAM_WORD: LazyLock<Shape> = LazyLock::new(|| Shape::from_plane(&gray(&data_dir().join("ram-words").join("asteroid.png"))));
+static RAM_WORD: LazyLock<Shape> = LazyLock::new(|| Shape::load(&data_dir().join("ram-words").join("asteroid.png")));
 
 /// Whether the log's newest red line starts with "Asteroid": "Asteroid deals 2462 damage to
 /// you" is a collision, not an attack. Live in Hatir, an approach braked at 998 m at 30 m/s

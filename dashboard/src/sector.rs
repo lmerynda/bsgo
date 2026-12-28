@@ -9,6 +9,7 @@
 //! Deviation: `read_sector` takes the font as an `Option<&ScaledFont>` (the shipped one when
 //! None); `learn` returns its error as a string.
 
+use crate::combat_log::{Shape, WORD_MATCH, lines, word_shape, words};
 use crate::hud_scale::{ScaledFont, despeckle};
 use crate::np::{Mask, runs};
 use crate::pyjson::{self, round_int};
@@ -151,6 +152,39 @@ pub fn outpost_start(image: &RgbImage) -> Option<f64> {
         return None;
     }
     strokes.first().map(|&x| x as f64 / k)
+}
+
+/// The red outpost line's second word at the size words are compared at: "OUTPOST PROGRESS: 100.0%"
+/// (under construction or standing), "OUTPOST REPAIRING: 59:32" (destroyed), "OUTPOST N/A" (home).
+pub fn outpost_word(image: &RgbImage) -> Option<Shape> {
+    let k = image.height() as f64 / 2160.;
+    let band = crate::pil::crop(image, 0, round_int(18. * k), round_int(900. * k), round_int(58. * k));
+    let (width, height) = (band.width() as usize, band.height() as usize);
+    let data = band.pixels().map(|p| p.0.iter().zip(OUTPOST_RED).all(|(&v, red)| v.abs_diff(red) <= 40)).collect();
+    let mask = Mask { width, height, data };
+    let start = (outpost_start(image)? * k) as usize;
+    let mask = mask.columns(start.saturating_sub(round_int(4. * k) as usize), width);
+    let (top, bottom) = *lines(&mask, round_int(12. * k) as usize).iter().max_by_key(|(top, bottom)| mask.rows(*top, *bottom).count())?;
+    let words = words(&mask, top, bottom);
+    let word = words.get(1)?;
+    word_shape(&mask.slice(top, bottom, word[0].0, word[word.len() - 1].1))
+}
+
+pub fn repairing_path() -> PathBuf {
+    crate::repo::root().join("dashboard").join("assets").join("data").join("outpost-repairing.png")
+}
+
+static REPAIRING: LazyLock<Shape> = LazyLock::new(|| Shape::load(&repairing_path()));
+
+/// How far the outpost line's second word is from "REPAIRING:"; None without the line.
+pub fn from_repairing(image: &RgbImage) -> Option<f64> {
+    Some(REPAIRING.difference(&outpost_word(image)?))
+}
+
+/// Whether the sector's outpost is destroyed. The user, 2026-12-28: "if they destroyed the outpost
+/// we should quickly jump away. we usually mine near the outpost".
+pub fn outpost_destroyed(image: &RgbImage) -> bool {
+    from_repairing(image).is_some_and(|far| far <= WORD_MATCH)
 }
 
 /// Add [(image, its sector name)] samples to the font: one more raster per letter seen.

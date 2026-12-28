@@ -77,6 +77,9 @@ pub const RESOURCES: [&str; 3] = ["Tylium", "Water", "Titanium"];
 /// Steps after which the ship or camera has moved: a remembered on-screen point no longer holds.
 pub const VIEW_MOVES: [&str; 6] = ["turning", "approaching", "roaming", "retreating", "jumping", "dialog_open"];
 
+/// The run's reason when the sector's outpost is destroyed: the controller then jumps home.
+pub const OUTPOST_DESTROYED: &str = "outpost_destroyed";
+
 /// A hostile player near, or the hull falling fast: the ship retreats and the run ends.
 /// `marker`: the enemy's label {"x", "y", ...} when one was seen, to turn away from.
 /// (Python's `Threat(RuntimeError)`: its kind is "Threat".)
@@ -185,6 +188,9 @@ pub trait World: Send + Sync {
     }
     fn read_sector(&self, image: &RgbImage) -> Option<String> {
         crate::sector::read_sector(image, None)
+    }
+    fn outpost_destroyed(&self, image: &RgbImage) -> bool {
+        crate::sector::outpost_destroyed(image)
     }
     fn read_selected_marker(&self, image: &RgbImage, hud_scale: Option<f64>) -> Option<Box4> {
         crate::selected_scan_vision::read_selected_marker(image, true, hud_scale).0
@@ -626,6 +632,8 @@ struct Guard {
     enemies: Vec<Marker>,
     /// The newest image the threat look read, kept as the evidence of a stop it did not see.
     seen: Option<RgbImage>,
+    /// The newest threat look read the sector's outpost as destroyed.
+    outpost_destroyed: bool,
 }
 
 /// What the delivery gate (`allowed`) reads, shared with the dispatcher's thread.
@@ -997,6 +1005,15 @@ impl Mining {
             let scale = hud_scale(Some(snapshot));
             let image = self.frame().ok().flatten();
             if let Some(image) = image {
+                // The user, 2026-12-28: the outpost destroyed, jump away quickly. On two looks in a
+                // row; the controller starts the jump once this run has let go of the input.
+                let destroyed = self.world.outpost_destroyed(&image);
+                if destroyed && self.guard.outpost_destroyed {
+                    self.guard.seen = Some(image);
+                    self.keep_seen("outpost-destroyed");
+                    return Err(Fault::Threat(Threat { reason: OUTPOST_DESTROYED.into(), marker: None }));
+                }
+                self.guard.outpost_destroyed = destroyed;
                 // Enemies by colour (factions.py): blue players and yellow NPCs; red are allies.
                 let found = self.world.enemy_markers(&image, scale_or(scale, &image));
                 let mut markers = self.in_range(self.not_selected(found, Some(snapshot)));
@@ -3313,7 +3330,8 @@ pub fn run_mining(output: &Path, mut options: MiningOptions) -> Result<Map<Strin
         diagnostic: diagnostic.clone(), backend: backend.clone(), dispatcher: None, rewards, gate, weapons_state, moving_state,
         resources: resources.clone(), laser_slots, mined: IndexMap::new(), skipped: IndexMap::new(), yields: IndexMap::new(), result,
         entries: Vec::new(), tried: Vec::new(),
-        guard: Guard { on: true, hull: VecDeque::new(), drain: VecDeque::new(), looked: 0., enemies: Vec::new(), seen: None },
+        guard: Guard { on: true, hull: VecDeque::new(), drain: VecDeque::new(), looked: 0., enemies: Vec::new(), seen: None,
+                       outpost_destroyed: false },
         clicks: VecDeque::new(), speeds: VecDeque::new(), kept: HashMap::new(), docked_looked: 0., prefer: None,
         spot: Spot { turning: true, ..Spot::default() }, passed: Vec::new(), decisions: VecDeque::new(), current: Value::Null,
         shown: None, rocks: Vec::new(), bumped: false, no_card: 0, jumps: 0, jumped_with: 0, transits: 0, transited_with: 0,
@@ -3329,7 +3347,8 @@ pub fn run_mining(output: &Path, mut options: MiningOptions) -> Result<Map<Strin
             let speeds = Value::Array(run.speeds.iter().cloned().collect());
             run.decide("threat", vec![("reason", json!(exc.reason)), ("clicks", clicks), ("speeds", speeds)]);
             run.set_result("recorded", &exc.reason);
-            if let Err(fault) = run.retreat(exc.marker.clone()) {
+            // The jump away needs no flight first.
+            if exc.reason != OUTPOST_DESTROYED && let Err(fault) = run.retreat(exc.marker.clone()) {
                 error = Some(format!("retreat_failure: {}", fault.described()));
             }
         }

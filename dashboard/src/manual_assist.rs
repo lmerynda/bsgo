@@ -87,6 +87,8 @@ pub fn unsupported(runner_attached: bool, name: &str) -> String {
     if VISIBLE_SCANS.contains(&name) { "nearby_target_discovery_not_available".into() } else { format!("{name}_not_available") }
 }
 
+/// The Cylon home sector, where a run jumps from a destroyed outpost.
+pub const HOME: &str = "47 TARTALON";
 /// Repeatable loops that may start again after a Windows interruption (a half-done gear change,
 /// ship change or jump may not: it restarts from a state it did not expect).
 pub const RESUMABLE: [&str; 3] = ["auto_mine", "npc_fight", "spectris_farm"];
@@ -1292,6 +1294,10 @@ impl ManualAssistController {
         }
         if clean && stop == "auto" && RESUMABLE.contains(&job.name.as_str()) && event_log::interrupted(Some(&cause)) {
             self.resume(&job.name, job.request.clone().unwrap_or(json!({})), &cause);
+        }
+        // The raiders are still in the sector and a miner cannot fight: home, which has no outpost to lose.
+        if clean && stop == "auto" && cause == crate::mining::OUTPOST_DESTROYED {
+            self.resume("travel", json!({"sector": HOME}), &cause);
         }
     }
 
