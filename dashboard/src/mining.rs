@@ -48,6 +48,7 @@
 //!   before the call and handed to it (the same order).
 //! - `energy()` is not ported: nothing called it.
 
+use crate::colonial_ships::{NAME_RANGE, ShipName};
 use crate::combat_log::{Capture, RewardLine, RewardLog};
 use crate::diagnostics::{self, Deliveries, DiagnosticRun, InputRequests, Settings};
 use crate::event_log;
@@ -197,6 +198,10 @@ pub trait World: Send + Sync {
     }
     fn enemy_markers(&self, image: &RgbImage, scale: f64) -> Vec<Marker> {
         crate::factions::enemy_markers(image, scale, None)
+    }
+    /// The name over a blue ship (colonial_ships.rs), None when it cannot be read.
+    fn ship_name(&self, image: &RgbImage, scale: f64, marker: &Marker) -> Option<ShipName> {
+        crate::colonial_ships::read(image, scale, marker)
     }
     fn rammed(&self, image: &RgbImage, scale: f64) -> bool {
         crate::combat_log::rammed(image, Some(scale))
@@ -634,6 +639,8 @@ struct Guard {
     seen: Option<RgbImage>,
     /// The newest threat look read the sector's outpost as destroyed.
     outpost_destroyed: bool,
+    /// The blue ships' names read in this run.
+    ships: BTreeSet<String>,
 }
 
 /// What the delivery gate (`allowed`) reads, shared with the dispatcher's thread.
@@ -1016,17 +1023,46 @@ impl Mining {
                 self.guard.outpost_destroyed = destroyed;
                 // Enemies by colour (factions.py): blue players and yellow NPCs; red are allies.
                 let found = self.world.enemy_markers(&image, scale_or(scale, &image));
-                let mut markers = self.in_range(self.not_selected(found, Some(snapshot)));
+                let in_range = self.in_range(self.not_selected(found, Some(snapshot)));
+                // The user, 2026-12-28: "you keep running from NPCs"; bots attack only from near
+                // (colonial_ships.rs). A blue ship counts once its name can be read, and a bot only
+                // within its attack distance.
+                let mut markers = Vec::new();
+                let mut bots = Vec::new();
+                let mut names: Vec<(Marker, String)> = Vec::new();
+                for marker in in_range {
+                    if is_yellow(&marker) {
+                        markers.push(marker);
+                        continue;
+                    }
+                    if marker.distance > NAME_RANGE {
+                        continue;
+                    }
+                    let ship = self.world.ship_name(&image, scale_or(scale, &image), &marker);
+                    if let Some(ship) = &ship {
+                        self.note_ship(ship, &marker, &image);
+                        names.push((marker.clone(), ship.label.clone()));
+                    }
+                    match ship.and_then(|ship| ship.attacks_within) {
+                        Some(near) if marker.distance > near => {}
+                        Some(_) => {
+                            bots.push(marker.clone());
+                            markers.push(marker);
+                        }
+                        None => markers.push(marker),
+                    }
+                }
                 // The same enemy (its colour, within 500 m of where it was) on two looks in a row:
                 // one misread label stopped a run (a yellow "3915" read as 391 m).
                 // A yellow one within `platform_range` counts as it is: platforms sit still and
                 // attack nearer than 2 km. A blue one only near (`close_range`) or closing in (50 m nearer than
-                // the look before) while this ship is stopped, so its own flight does not count.
+                // the look before) while this ship is stopped, so its own flight does not count; a
+                // bot's attack distance is all it needs.
                 // Damage (the hull's fall) ends a run anyway.
                 let stopped = num(&field(Some(snapshot), "speed")) == Some(0.0);
                 let again: Vec<Marker> = markers.iter().filter(|m| self.guard.enemies.iter().any(|seen| {
                     m.colour == seen.colour && (m.distance - seen.distance).abs() <= 500
-                        && (is_yellow(m) || m.distance as f64 <= self.l.close_range
+                        && (is_yellow(m) || bots.contains(m) || m.distance as f64 <= self.l.close_range
                             || stopped && m.distance <= seen.distance - 50)
                 })).cloned().collect();
                 self.guard.enemies = markers.clone();
@@ -1035,14 +1071,27 @@ impl Mining {
                     markers = again;
                     self.keep_threat_frame(&image, &markers);
                     let nearest = nearest(&markers).clone();
+                    let name = names.iter().find(|(m, _)| *m == nearest).map_or(String::new(), |(_, name)| format!(" ({name})"));
                     return Err(Fault::Threat(Threat {
-                        reason: format!("hostile_near: {} enemy at {} m", colour_name(&nearest), nearest.distance),
+                        reason: format!("hostile_near: {} enemy at {} m{name}", colour_name(&nearest), nearest.distance),
                         marker: Some(nearest),
                     }));
                 }
             }
         }
         Ok(())
+    }
+
+    /// A blue ship's name, once a run, with the picture it was read on: the user says of each new
+    /// one whether it is a bot.
+    fn note_ship(&mut self, ship: &ShipName, marker: &Marker, image: &RgbImage) {
+        if !self.guard.ships.insert(ship.label.clone()) {
+            return;
+        }
+        let picture = format!("blue-ship-{:02}.png", self.guard.ships.len());
+        let _ = image.save(self.diagnostic.directory.join(&picture)); // evidence only
+        self.decide("blue_ship", vec![("name", json!(ship.label)), ("distance", json!(marker.distance)),
+                                      ("bot", json!(ship.attacks_within.is_some())), ("picture", json!(picture))]);
     }
 
     /// The combat log's newest line names an asteroid as the damage's source (rammed), on
@@ -3331,7 +3380,7 @@ pub fn run_mining(output: &Path, mut options: MiningOptions) -> Result<Map<Strin
         resources: resources.clone(), laser_slots, mined: IndexMap::new(), skipped: IndexMap::new(), yields: IndexMap::new(), result,
         entries: Vec::new(), tried: Vec::new(),
         guard: Guard { on: true, hull: VecDeque::new(), drain: VecDeque::new(), looked: 0., enemies: Vec::new(), seen: None,
-                       outpost_destroyed: false },
+                       outpost_destroyed: false, ships: BTreeSet::new() },
         clicks: VecDeque::new(), speeds: VecDeque::new(), kept: HashMap::new(), docked_looked: 0., prefer: None,
         spot: Spot { turning: true, ..Spot::default() }, passed: Vec::new(), decisions: VecDeque::new(), current: Value::Null,
         shown: None, rocks: Vec::new(), bumped: false, no_card: 0, jumps: 0, jumped_with: 0, transits: 0, transited_with: 0,

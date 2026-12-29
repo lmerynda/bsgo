@@ -89,6 +89,7 @@ pub mod incidents;
 pub mod program;
 pub mod ship;
 pub mod npc_fight;
+pub mod colonial_ships;
 pub mod mining;
 pub mod activities;
 pub mod wingman;
