@@ -12,6 +12,7 @@
 //!   wingman resources [Water Titanium]  # show or set what Auto-mine takes
 //!   wingman start scan_selected [--wait 20]
 //!   wingman start gemino_farm      # Spectris farm on blue NPCs of any HP
+//!   wingman start hatir_farm       # the same in place in Hatir, in any gear
 //!   wingman start bonamist_farm    # Spectris farm on Bonamist's one platform and its drones
 //!   wingman start serpentos_farm   # Spectris farm on yellow drones and blue NPCs up to 4000 HP, one at a time
 //!   wingman stop auto_scan_selected
@@ -67,6 +68,9 @@ pub fn farm(routine: &str) -> Option<Value> {
         // 0.21/s and 245 targets were engaged for 74 kills.
         // Its gear (the Fenrir's farm set): warheads in 2-7 on one pool, its own missile in 1 and 8.
         "gemino_farm" => Some(json!({"targets": ["Drones"], "prey": "blue", "max_hp": 1000000, "farm_set_slots": [2, 3, 4, 5, 6, 7]})),
+        // Hatir, by the outpost with the squad: Gemino's targets in whatever fit the user flies. Live
+        // 2026-12-29 the gear check ended the run over three launchers and five guns.
+        "hatir_farm" => Some(json!({"targets": ["Drones"], "prey": "blue", "max_hp": 1000000})),
         // Spectris (the user 2026-12-23): "farming platforms and if platforms are waiting to be
         // respawned then drones with 8XX hp"; its 1650-HP drones are passed over.
         "spectris_farm" => Some(json!({"targets": ["Platforms", "Drones"], "prey": "yellow", "max_hp": 900})),

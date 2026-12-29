@@ -131,7 +131,7 @@ fn tools() -> Value {
         },
         {
             "name": "start",
-            "description": "Start one routine (auto_mine, spectris_farm, gemino_farm, bonamist_farm, serpentos_farm, fly_to, \
+            "description": "Start one routine (auto_mine, spectris_farm, gemino_farm, hatir_farm, bonamist_farm, serpentos_farm, fly_to, \
                             ship_change, scan_field, ...; names under status.routines). options become CLI flags: \
                             {\"in_place\": true} is --in-place, {\"spot\": \"hatir_mining\"} is --spot hatir_mining, \
                             {\"ship\": \"Hel\"}, {\"resources\": [\"Tylium\"]}, {\"stay_docked\": true}, {\"undock\": true}, \
