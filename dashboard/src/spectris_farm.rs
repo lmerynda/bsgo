@@ -312,6 +312,14 @@ impl SpectrisFarm {
             .min_by_key(|&(_, ammo)| ammo)
     }
 
+    /// The gun slot with the lowest pool; on a tie the last, whose ammo panel was measured. A pool over
+    /// 10,000 shows as ∞ and does not read, so it is never bought for.
+    fn lowest_guns(&self, image: &RgbImage, scale: f64) -> Option<(u8, i64)> {
+        self.o.gun_slots.iter().rev()
+            .filter_map(|&slot| (self.o.readers.ammo)(image, scale, &[slot]).map(|ammo| (slot, ammo)))
+            .min_by_key(|&(_, ammo)| ammo)
+    }
+
     /// Rocket slots without the white outline.
     fn dark_rocket_slots(&self) -> Vec<u8> {
         self.o.rocket_slots.iter().copied().filter(|slot| !self.slots.get(slot).is_some_and(|s| s.active)).collect()
@@ -534,9 +542,12 @@ impl SpectrisFarm {
             self.pool_looks = if self.ammo.is_some() { 0 } else { self.pool_looks - 1 };
             self.decide("pool_at_start", vec![("ammo", json!(self.ammo)), ("slot", json!(low.map(|(slot, _)| slot)))]);
             if let Some((slot, _)) = low
-                && slot != 0 && self.restock(ship, scale, slot)? {
+                && slot != 0 && self.restock(ship, scale, slot, self.ammo)? {
                 let count = self.restock.count as i64;
                 self.set_count("restocks", count);
+                return Ok(Some("look".into()));
+            }
+            if self.restock_guns(ship, &image, scale)? {
                 return Ok(Some("look".into()));
             }
         }
@@ -740,11 +751,24 @@ impl SpectrisFarm {
         Ok(Some("waiting".into()))
     }
 
-    /// The shared restock, when the rocket pool is low: whether it tried.
-    fn restock(&mut self, ship: &Arc<Ship>, scale: f64, slot: u8) -> Result<bool, Exception> {
+    /// The guns' rounds, bought like the rockets' (the user 2026-12-29: "we should definitely implement
+    /// auto restock of the laser ammo"): whether it tried.
+    fn restock_guns(&mut self, ship: &Arc<Ship>, image: &RgbImage, scale: f64) -> Result<bool, Exception> {
+        let Some((slot, ammo)) = self.lowest_guns(image, scale) else { return Ok(false) };
+        self.decide("gun_pool_read", vec![("ammo", json!(ammo)), ("slot", json!(slot))]);
+        let tried = self.restock(ship, scale, slot, Some(ammo))?;
+        if tried {
+            let count = self.restock.count as i64;
+            self.set_count("restocks", count);
+        }
+        Ok(tried)
+    }
+
+    /// The shared restock, when slot `slot`'s pool of `pool` rounds is low: whether it tried.
+    fn restock(&mut self, ship: &Arc<Ship>, scale: f64, slot: u8, pool: Option<i64>) -> Result<bool, Exception> {
         let mut failure: Option<Exception> = None;
         let core = self.core.clone();
-        let ammo = json!(self.ammo);
+        let ammo = json!(pool);
         let tried = {
             let failed = std::cell::RefCell::new(&mut failure);
             let mut capture = || match ship.capture(30.0) {
@@ -798,10 +822,13 @@ impl SpectrisFarm {
             self.decide("pool_read", vec![("ammo", json!(self.ammo)), ("slot", json!(low.map(|(slot, _)| slot))),
                                           ("dark", json!(dark))]);
             if let Some((slot, _)) = low
-                && slot != 0 && self.restock(ship, scale, slot)? {
+                && slot != 0 && self.restock(ship, scale, slot, self.ammo)? {
                 let count = self.restock.count as i64;
                 self.set_count("restocks", count);
                 return Ok(Some("look".into())); // a fresh look once the panel is closed
+            }
+            if self.restock_guns(ship, &image, scale)? {
+                return Ok(Some("look".into()));
             }
             if self.ammo == Some(0) && !self.rockets_firing() {
                 self.core.update(vec![("state", json!("recorded")), ("reason", json!("out_of_ammo"))]);
