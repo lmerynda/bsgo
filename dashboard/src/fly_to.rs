@@ -122,22 +122,29 @@ pub const SPOTS: &[(&str, Spot)] = &[
     // "let's fly close to them, but better move around the map so that we don't bump into anybody".
     // Off the system map seen from above and from below that day: the group round -1, -90, 5; the
     // Basestar 13.7, -93.5 and the Battlestar -21.7, -91.5; the outpost 60, -88 with sentry platforms
-    // at x 48 and 72, y -76 and -100. Two flights: out of the outpost between its platforms, above it,
-    // then along the outside, where hardly a rock is, to about 2.2 km from the group.
+    // at x 48 and 72, y -76 and -100. The user drew the way on that picture: out of the outpost, along
+    // the outside past the Basestar's arms, then in between the group and the Battlestar. One flight
+    // each: `hatir_outside`, `hatir_battle_outside`, `hatir_battle`.
     ("hatir_outside", Spot {
         at: [61.0, -118.0, 14.0],
         climb: None,
-        face: [-1.0, -119.0, 8.0],
+        face: [-10.0, -118.0, 8.0],
         nose_down: false,
         around: &[],
     }),
-    ("hatir_battle", Spot {
-        at: [-1.0, -119.0, 8.0],
+    ("hatir_battle_outside", Spot {
+        at: [-10.0, -118.0, 8.0],
         climb: None,
-        face: [-1.0, -90.0, 5.0],
+        face: [-10.0, -98.0, 5.0],
         nose_down: false,
-        around: &[(13.7, -93.5, 15.0), (-1.0, -90.0, 14.0), (-21.7, -91.5, 10.0), (60.0, -88.0, 4.0),
-                  (48.0, -76.0, 3.0), (72.0, -76.0, 3.0), (48.0, -100.0, 3.0), (72.0, -100.0, 3.0)],
+        around: &[(13.7, -93.5, 15.0)],
+    }),
+    ("hatir_battle", Spot {
+        at: [-10.0, -98.0, 5.0],
+        climb: None,
+        face: [0.0, -90.0, 5.0],
+        nose_down: false,
+        around: &[],
     }),
 ];
 
