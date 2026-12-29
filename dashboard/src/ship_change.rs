@@ -4,7 +4,7 @@
 //! where we are to its beacon. Then we will be in dock range after jump". So, from space:
 //!
 //!   beacon_jump  galaxy map (N), the own sector, its card's Beacon row (0 Tylium); wait out the jump
-//!   dock         the DOCK button at the top centre, then the station's button bar
+//!   dock         the outpost's name, turning right in place until it is in view; the DOCK button at the top centre, then the station's button bar
 //!   hangar       Hangar, the ship's thumbnail (its name checked against the learnt crop), COMMAND, Ok
 //!   undock       UNDOCK once its ~29 s countdown ends; then the sector entry
 //!
@@ -28,6 +28,7 @@ use crate::program::{Core, Program, RunOptions, run_program};
 use crate::pyjson::{round_int, round_to};
 use crate::ship::Ship;
 use crate::station::{self, Anchor, Point};
+use crate::visible_scan_vision::{clear_near, same_view, view_fingerprint};
 use image::RgbImage;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -55,6 +56,11 @@ const DOCK_AGAIN_LOOKS: usize = 5;
 
 /// The longest wait, after undocking or a beacon jump, for the sector-entry banner to go.
 const ENTRY_SECONDS: f64 = 15.0;
+
+/// Turns to the right, 28 degrees each, that look all the way round for the outpost.
+const CIRCLE_TURNS: usize = 13;
+/// Where a right-click turns the ship by 28 degrees: right of the view's middle, in view heights.
+const TURN_RIGHT: f64 = 0.46;
 
 pub struct ShipChangeOptions {
     pub undock: bool,
@@ -275,17 +281,44 @@ impl ShipChange {
         Ok(None)
     }
 
+    /// Turn the stopped ship to the right, for the outpost's name to come into view.
+    fn turn_right(&mut self, ship: &Arc<Ship>, image: &RgbImage) -> Result<(), Exception> {
+        let (width, height) = (image.width() as f64, image.height() as f64);
+        let (x, y) = (round_int(width / 2.0 + TURN_RIGHT * height), round_int(height / 2.0));
+        let Some((x, y)) = clear_near(image, x, y, 0.14, flight_scale(ship)) else {
+            self.decide("no_clear_space", Vec::new());
+            return Ok(());
+        };
+        let before = view_fingerprint(image);
+        ship.click(x, y, "look_for_outpost", "right")?;
+        let seen = settled(ship, before.as_deref(), &self.options.sleep, &self.options.clock)?;
+        self.decide("turned", vec![("point", pair((x, y))), ("seen", json!(seen))]);
+        if Ship::field(ship.latest().as_deref(), "speed").and_then(|v| v.as_f64()).is_some_and(|speed| speed > 0.0) {
+            ship.press("PageDown", Some("look_for_outpost_brake"))?; // the click set the ship moving
+        }
+        Ok(())
+    }
+
     fn state_dock(&mut self, ship: &Arc<Ship>) -> Result<Option<String>, Exception> {
         let until = self.clock() + self.options.dock_seconds;
+        let mut turns = 0;
         let mut image = ship.capture(30.0)?;
         while !station::dock_offered(Some(&image), None) {
-            if self.clock() >= until || ship.canceled() {
+            if (self.clock() >= until && turns >= CIRCLE_TURNS) || ship.canceled() {
                 self.keep(&image, "no-dock");
-                return Ok(self.fail("dock_not_offered", Vec::new()));
+                return Ok(self.fail("dock_not_offered", vec![("turns", json!(turns))]));
             }
             image = match self.select_outpost(ship, &image)? {
                 Some(image) => image,
-                None => ship.capture(30.0)?,
+                // Live 2026-12-29 in Hatir the beacon jump left the outpost beside the ship, its name
+                // past the view's right edge, and 21 looks at the same view found nothing.
+                None => {
+                    if turns < CIRCLE_TURNS {
+                        self.turn_right(ship, &image)?;
+                        turns += 1;
+                    }
+                    ship.capture(30.0)?
+                }
             };
             if !station::dock_offered(Some(&image), None) {
                 self.sleep(1.0);
@@ -494,6 +527,23 @@ impl Program for ShipChange {
             other => Err(Exception::new("AttributeError", format!("'ShipChange' object has no attribute 'state_{other}'"))),
         }
     }
+}
+
+/// Until the view has changed from `before` and holds still, 20 s at most; whether it changed.
+pub fn settled(ship: &Arc<Ship>, before: Option<&[u8]>, sleep: &Sleep, clock: &Clock) -> Result<bool, Exception> {
+    let start = clock();
+    let (mut changed, mut still, mut last) = (false, 0, None::<Vec<u8>>);
+    while clock() - start < if changed { 20.0 } else { 8.0 } && !ship.canceled() {
+        sleep(0.4);
+        let current = view_fingerprint(&ship.capture(30.0)?);
+        changed = changed || (before.is_some() && current.is_some() && !same_view(before, current.as_deref()));
+        still = if same_view(last.as_deref(), current.as_deref()) { still + 1 } else { 0 };
+        last = current;
+        if changed && still >= 2 {
+            break;
+        }
+    }
+    Ok(changed)
 }
 
 /// Docked there is no hull: inputs are gated by the stop file and focus only.

@@ -51,6 +51,8 @@ struct Game {
     dock_ignored: usize,
     /// Captures the landing banner still shows for after the jump; it takes any click for itself.
     landing: usize,
+    /// Turns to the right that bring the outpost beside the arrived ship into view.
+    away: usize,
     /// The hangar draws no COMMAND the reader knows.
     command_hidden: bool,
 }
@@ -68,7 +70,7 @@ impl Game {
         Game { state: start.into(), slot: hangar_open.then_some(14), commanded: None, captures: 0, jumped_at: 0, clicks: Vec::new(),
                keys_seen: 0, flying, map, card, blank, banner, slots,
                slot_frames: BTreeMap::from([(0, "slot-00-raider"), (7, "slot-07-advanced-spectre"), (11, "slot-11-advanced-hel"),
-                                            (12, "slot-12-advanced-jormung")]), dock_ignored: 0, landing: 0, command_hidden: false }
+                                            (12, "slot-12-advanced-jormung")]), dock_ignored: 0, landing: 0, away: 0, command_hidden: false }
     }
 
     fn at(&self, place: (i64, i64), anchor: Anchor) -> (i64, i64) {
@@ -84,7 +86,8 @@ impl Game {
                 self.jumped_at = self.captures;
             }
             "arrival" if self.landing > 0 => self.landing = 0, // "perform any action to enter": the click is gone
-            "arrival" if near(point, (1771, 614), 30) => self.state = "selected".into(), // the outpost's name: DOCK shows
+            "arrival" if self.away > 0 && point.0 > 1600 => self.away -= 1,
+            "arrival" if self.away == 0 && near(point, (1771, 614), 30) => self.state = "selected".into(), // the outpost's name: DOCK shows
             "selected" if near(point, self.at(station::DOCK, Anchor::Top), 30) && self.dock_ignored > 0 => self.dock_ignored -= 1,
             "selected" if near(point, self.at(station::DOCK, Anchor::Top), 30) => self.state = "docked".into(),
             "docked" if near(point, self.at(station::HANGAR, Anchor::Bottom), 40) => {
@@ -139,6 +142,7 @@ impl Game {
                 self.landing -= 1;
                 self.banner.clone()
             }
+            "arrival" if self.away > 0 => load("flight-start"),
             "arrival" => load("arrival"),
             "selected" => load("outpost-selected"),
             "docked" | "confirm" | "commanded" => load("docked"),
@@ -292,6 +296,20 @@ fn nothing_is_clicked_under_the_landing_banner() {
     let game = game.lock().unwrap();
     let arrival: Vec<_> = game.clicks.iter().filter(|(state, _)| state == "arrival").collect();
     assert_eq!(arrival.len(), 1, "one click, on the outpost's name, once the banner is gone: {arrival:?}");
+}
+
+/// Live 2026-12-29 in Hatir: the ship arrived with the outpost past the view's right edge, looked at
+/// the same view for 30 s, and the run ended dock_not_offered.
+#[test]
+fn an_outpost_beside_the_view_is_turned_to() {
+    let scratch = Scratch::new("ship-change");
+    let mut game = Game::new("flight", false, 7147);
+    game.away = 1;
+    let game = Arc::new(Mutex::new(game));
+    let result = run_change(&scratch.0, &game, "Hel");
+    let kinds = kinds(&result);
+    assert_eq!(result["reason"], "ship_changed", "{kinds:?}");
+    assert_eq!(kinds.iter().filter(|k| *k == "turned").count(), 1, "{kinds:?}");
 }
 
 /// Live 2026-12-24 at Gemino: the first DOCK click, 0.3 s after the button showed, was not taken.

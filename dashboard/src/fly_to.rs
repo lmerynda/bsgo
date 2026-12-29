@@ -23,9 +23,9 @@ use crate::exception::Exception;
 use crate::program::{Core, Program, RunOptions, run_program};
 use crate::pyjson::round_to;
 use crate::ship::Ship;
-use crate::ship_change::{Clock, Sleep, keep_frame, real_clock, real_sleep};
+use crate::ship_change::{Clock, Sleep, keep_frame, real_clock, real_sleep, settled};
 use crate::system_map::{Position, coordinates, shown};
-use crate::visible_scan_vision::{clear_near, same_view, view_fingerprint};
+use crate::visible_scan_vision::{clear_near, view_fingerprint};
 use image::RgbImage;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -609,7 +609,7 @@ impl FlyTo {
         let turned = (((x as f64 - cx) / focal).atan().to_degrees(), ((cy - y as f64) / focal).atan().to_degrees());
         let before = view_fingerprint(image);
         ship.click(x, y, "fly_to_turn", "right")?;
-        let changed = self.settled(ship, before.as_deref())?;
+        let changed = settled(ship, before.as_deref(), &self.options.sleep, &self.options.clock)?;
         self.attitude = self.attitude.map(|now| now.clicked(turned.0, turned.1));
         self.turns.push(turned);
         self.decide("turned", vec![("right", json!(round_to(turned.0, 1))), ("up", json!(round_to(turned.1, 1))), ("seen", json!(changed))]);
@@ -627,23 +627,6 @@ impl FlyTo {
             self.brake(ship)?;
         }
         Ok(Some(()))
-    }
-
-    /// Until the view has changed and holds still, 20 s at most; whether it changed.
-    fn settled(&self, ship: &Arc<Ship>, before: Option<&[u8]>) -> Result<bool, Exception> {
-        let start = self.clock();
-        let (mut changed, mut still, mut last) = (false, 0, None::<Vec<u8>>);
-        while self.clock() - start < if changed { 20.0 } else { 8.0 } && !ship.canceled() {
-            self.sleep(0.4);
-            let current = view_fingerprint(&ship.capture(30.0)?);
-            changed = changed || (before.is_some() && current.is_some() && !same_view(before, current.as_deref()));
-            still = if same_view(last.as_deref(), current.as_deref()) { still + 1 } else { 0 };
-            last = current;
-            if changed && still >= 2 {
-                break;
-            }
-        }
-        Ok(changed)
     }
 
     fn speed(&self, ship: &Arc<Ship>) -> Option<f64> {
