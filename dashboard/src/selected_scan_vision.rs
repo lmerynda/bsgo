@@ -40,10 +40,28 @@ fn neutral_text_mask(image: &RgbImage, minimum: u8) -> Mask {
     })
 }
 
-static LABEL_TEMPLATE: LazyLock<Mask> = LazyLock::new(|| {
-    let path = crate::repo::root().join("dashboard/assets/data/selected-asteroid-label.png");
+/// The ASTEROID label over a selected rock at one text size, with what hangs off its top left
+/// corner: the box of the ore's icon and the red bar's area.
+struct Label {
+    template: Mask,
+    icon: (i64, i64),
+    bar: (i64, i64),
+}
+
+fn label_template(name: &str) -> Mask {
+    let path = crate::repo::root().join("dashboard/assets/data").join(name);
     neutral_text_mask(&image::open(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())).to_rgb8(), 110)
-});
+}
+
+/// The usual label, and a smaller one under the same bracket: the second account's game writes the
+/// names over things at 5/6 of the size (4K, UI Scale 150% on both, live 2026-12-28). Until it was
+/// known no marker was found there, and each rock went by the clicked blob's colour.
+static LABELS: LazyLock<[Label; 2]> = LazyLock::new(|| [
+    Label { template: label_template("selected-asteroid-label.png"), icon: (24, 36), bar: (0, 24) },
+    Label { template: label_template("selected-asteroid-label-small.png"), icon: (15, 33), bar: (-8, 20) },
+]);
+/// Which of LABELS was found last: the game's text size does not change within a session.
+static LAST_LABEL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// Find one ASTEROID world label in native large-HUD flight view.
 ///
@@ -61,7 +79,24 @@ pub fn locate_selected_marker(image: &RgbImage, selected_asteroid_verified: bool
     if (iw, ih) != (2560, 1440) && !(native_equivalent && iw > 2010 && ih > 1040) {
         return location(None, "unsupported_selected_marker_frame_geometry", 0);
     }
-    let template = &*LABEL_TEMPLATE;
+    use std::sync::atomic::Ordering;
+    let last = LAST_LABEL.load(Ordering::Relaxed);
+    let first = locate_label(image, &LABELS[last], near);
+    if first.box_.is_some() {
+        return first;
+    }
+    let other = locate_label(image, &LABELS[1 - last], near);
+    if other.box_.is_some() {
+        LAST_LABEL.store(1 - last, Ordering::Relaxed);
+        return other;
+    }
+    first
+}
+
+/// One ASTEROID label of this text size with the selection's red bar under it.
+fn locate_label(image: &RgbImage, label: &Label, near: Option<Box4>) -> SelectedMarkerLocation {
+    let (iw, ih) = (image.width() as i64, image.height() as i64);
+    let template = &label.template;
     let (height, width) = template.shape();
     // Exclude target-panel title, sidebar, chat and own lower control HUD.
     // The reviewed Exrun label is translucent: its complete native glyphs
@@ -121,17 +156,18 @@ pub fn locate_selected_marker(image: &RgbImage, selected_asteroid_verified: bool
     }
     // Other labelled rocks (scanned ones, squad targets) show the same label; only
     // the selected one carries the red bar across the top of its frame.
-    let selected: Vec<&(f64, i64, i64)> = labels.iter().filter(|l| selection_bar(image, l.1, l.2)).collect();
+    let selected: Vec<&(f64, i64, i64)> = labels.iter().filter(|l| selection_bar(image, l.1 + label.bar.0, l.2 + label.bar.1)).collect();
     if selected.len() != 1 {
         return location(None, "selected_marker_absent_or_multiple", selected.len());
     }
     let (_, x, y) = *selected[0];
-    location(Some((x + 24, y + 36, x + 80, y + 80)), "measured_world_label_located", labels.len())
+    let (x, y) = (x + label.icon.0, y + label.icon.1);
+    location(Some((x, y, x + 56, y + 44)), "measured_world_label_located", labels.len())
 }
 
-/// The red bar 26-35 px under a label's top: 319-777 red px on reviewed native markers.
+/// The selection's red bar in the 100 x 14 px at (x, y): 319-777 red px on reviewed native markers.
 fn selection_bar(image: &RgbImage, x: i64, y: i64) -> bool {
-    pil::crop(image, x, y + 24, x + 100, y + 38).pixels().filter(|p| {
+    pil::crop(image, x, y, x + 100, y + 14).pixels().filter(|p| {
         let [r, g, b] = p.0.map(i16::from);
         r >= 120 && r >= 2 * g + 20 && r >= 2 * b + 10
     }).count() >= 150
@@ -291,6 +327,45 @@ impl MarkerClassification {
     }
 }
 
+/// The icon the game draws on a selected, scanned rock: Water, Titanium or Tylium.
+///
+/// ore_icons.json holds each icon as 16 x 12 mean colours of the marker's box, from 23 saved
+/// pictures (null where the background shows through). Left out in turn, each picture was 2-9 from
+/// its own icon and 47 or more from every other one, unscanned and empty rocks included.
+/// Live 2026-12-28: the colour counts below read no Tylium icon on a brown rock and few Titanium
+/// ones, so the clicked blob's colour named the rock: Titanium was mined as Water, and Water under
+/// Hatir's orange sky as Tylium.
+fn ore_icon(crop: &RgbImage) -> Option<&'static str> {
+    type Icon = Vec<Option<[f64; 3]>>;
+    static ICONS: std::sync::LazyLock<Vec<(&'static str, Icon)>> = std::sync::LazyLock::new(|| {
+        let mut icons: std::collections::HashMap<String, Icon> =
+            serde_json::from_str(include_str!("ore_icons.json")).expect("ore_icons.json");
+        ["Water", "Titanium", "Tylium"].into_iter().map(|name| (name, icons.remove(name).expect("an icon"))).collect()
+    });
+    let (w, h) = (crop.width(), crop.height());
+    if w < 16 || h < 12 {
+        return None;
+    }
+    let cells: Vec<[f64; 3]> = (0..12).flat_map(|j| (0..16).map(move |i| (i, j))).map(|(i, j)| {
+        let (mut sum, mut count) = ([0.0; 3], 0.0);
+        for y in j * h / 12..(j + 1) * h / 12 {
+            for x in i * w / 16..(i + 1) * w / 16 {
+                let p = crop.get_pixel(x, y).0;
+                (0..3).for_each(|c| sum[c] += p[c] as f64);
+                count += 1.0;
+            }
+        }
+        sum.map(|s| s / count)
+    }).collect();
+    let far = |icon: &Icon| {
+        let apart: Vec<f64> = icon.iter().zip(&cells).filter_map(|(icon, cell)| icon.as_ref()
+            .map(|icon| (0..3).map(|c| (icon[c] - cell[c]).abs()).sum::<f64>() / 3.0)).collect();
+        apart.iter().sum::<f64>() / apart.len() as f64
+    };
+    ICONS.iter().map(|(name, icon)| (*name, far(icon))).filter(|(_, far)| *far < 25.0)
+        .min_by(|a, b| a.1.total_cmp(&b.1)).map(|(name, _)| name)
+}
+
 /// Read a verified texture-only ROI; never search arbitrary image areas.
 ///
 /// `scaled_hud`: the frame was resampled from another size, where the measured
@@ -304,6 +379,10 @@ pub fn classify_selected_marker(image: &RgbImage, b: Box4, marker_location_verif
         return MarkerClassification::new("unknown", "unsupported_marker_geometry", 0, 0.0);
     }
     let crop = pil::crop(image, b.0, b.1, b.2, b.3);
+    if let Some(resource) = ore_icon(&crop) {
+        return MarkerClassification { scan_state: "scanned", reason: "ore_icon", bright_chromatic_pixels: 0,
+            bright_chromatic_fraction: 0.0, resource: Some(resource), resource_reason: "ore_icon" };
+    }
     // Measured 036-038 baselines contain up to 1,444 blue cursor-halo pixels;
     // all but one have value <= .65. Post-scan textures contain 684-1,147
     // bright chromatic pixels in 2,200-2,970 pixels. Keep an explicit gap.
@@ -428,4 +507,22 @@ pub fn verify_selected_scan_transition(before_image: &RgbImage, after_image: &Rg
         return result("unknown", observed.reason);
     }
     result("scanned", "selected_scan_texture_transition_verified")
+}
+
+/// `selected-ore <picture>...`: the ore read on the selected rock of saved pictures.
+pub fn main(argv: &[String]) -> Result<String, crate::exception::Exception> {
+    let mut rows = Vec::new();
+    for path in argv {
+        let image = image::open(path).map_err(|e| crate::exception::Exception::new("ValueError", &format!("{path}: {e}")))?.to_rgb8();
+        let scale = crate::hud_scale::detect_scale(&image).0.unwrap_or(image.height() as f64 / 1665.0);
+        reset_phase();
+        let started = std::time::Instant::now();
+        let (marker, read, reason) = read_selected_marker(&image, true, Some(scale));
+        let took = started.elapsed().as_millis();
+        rows.push(match (marker, read) {
+            (Some(b), Some(read)) => format!("{path}|{},{},{},{}|{}|{}|{took} ms", b.0, b.1, b.2, b.3, read.resource.unwrap_or("unread"), read.reason),
+            _ => format!("{path}|no marker|{reason}|{took} ms"),
+        });
+    }
+    Ok(rows.join("\n"))
 }
