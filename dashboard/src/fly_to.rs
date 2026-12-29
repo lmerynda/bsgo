@@ -121,7 +121,7 @@ pub const SPOTS: &[(&str, Spot)] = &[
     // The user (2026-12-29), of the Cylons fighting between the Battlestar and the Basestar in Hatir:
     // "let's fly close to them, but better move around the map so that we don't bump into anybody".
     // Off the system map seen from above and from below that day: the group round -1, -90, 5; the
-    // Basestar 13.7, -93.5 and the Battlestar -21.7, -91.5; the outpost 60, -88 with sentry platforms
+    // Basestar 13.7, -93.5 (scenery, nothing to hit: the user) and the Battlestar -21.7, -91.5; the outpost 60, -88 with sentry platforms
     // at x 48 and 72, y -76 and -100. The user drew the way on that picture: out of the outpost, along
     // the outside past the Basestar's arms, then in between the group and the Battlestar. One flight
     // each: `hatir_outside`, `hatir_battle_outside`, `hatir_battle`.
@@ -137,7 +137,7 @@ pub const SPOTS: &[(&str, Spot)] = &[
         climb: None,
         face: [-10.0, -98.0, 5.0],
         nose_down: false,
-        around: &[(13.7, -93.5, 15.0)],
+        around: &[],
     }),
     ("hatir_battle", Spot {
         at: [-10.0, -98.0, 5.0],
