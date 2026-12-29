@@ -31,6 +31,7 @@ fn main() {
         Some("log-retention") => print_result(bsgo::log_retention::main(rest,
             &bsgo::repo::root().join("logs").join("mining").join("live-20261003"))),
         Some("selected-ore") => print_result(bsgo::selected_scan_vision::main(rest)),
+        Some("ammo-plates") => print_result(bsgo::ammo_plates::main(rest)),
         Some("ship-names") => print_result(bsgo::colonial_ships::main(rest)),
         Some("run-timing") => print_result(bsgo::run_timing::main(rest)),
         _ => bsgo::easy_launcher::main(&argv),

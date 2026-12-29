@@ -9,6 +9,7 @@
 //! The reference bank is compiled in from `dashboard/assets/ammo-plate-digits.json`.
 
 use crate::cv::np_mean;
+use crate::exception::Exception;
 use crate::pil::{self, Filter, Plane};
 use crate::weapon_slots::plate;
 use image::RgbImage;
@@ -123,6 +124,11 @@ pub fn crop_rgb(image: &RgbImage, left: i64, top: i64, right: i64, bottom: i64) 
 
 /// The count on `slot`'s plate, or None when it does not read cleanly.
 pub fn read_ammo(image: &RgbImage, scale: f64, slot: u8) -> Option<i64> {
+    read_plate(image, scale, slot).0.ok()
+}
+
+/// The count or why there is none, and the white pixels it was read from.
+fn read_plate(image: &RgbImage, scale: f64, slot: u8) -> (Result<i64, String>, Mask) {
     let (width, height) = (image.width() as f64, image.height() as f64);
     let (dx, dy) = plate(slot);
     let (cx, cy) = (width - dx * scale, height - dy * scale);
@@ -147,7 +153,7 @@ pub fn read_ammo(image: &RgbImage, scale: f64, slot: u8) -> Option<i64> {
         }
     }
     if !(1..=5).contains(&runs.len()) {
-        return None;
+        return (Err(format!("{} glyphs", runs.len())), mask);
     }
     let (mut text, mut heights) = (String::new(), Vec::new());
     for (left, right) in runs {
@@ -169,15 +175,15 @@ pub fn read_ammo(image: &RgbImage, scale: f64, slot: u8) -> Option<i64> {
         // The runner-up is the best other digit: a digit's own variants do not compete.
         let runner_up = scores.iter().find(|(_, digit)| *digit != scores[0].1).map_or(1.0, |s| s.0);
         if scores[0].0 > 0.18 || runner_up - scores[0].0 < 0.04 {
-            return None;
+            return (Err(format!("after {text:?}: {} at {:.3}, next digit at {runner_up:.3}", scores[0].1, scores[0].0)), mask);
         }
         text.push_str(scores[0].1);
     }
     let (max, min) = (*heights.iter().max().unwrap(), *heights.iter().min().unwrap());
     if max - min > 1 || (max as f64) < 6.0 * scale || (text.starts_with('0') && text.len() > 1) {
-        return None;
+        return (Err(format!("{text:?} with glyph heights {heights:?}")), mask);
     }
-    text.parse().ok()
+    (text.parse().map_err(|_| text), mask)
 }
 
 /// The shared rocket pool: the reading most rocket plates agree on, or None.
@@ -186,4 +192,25 @@ pub fn rocket_ammo(image: &RgbImage, scale: f64, rocket_slots: &[u8]) -> Option<
     let count = |v: i64| readings.iter().filter(|&&r| r == v).count();
     let best = *readings.iter().max_by_key(|&&r| count(r))?;
     if count(best) * 2 > readings.len() || readings.len() == 1 { Some(best) } else { None }
+}
+
+/// `ammo-plates <picture>...`: the count read on every weapon slot of saved pictures; an unread one
+/// with its white pixels.
+pub fn main(argv: &[String]) -> Result<String, Exception> {
+    let mut rows = Vec::new();
+    for path in argv {
+        let image = image::open(path).map_err(|e| Exception::new("ValueError", &format!("{path}: {e}")))?.to_rgb8();
+        let scale = crate::hud_scale::detect_scale(&image).0.unwrap_or(image.height() as f64 / 1665.0);
+        rows.push(format!("{path} (HUD {scale:.4})"));
+        for (slot, _) in crate::weapon_slots::PLATES {
+            match read_plate(&image, scale, slot) {
+                (Ok(count), _) => rows.push(format!("  {slot}: {count}")),
+                (Err(why), mask) => {
+                    rows.push(format!("  {slot}: not read, {why}"));
+                    rows.extend(mask.data.chunks(mask.width).map(|row| row.iter().map(|&on| if on { '#' } else { '.' }).collect()));
+                }
+            }
+        }
+    }
+    Ok(rows.join("\n"))
 }
