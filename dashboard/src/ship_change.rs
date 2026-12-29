@@ -310,10 +310,12 @@ impl ShipChange {
             }
             image = match self.select_outpost(ship, &image)? {
                 Some(image) => image,
-                // Live 2026-12-29 in Hatir the beacon jump left the outpost beside the ship, its name
-                // past the view's right edge, and 21 looks at the same view found nothing.
+                // Live 2026-12-29 in Hatir the outpost's name was not in the view after the beacon jump,
+                // and 21 looks at that same view found nothing. The full circle, flown there next, met
+                // only sentry platforms: the outpost is outside it (above, below or too far, not known).
                 None => {
                     if turns < CIRCLE_TURNS {
+                        self.keep(&image, "look"); // what was in view, for a circle that finds nothing
                         self.turn_right(ship, &image)?;
                         turns += 1;
                     }

@@ -298,8 +298,8 @@ fn nothing_is_clicked_under_the_landing_banner() {
     assert_eq!(arrival.len(), 1, "one click, on the outpost's name, once the banner is gone: {arrival:?}");
 }
 
-/// Live 2026-12-29 in Hatir: the ship arrived with the outpost past the view's right edge, looked at
-/// the same view for 30 s, and the run ended dock_not_offered.
+/// Live 2026-12-29 in Hatir: the outpost's name was not in the view the ship arrived with; it looked
+/// at that same view for 30 s, and the run ended dock_not_offered.
 #[test]
 fn an_outpost_beside_the_view_is_turned_to() {
     let scratch = Scratch::new("ship-change");
@@ -310,6 +310,8 @@ fn an_outpost_beside_the_view_is_turned_to() {
     let kinds = kinds(&result);
     assert_eq!(result["reason"], "ship_changed", "{kinds:?}");
     assert_eq!(kinds.iter().filter(|k| *k == "turned").count(), 1, "{kinds:?}");
+    let frames = std::fs::read_dir(scratch.0.join("run").join("frames")).unwrap();
+    assert_eq!(frames.filter(|f| f.as_ref().unwrap().file_name().to_string_lossy().ends_with("-look.png")).count(), 1, "the view turned from is kept");
 }
 
 /// Live 2026-12-24 at Gemino: the first DOCK click, 0.3 s after the button showed, was not taken.
