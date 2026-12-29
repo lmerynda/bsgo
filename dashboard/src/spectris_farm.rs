@@ -38,7 +38,7 @@
 //!
 //! Squad (Hatir, 2026-11-28): beside squadmates, each look also reads their "select their target"
 //! buttons (squad_targets). Their targets come first; one that could not be used is passed over
-//! for `pass_seconds`. Out of a squad there are no buttons and nothing changes.
+//! for `pass_seconds`, and so is one no launcher lights on (a friend). Out of a squad there are no buttons and nothing changes.
 //!
 //! Prey "blue" selects blue markers (live in Gemino: Elite Vipers among the asteroids), with the
 //! same checks.
@@ -673,7 +673,7 @@ impl SpectrisFarm {
                         continue;
                     }
                     self.record_probe(&probe, &clicked, "fire_platform", vec![]);
-                    return self.fire(ship, &card, "platform");
+                    return self.fire(ship, &card, "platform", clicked.get("squad_slot").and_then(Value::as_i64));
                 }
                 Some("drone") => {
                     let at = now();
@@ -708,7 +708,7 @@ impl SpectrisFarm {
                         continue;
                     }
                     self.record_probe(&probe, &clicked, "fire_drone", vec![]);
-                    return self.fire(ship, &card, "drone");
+                    return self.fire(ship, &card, "drone", clicked.get("squad_slot").and_then(Value::as_i64));
                 }
                 _ => {}
             }
@@ -772,7 +772,7 @@ impl SpectrisFarm {
 
     /// F and G: every rocket and every gun on the selected target, watched until the rockets
     /// stop (it died). F is a toggle: one that turned firing rockets off goes again.
-    fn fire(&mut self, ship: &Arc<Ship>, card: &Map<String, Value>, what: &str) -> Result<Option<String>, Exception> {
+    fn fire(&mut self, ship: &Arc<Ship>, card: &Map<String, Value>, what: &str, squad_slot: Option<i64>) -> Result<Option<String>, Exception> {
         let busy = self.rockets_firing();
         ship.press("F", Some(&format!("spectris_{what}_rockets")))?;
         sleep(self.o.settle);
@@ -807,6 +807,15 @@ impl SpectrisFarm {
                 self.core.update(vec![("state", json!("recorded")), ("reason", json!("out_of_ammo"))]);
                 return Ok(None);
             }
+        }
+        if let Some(slot) = squad_slot && !self.rockets_firing() {
+            // Live 2026-12-29 in Hatir: a squadmate had selected another squadmate, whose card reads
+            // like any target. The game lights no launcher on a friend, and the farm sat on them.
+            self.squad_passed.insert(slot, now() + self.o.pass_seconds);
+            self.decide("squad_target_dropped", vec![("squad_slot", json!(slot)),
+                ("max_hp", card.get("max_hp").cloned().unwrap_or(Value::Null)),
+                ("distance", card.get("distance").cloned().unwrap_or(Value::Null))]);
+            return Ok(Some("look".into()));
         }
         if !self.o.gun_slots.is_empty() && self.guns_firing() != Some(true) {
             ship.press("G", Some(&format!("spectris_{what}_guns")))?;
