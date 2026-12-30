@@ -578,6 +578,7 @@ impl<S: Source + 'static> GuardedManualRoutines<S> {
                 _ => false,
             };
             let mut farm = SpectrisFarmOptions { platforms: has("Platforms"), drones: has("Drones"),
+                exrun_drones: args.assessment.get("exrun_drones") == Some(&json!(true)),
                 prey: args.assessment.get("prey").and_then(Value::as_str).unwrap_or("yellow").into(),
                 gun_slots: self.gun_slots.clone(), rocket_slots: self.rocket_slots.clone(), repair_enabled,
                 restock_enabled, rocket_range: FARM_RANGE, ..SpectrisFarmOptions::default() };

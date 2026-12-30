@@ -1339,6 +1339,34 @@ fn an_undamaged_drone_inside_1500_m_is_left_alone() {
 }
 
 #[test]
+fn exrun_checks_the_six_rocket_plates_and_ignores_a_squads_blue_target() {
+    let drone = (1500, 1100);
+    let other = (1300, 1000);
+    let scene = shared(Scene::new(vec![(drone, t(825).at(2800)), (other, t(825).at(1900).blue().squad(1))]));
+    let scratch = Scratch::new("spectris");
+    let result = farm(&scratch.0, &scene, run().set(|o| {
+        o.exrun_drones = true;
+        o.readers.ammo = Arc::new(|_, _, slots| (2..=7).contains(&slots[0]).then_some(8523));
+    }).until(move |s| s.hp(drone) <= 0.0));
+    assert_eq!(result["loop"]["limits"]["rocket_slots"], json!([2,3,4,5,6,7]));
+    assert_eq!(result["loop"]["limits"]["gun_slots"], json!([1,8]));
+    assert!(decided(&scratch.0).contains(&"farm_gear_on".into()));
+    assert_eq!(lock(&scene).hp(drone), 0.0);
+    assert_eq!(lock(&scene).hp(other), 825.0);
+}
+
+#[test]
+fn exrun_stops_before_engaging_in_a_group_of_colonials() {
+    let scene = shared(Scene::new(vec![((1500,1100), t(825).at(2800)), ((1100,1000), t(5005).at(2350).blue()),
+                                       ((1200,1200), t(5005).at(1800).blue())]));
+    let scratch = Scratch::new("spectris");
+    let result = farm(&scratch.0, &scene, run().set(|o| o.exrun_drones = true));
+    assert_eq!(result["reason"], json!("colonials_nearby"));
+    assert!(lock(&scene).clicks.is_empty());
+    assert!(!lock(&scene).keys().contains(&"F".to_string()));
+}
+
+#[test]
 fn the_pvp_set_on_the_farm_set_slots_ends_the_run_before_any_rocket() {
     // Live 2026-12-24: the Fenrir farmed Gemino in its PvP set, launchers 1-3 (1280) and guns 4-8 (4936).
     let scene = shared(Scene::new(vec![((1500, 1100), t(719).at(2100).blue())]));
