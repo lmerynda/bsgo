@@ -45,6 +45,16 @@ pub struct Spot {
 
 /// By activity (activities::ACTIVITIES, arrive "spot").
 pub const SPOTS: &[(&str, Spot)] = &[
+    // 276 Exrun, live 2026-12-29: above the central ring, nose toward alpha. From this
+    // position the stationary Fenrir cleared 14 Hunters and Seekers without taking damage.
+    // Climb on the way in so the final approach passes over the belt.
+    ("exrun_drones", Spot {
+        at: [12.0, -12.0, 33.5],
+        climb: Some(36.0),
+        face: [0.0, 0.0, 0.0],
+        nose_down: false,
+        around: &[],
+    }),
     // The user (2026-12-22): "This is where we should move to start Gemino farm", within 400 m, read
     // off the map there. The ship faced the near planetoid. Around: off the same map, the planetoids,
     // and the blue structure at the centre inside its yellow ring. The last five: the four Cylon stations
@@ -121,7 +131,7 @@ pub const SPOTS: &[(&str, Spot)] = &[
     // The user (2026-12-29), of the Cylons fighting between the Battlestar and the Basestar in Hatir:
     // "let's fly close to them, but better move around the map so that we don't bump into anybody".
     // Off the system map seen from above and from below that day: the group round -1, -90, 5; the
-    // Basestar 13.7, -93.5 and the Battlestar -21.7, -91.5; the outpost 60, -88 with sentry platforms
+    // Basestar 13.7, -93.5 (scenery, nothing to hit: the user) and the Battlestar -21.7, -91.5; the outpost 60, -88 with sentry platforms
     // at x 48 and 72, y -76 and -100. The user drew the way on that picture: out of the outpost, along
     // the outside past the Basestar's arms, then in between the group and the Battlestar. One flight
     // each: `hatir_outside`, `hatir_battle_outside`, `hatir_battle`.
@@ -137,7 +147,7 @@ pub const SPOTS: &[(&str, Spot)] = &[
         climb: None,
         face: [-10.0, -98.0, 5.0],
         nose_down: false,
-        around: &[(13.7, -93.5, 15.0)],
+        around: &[],
     }),
     ("hatir_battle", Spot {
         at: [-10.0, -98.0, 5.0],
@@ -524,7 +534,11 @@ impl FlyTo {
         }
         let units = length(minus(self.spot.at, at));
         self.decide("located", vec![("at", json!(at)), ("units_left", json!(round_to(units, 1)))]);
-        if units * self.metres_per_unit.unwrap_or(SCALE_CAUTIOUS_M) <= ARRIVE_M {
+        // At the Exrun orbit a 400 m miss can put the whole centre beyond rocket range.
+        // Read the distance to alpha directly in map units (about 75 m each), independently
+        // of the last leg's speed estimate. Keep the normal arrival tolerance for other farms.
+        let in_range = self.core.get("spot") != "exrun_drones" || (35.0..=39.5).contains(&length(at));
+        if in_range && units * self.metres_per_unit.unwrap_or(SCALE_CAUTIOUS_M) <= ARRIVE_M {
             return Ok(match self.attitude {
                 Some(_) => Some("face".into()),
                 None if self.legs == 0 => self.end("at_spot", vec![]), // it was there already, as the user parked it

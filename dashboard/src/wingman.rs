@@ -20,6 +20,7 @@
 //!   wingman jump hatir     # galaxy-map jumps, hop by hop, to the sector's beacon
 //!   wingman start fly_to --spot gemino_farm   # to the farm spot, by the sector map's coordinates
 //!   wingman switch gemino_farm   # stop what runs, change ship if needed, jump, fly to the spot, start
+//!   wingman switch exrun_drones  # Fenrir, jump to Exrun, climb over the belt, face the centre and farm
 //!       # which ship each activity flies: dashboard/config/activity-ships.json
 //!   wingman day [status]   # the day (dashboard/config/day.json): timed switches in a row, run in the dashboard
 //!   wingman incidents [--wait SECONDS]   # recent incidents; --wait: stand by as the operator until one
@@ -62,6 +63,10 @@ pub fn listener() -> PathBuf {
 /// Spectris farm presets, as the panel's farm modes send them: their request's options.
 pub fn farm(routine: &str) -> Option<Value> {
     match routine {
+        // Seekers (825 HP) and Hunters (1650 HP) orbit inside alpha. Keep all six launchers
+        // on one until it drops. The higher-HP platforms and blue ships are outside this run.
+        "exrun_drones" => Some(json!({"targets": ["Drones"], "prey": "yellow", "max_hp": 2000,
+                                     "one_at_a_time": true, "farm_set_slots": [2, 3, 4, 5, 6, 7]})),
         // Gemino: blue NPCs of any HP, 15 rockets each, then the next (the user 2026-12-25: firing
         // enough and moving on kills sooner, and they respawn sooner). The budget's 0.8 rockets/s
         // needs the farm gear's six launchers: with the PvP set on (three launchers) the plate dropped

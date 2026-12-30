@@ -1441,7 +1441,7 @@ fn switch_until_done(server: &Running, body: Value) -> (Value, Value) {
 }
 
 const LABELS: &str = r#"{"hatir_mining": "Hatir asteroid farm", "calibaan_mining": "Calibaan asteroid farm",
-    "exrun_mining": "Exrun asteroid farm",
+    "exrun_mining": "Exrun asteroid farm", "exrun_drones": "Exrun drone farm",
     "bonamist_farm": "Bonamist farm", "spectris_farm": "Spectris farm", "gemino_farm": "Gemino farm",
     "hatir_npc_farm": "Hatir NPC farm"}"#;
 
