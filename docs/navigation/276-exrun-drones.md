@@ -13,12 +13,15 @@ the plates are unreadable or Wingman reports `farm_gear_missing`.
 
 The centre lies outside the mining [safe zone](276-exrun-safe-zone.md). Watch for
 Colonials. Wingman checks for two or more blue contacts within 4,200 m before
-moving, when turning and about every four seconds under throttle. The farm checks
+moving, when turning and about once a second under throttle. While moving, one
+blue contact within 3,200 m also triggers a retreat. The farm checks
 within 3,000 m at each new target search. Either check stops the activity with
 `colonials_nearby`. After a clean automatic stop, the controller requests a jump to
-47 Tartalon. Verify arrival in the travel log. The game can block jumps in combat.
+47 Tartalon. During transit, Wingman cuts throttle and boost and checks that speed
+is falling so FTL can start charging during the coast. Verify arrival in the travel
+log. The game can block jumps in combat.
 The check only covers readable labels in the current view. It cannot distinguish
-players from NPCs or protect against a single attacker. Return to a friendly
+players from NPCs or guarantee escape. Return to a friendly
 outpost when done. An idle ship at alpha remains exposed.
 
 ## Flight and targets
@@ -51,7 +54,11 @@ patrol during the boosted crossing. The last map reading was (2, -5.8, 40.9).
 Speed readings accounted for 4,577 m over 77 map units, about 21% less than
 expected. The patrol destroyed the Fenrir before the farm started. This led to
 the shorter approach, in-flight patrol checks and automatic return request.
-These changes have only been tested offline so far.
+
+The third run entered at (117, -41.1, -2.3). During the climb, Wingman detected
+blue contacts at 1,625 and 3,002 m and automatically requested 47 Tartalon.
+It spent 16 seconds braking before starting travel and was destroyed during the
+countdown. This led to the faster checks and earlier handoff during deceleration.
 
 ## Original map observations
 

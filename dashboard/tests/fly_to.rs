@@ -161,10 +161,10 @@ fn fly(space: Space) -> (Map<String, Value>, Space, Vec<String>) {
 }
 
 fn fly_to(space: Space, spot: &str) -> (Map<String, Value>, Space, Vec<String>) {
-    fly_with_contacts(space, spot, false)
+    fly_with_contacts(space, spot, &[])
 }
 
-fn fly_with_contacts(space: Space, spot: &str, patrol: bool) -> (Map<String, Value>, Space, Vec<String>) {
+fn fly_with_contacts(space: Space, spot: &str, patrol: &'static [i64]) -> (Map<String, Value>, Space, Vec<String>) {
     let scratch = Scratch::new("fly-to");
     let space = Arc::new(Mutex::new(space));
     let keys = Arc::new(Mutex::new(Vec::new()));
@@ -196,8 +196,8 @@ fn fly_with_contacts(space: Space, spot: &str, patrol: bool) -> (Map<String, Val
     let watched = space.clone();
     let flight = FlyOptions { blue_ranges: Arc::new(move |_, _| {
                                   let s = watched.lock().unwrap();
-                                  if patrol && s.at[2] > 30.0 && s.speed > 45.0 { vec![3216, 3043, 2326] }
-                                  else { vec![3200, 7500] }
+                                  if !patrol.is_empty() && s.at[2] > 12.0 && s.speed > 60.0 { patrol.to_vec() }
+                                  else { vec![3800, 7500] }
                               }),
                               sleep: Arc::new(move |seconds| slept.lock().unwrap().pass(seconds)),
                               clock: Arc::new(move || timed.lock().unwrap().now), ..FlyOptions::default() };
@@ -250,18 +250,24 @@ fn exrun_brakes_short_when_the_boosted_run_covers_more_than_the_speed_reading() 
 }
 
 #[test]
-fn the_exrun_approach_brakes_for_a_patrol_even_during_boost() {
-    let (result, end, _) = fly_with_contacts(Space::new([116.4, -61.6, -1.1], 141.1), "exrun_drones", true);
-    assert_eq!(result["reason"], "colonials_nearby", "{}", end.journal);
-    assert!(end.speed == 0.0 && !end.throttle && !end.booster && !end.map);
-    assert!(end.at[0].hypot(end.at[1]) > 35.0);
+fn exrun_hands_off_the_return_jump_while_the_fenrir_coasts_with_boost_and_throttle_off() {
+    for ranges in [&[1625, 3002][..], &[3200], &[3850, 4120]] {
+        let (result, mut end, keys) = fly_with_contacts(Space::new([117.0, -41.1, -2.3], 145.0), "exrun_drones", ranges);
+        assert_eq!(result["reason"], "colonials_nearby", "{}", end.journal);
+        assert!(end.speed > 50.0 && end.speed < 63.0, "start charging as soon as braking is observed, speed {}", end.speed);
+        assert!(!end.throttle && !end.booster && !end.map);
+        assert_eq!(keys.last().unwrap(), "PageDown");
+        end.pass(30.0);
+        assert_eq!(end.speed, 0.0, "the ship still stops if the jump fails");
+        assert!(end.at[0].hypot(end.at[1]) > 35.0);
+    }
 }
 
 #[test]
 fn exrun_climbs_before_the_inner_belt_and_faces_the_drone_orbit() {
     // Entries from Muninn and Tartalon, the Cylon beacon and an approach from the south.
     for (start, yaw) in [([108.7, -113.3, 0.0], 130.0), ([113.3, -43.5, 1.1], 144.9), ([116.4, -61.6, -1.1], 141.1),
-                         ([88.7, -31.8, -3.5], 155.0), ([0.0, -150.0, 0.0], 90.0)] {
+                         ([88.7, -31.8, -3.5], 155.0), ([0.0, -150.0, 0.0], 90.0), ([117.0, -41.1, -2.3], 145.0)] {
         let (result, end, _) = fly_to(Space::new(start, yaw), "exrun_drones");
         let log = kinds(&result);
         assert_eq!(result["reason"], "at_spot", "{log}");
