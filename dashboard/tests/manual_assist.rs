@@ -889,7 +889,7 @@ impl Runner for Game {
         Ok(result)
     }
     fn supports(&self, name: &str) -> bool {
-        ["visible_scan", "spectris_farm", "npc_fight", "auto_mine"].contains(&name)
+        ["visible_scan", "spectris_farm", "npc_fight", "auto_mine", "travel", "fly_to"].contains(&name)
     }
     fn has(&self, method: &str) -> bool {
         method == "bring_game_forward"
@@ -1129,6 +1129,25 @@ fn e2e_a_run_that_fails_by_itself_is_handed_over_and_a_user_stop_is_not() {
     assert_eq!(launched.len(), 1, "the user's stop of the farm started nothing");
     assert!(launched[0].contains(&"--bg".to_string()));
     assert!(launched[0].last().unwrap().contains("Routine: auto_mine."));
+}
+
+#[test]
+fn an_exrun_patrol_ends_the_approach_or_farm_and_requests_a_home_jump() {
+    let _serial = serial();
+    for (name, request) in [("fly_to", json!({"spot": "exrun_drones"})),
+                            ("spectris_farm", bsgo::wingman::farm("exrun_drones").unwrap())] {
+        let wingman = Wingman::new();
+        assert_eq!(wingman.start(name, request)["accepted"], true);
+        if name == "spectris_farm" {
+            assert_eq!(wingman.game.assessment.lock().unwrap()["exrun_drones"], true);
+        }
+        wingman.game.end(json!({"reason":"colonials_nearby"}));
+        assert!(wingman.game.started.wait(Some(3.0)), "home jump after {name}");
+        assert_eq!(owner(&wingman.controller), "travel");
+        assert_eq!(wingman.game.assessment.lock().unwrap()["sector"], "47 TARTALON");
+        wingman.game.end(json!({"reason":"arrived"}));
+        wingman.wait_for_idle();
+    }
 }
 
 #[test]
