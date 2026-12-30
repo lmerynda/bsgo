@@ -344,6 +344,15 @@ mod desktop {
     #[test]
     fn the_click_spot_is_the_first_one_where_the_game_itself_is_under_the_cursor() {
         let _screen = screen();
+        // OwnedWindow takes physical coordinates. Match click_forward's DPI context when
+        // measuring the game and positioning the popup, including on a scaled desktop.
+        bsgo::native_capture::Win32.dpi_context(|| {
+            check_forward_spot();
+            Ok(())
+        }).unwrap();
+    }
+
+    fn check_forward_spot() {
         let game = OwnedWindow::open("bsgo-forward-game", (60, 60), (500, 360));
         assert_eq!(forward_spot(game.hwnd), Some((FORWARD_SPOTS[0], spot(&game, 0))));
         // A popup over the top middle: that spot would click the popup, so the next one is used.
