@@ -88,7 +88,7 @@ fn exrun_fires_on_one_yellow_drone_at_a_time_with_the_six_launcher_fit() {
     let post = requests.iter().find(|r| r.0 == "POST").unwrap();
     assert_eq!(post.2, json!({"action":"start", "routine":"spectris_farm", "source":"cli",
         "request":{"targets":["Drones"], "prey":"yellow", "max_hp":2000, "one_at_a_time":true,
-                   "farm_set_slots":[2,3,4,5,6,7]}}));
+                   "exrun_drones":true}}));
 }
 
 #[test]

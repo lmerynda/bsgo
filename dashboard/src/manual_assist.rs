@@ -1015,17 +1015,21 @@ impl ManualAssistController {
             // Platform: 4250); one_at_a_time keeps every rocket on a target until it is down.
             let prey = get("prey").cloned().unwrap_or(json!("yellow"));
             let one_at_a_time = get("one_at_a_time").cloned().unwrap_or(Value::Null);
+            let exrun = get("exrun_drones").cloned().unwrap_or(json!(false));
             // farm_set_slots: the slots whose plates must agree before the farm fires (its gear set).
             let farm_set = get("farm_set_slots").cloned().unwrap_or(Value::Null);
             let slots_ok = farm_set.is_null() || farm_set.as_array().is_some_and(|slots| !slots.is_empty()
                 && slots.iter().all(|slot| slot.as_i64().is_some_and(|n| (1..=8).contains(&n))));
             let limits: Vec<(&str, Value)> = ["max_hp", "platform_hp"].iter().map(|k| (*k, get(k).cloned().unwrap_or(Value::Null))).collect();
             if !["yellow", "blue", "both"].iter().any(|p| prey == json!(p))
-                || !(one_at_a_time.is_null() || one_at_a_time.is_boolean()) || !slots_ok
+                || !(one_at_a_time.is_null() || one_at_a_time.is_boolean()) || !slots_ok || !exrun.is_boolean()
                 || limits.iter().any(|(_, v)| !v.is_null() && !(is_int(v) && v.as_i64().is_some_and(|v| v >= 1))) {
                 rejection = rejection.or(Some("farm_options_invalid".into()));
             } else {
                 assessment.insert("prey".into(), prey);
+                if exrun == true {
+                    assessment.insert("exrun_drones".into(), exrun);
+                }
                 if one_at_a_time == json!(true) {
                     assessment.insert("one_at_a_time".into(), json!(true));
                 }

@@ -107,6 +107,8 @@ impl Default for Readers {
 
 /// `SpectrisFarm(...)`'s keyword arguments, with Python's defaults.
 pub struct SpectrisFarmOptions {
+    /// Fenrir in the centre of Exrun, with two guns and six Hounders.
+    pub exrun_drones: bool,
     pub platform_hp: i64,
     pub drone_max_hp: i64,
     /// Rockets per drone: the first `(up_to_max_hp, rockets)` whose bound its maximum HP is within.
@@ -156,6 +158,7 @@ pub struct SpectrisFarmOptions {
 impl Default for SpectrisFarmOptions {
     fn default() -> Self {
         SpectrisFarmOptions {
+            exrun_drones: false,
             platform_hp: PLATFORM_HP, drone_max_hp: 1800, drone_rockets: vec![(1000, 15), (1800, 30)],
             rockets_per_second: 0.8, undamaged_min_range: 1500.0, farm_set_slots: Vec::new(), silent_seconds: 60.0, finishing_metres: 400.0, platforms: true, drones: true, clicks_per_look: 8, look_interval: 5.0,
             poll: 2.0, stall_seconds: 120.0, settle: 0.4, follow: 40.0, rocket_range: crate::loadout::FARM_RANGE, hull_rest: 0.8,
@@ -250,7 +253,18 @@ struct Picked {
 }
 
 impl SpectrisFarm {
-    pub fn new(o: SpectrisFarmOptions) -> Result<Self, Exception> {
+    pub fn new(mut o: SpectrisFarmOptions) -> Result<Self, Exception> {
+        if o.exrun_drones {
+            // Checking the plates alone left slot 7 in the gun pool and counted gun 1 as
+            // a dark launcher after every F. Use the same fit for detection and restock.
+            o.rocket_slots = (2..=7).collect();
+            o.gun_slots = vec![1, 8];
+            o.farm_set_slots = o.rocket_slots.clone();
+            o.prey = "yellow".into();
+            o.platforms = false;
+            o.drone_max_hp = o.drone_max_hp.min(2000);
+            o.drone_rockets.clear();
+        }
         let colours = match o.prey.as_str() {
             "yellow" => vec![Colour::Yellow],
             "blue" => vec![Colour::Blue],
@@ -503,6 +517,17 @@ impl SpectrisFarm {
             return Ok(Some("waiting".into()));
         }
         let (image, scale) = self.view(ship)?;
+        if self.o.exrun_drones {
+            // A group closed from the right during the first automated run. Avoid taking
+            // another target while they are in range. A blue marker alone may be a patrol.
+            let nearby: Vec<_> = (self.o.readers.markers)(&image, scale, Colour::Blue, None)
+                .iter().filter_map(|m| int(m.get("distance"))).filter(|d| (1..=3000).contains(d)).collect();
+            if nearby.len() >= 2 {
+                self.decide("colonials_nearby", vec![("distances", json!(nearby))]);
+                self.core.update(vec![("state", json!("recorded")), ("reason", json!("colonials_nearby"))]);
+                return Ok(None);
+            }
+        }
         if let Some((x, y)) = crate::notification::ok_button(&image, scale) {
             // A NOTIFICATION dialog ("Hold full - item moved to Locker") sits over the view's centre.
             ship.click(x, y, "spectris_notification_ok", "left")?;
@@ -559,9 +584,12 @@ impl SpectrisFarm {
         let seen: Vec<Value> = self.colours.iter()
             .flat_map(|&colour| (self.o.readers.markers)(&image, scale, colour, Some(&mut vision))).collect();
         self.squad_passed.retain(|_, until| *until > at);
-        let squad: Vec<Value> = (self.o.readers.squad)(&image, Some(scale)).get("buttons").and_then(Value::as_array).into_iter()
+        // Squad buttons do not carry a marker colour. Exrun takes only visible yellow drones.
+        let squad: Vec<Value> = if self.o.exrun_drones { Vec::new() } else {
+            (self.o.readers.squad)(&image, Some(scale)).get("buttons").and_then(Value::as_array).into_iter()
             .flatten().filter(|b| !b["slot"].as_i64().is_some_and(|s| self.squad_passed.contains_key(&s)))
-            .map(|b| json!({"x": b["point"][0], "y": b["point"][1], "distance": null, "squad_slot": b["slot"]})).collect();
+            .map(|b| json!({"x": b["point"][0], "y": b["point"][1], "distance": null, "squad_slot": b["slot"]})).collect()
+        };
         let platform_priority = self.o.platforms && self.o.drones;
         let (mut out_of_range, mut passed_over, mut markers) = (Vec::new(), Vec::new(), Vec::new());
         for marker in &seen {
@@ -975,6 +1003,7 @@ impl Program for SpectrisFarm {
         fields.insert("ammo".into(), json!(self.ammo));
         fields.insert("inspected".into(), json!(self.inspected));
         fields.insert("limits".into(), json!({"platform_hp": self.o.platform_hp, "drone_max_hp": self.o.drone_max_hp,
+            "rocket_slots": self.o.rocket_slots, "gun_slots": self.o.gun_slots,
             "platforms": self.o.platforms, "drones": self.o.drones, "rocket_range": self.o.rocket_range, "prey": self.o.prey}));
         fields
     }

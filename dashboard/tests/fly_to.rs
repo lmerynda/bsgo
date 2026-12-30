@@ -21,6 +21,9 @@ const UNIT: f64 = 70.0; // metres
 
 struct Space {
     now: f64,
+    turned: f64,
+    travelled: f64,
+    journal: String,
     at: [f64; 3],
     attitude: Attitude,
     toward: [f64; 3],
@@ -46,7 +49,7 @@ impl Space {
     fn new(at: [f64; 3], yaw: f64) -> Space {
         let forward = pointing(yaw, 0.0);
         Space { now: 0.0, at, attitude: Attitude::rolled(forward, 0.0), toward: forward, speed: 0.0, throttle: false, booster: false, map: false, keys_seen: 0, path: vec![at],
-                gain: 1.0, dead_controls: false, no_map: false, hull_after: None, rams: None, held_until: 0.0,
+                turned: 0.0, travelled: 0.0, journal: String::new(), gain: 1.0, dead_controls: false, no_map: false, hull_after: None, rams: None, held_until: 0.0,
                 digits: fixtures::image("dashboard/assets/data/system-map/digits.png") }
     }
 
@@ -60,12 +63,13 @@ impl Space {
             let left = degrees_between(from, to).to_radians();
             if left > 1e-6 {
                 let part = ((15.0 * dt).to_radians() / left).min(1.0);
+                self.turned += (left * part).to_degrees();
                 let (keep, take) = (((1.0 - part) * left).sin() / left.sin(), (part * left).sin() / left.sin());
                 self.attitude = self.attitude.toward([0, 1, 2].map(|i| from[i] * keep + to[i] * take));
             }
             let target = if self.booster { 63.0 } else if self.throttle { 36.0 } else { 0.0 };
             self.speed += (target - self.speed).clamp(-2.75 * dt, 2.75 * dt);
-            if let Some((_, yaw)) = self.rams.filter(|(units, _)| (0..3).map(|i| (self.at[i] - self.path[0][i]).powi(2)).sum::<f64>().sqrt() >= *units) {
+            if let Some((_, yaw)) = self.rams.filter(|(units, _)| self.travelled >= *units) {
                 self.toward = pointing(yaw, 0.0);
                 self.attitude = self.attitude.toward(self.toward);
                 (self.rams, self.held_until) = (None, self.now + 10.0);
@@ -73,6 +77,7 @@ impl Space {
             if self.now < self.held_until {
                 continue;
             }
+            self.travelled += self.speed * dt / UNIT;
             for (axis, part) in self.attitude.forward.into_iter().enumerate() {
                 self.at[axis] += part * self.speed * dt / UNIT;
             }
@@ -107,9 +112,9 @@ impl Space {
 
     fn frame(&mut self, keys: &[String]) -> RgbImage {
         self.press(keys);
-        // The sky's grey stands for where the ship looks.
-        let (yaw, pitch) = yaw_pitch(self.attitude.forward);
-        let grey = 2 + 4 * ((yaw / 4.0).floor() as i64 + (pitch / 4.0).floor() as i64).rem_euclid(8) as u8;
+        // Vary the sky as the view turns. Adding yaw and pitch made diagonal turns
+        // look stationary halfway through, so the next click interrupted the turn.
+        let grey = 2 + 14 * ((self.turned / 6.0).round() as u64 % 3) as u8;
         let mut frame = RgbImage::from_pixel(2560, 1440, Rgb([grey; 3]));
         if self.booster {
             pil::paste(&mut frame, &RgbImage::from_pixel(90, 40, Rgb([255; 3])), 1450, 1240);
@@ -185,7 +190,10 @@ fn fly_to(space: Space, spot: &str) -> (Map<String, Value>, Space, Vec<String>) 
     let flight = FlyOptions { sleep: Arc::new(move |seconds| slept.lock().unwrap().pass(seconds)),
                               clock: Arc::new(move || timed.lock().unwrap().now), ..FlyOptions::default() };
     let result = run_fly_to(&scratch.0.join("run"), spot, flight, options).unwrap();
+    // The HUD lists only the last twelve decisions. Earlier collisions and climbs are in the journal.
+    let path = scratch.0.join("run/fly_to/timeline.jsonl");
     let mut end = space.lock().unwrap();
+    end.journal = std::fs::read_to_string(path).unwrap();
     let ended = std::mem::replace(&mut *end, Space::new([0.0; 3], 0.0));
     let keys = keys.lock().unwrap().clone();
     (result, ended, keys)
@@ -210,8 +218,9 @@ fn arrives(space: Space) -> (Space, String) {
 
 #[test]
 fn exrun_climbs_before_the_inner_belt_and_faces_the_drone_orbit() {
-    // Outer sector entry from Muninn, the Cylon beacon and an approach from the south.
-    for (start, yaw) in [([108.7, -113.3, 0.0], 130.0), ([88.7, -31.8, -3.5], 155.0), ([0.0, -150.0, 0.0], 90.0)] {
+    // Entries from Muninn and Tartalon, the Cylon beacon and an approach from the south.
+    for (start, yaw) in [([108.7, -113.3, 0.0], 130.0), ([113.3, -43.5, 1.1], 144.9),
+                         ([88.7, -31.8, -3.5], 155.0), ([0.0, -150.0, 0.0], 90.0)] {
         let (result, end, _) = fly_to(Space::new(start, yaw), "exrun_drones");
         let log = kinds(&result);
         assert_eq!(result["reason"], "at_spot", "{log}");
@@ -258,8 +267,9 @@ fn a_ship_that_starts_upside_down_or_on_its_side_still_arrives() {
 fn a_ship_that_rams_something_measures_its_heading_anew_and_arrives() {
     assert!(!straight(837.0, 5.1) && !straight(1322.0, 11.5), "the live legs that were not straight");
     assert!(straight(266.0, 3.6) && straight(654.0, 8.6) && straight(5374.0, 72.0), "live legs that were");
-    let (_, log) = arrives(Space { rams: Some((8.0, -125.0)), ..Space::new([100.0, 0.0, -10.0], -45.0) });
-    assert!(log.contains("\"rammed\""), "{log}");
+    // Hit partway through the 700 m heading check, before the long boosted leg.
+    let (end, _) = arrives(Space { rams: Some((8.0, -125.0)), ..Space::new([100.0, 0.0, -10.0], -45.0) });
+    assert!(end.journal.contains("\"rammed\""), "{}", end.journal);
 }
 
 /// Off the map 2026-12-24: from where the ship arrives, the way to the Gemino spot leads between the

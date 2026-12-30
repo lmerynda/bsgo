@@ -66,7 +66,7 @@ pub fn farm(routine: &str) -> Option<Value> {
         // Seekers (825 HP) and Hunters (1650 HP) orbit inside alpha. Keep all six launchers
         // on one until it drops. The higher-HP platforms and blue ships are outside this run.
         "exrun_drones" => Some(json!({"targets": ["Drones"], "prey": "yellow", "max_hp": 2000,
-                                     "one_at_a_time": true, "farm_set_slots": [2, 3, 4, 5, 6, 7]})),
+                                     "one_at_a_time": true, "exrun_drones": true})),
         // Gemino: blue NPCs of any HP, 15 rockets each, then the next (the user 2026-12-25: firing
         // enough and moving on kills sooner, and they respawn sooner). The budget's 0.8 rockets/s
         // needs the farm gear's six launchers: with the PvP set on (three launchers) the plate dropped

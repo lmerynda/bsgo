@@ -55,6 +55,11 @@ fn t(max_hp: i64) -> T {
 }
 
 impl T {
+    // A damaged NPC has already engaged. Fresh ones inside 1500 m are intentionally skipped.
+    fn engaged(mut self) -> T {
+        self.hp -= 1.0;
+        self
+    }
     fn at(mut self, distance: i64) -> T {
         self.distance = Some(distance);
         self
@@ -399,6 +404,7 @@ fn farm(directory: &Path, scene: &Shared, run: Run) -> Map<String, Value> {
     options.readers.slot_states = Arc::new(move |_, _| lock(&slots).slot_states());
     let squad = scene.clone();
     options.readers.squad = Arc::new(move |_, _| lock(&squad).squad());
+    options.readers.ammo = Arc::new(|_, _, _| Some(9000));
     for adjust in run.adjust {
         adjust(&mut options);
     }
@@ -559,7 +565,7 @@ fn rockets_that_go_quiet_on_a_living_target_keep_it_and_nothing_else_is_clicked(
     // judged down, and the next look's clicks sent the still-toggled rockets into two strong NPCs.
     let drone = (1500, 1100);
     let strong = (1300, 1000);
-    let scene = shared(Scene::new(vec![(drone, t(880).dps(100.0).at(2200)), (strong, t(3000).at(2400).blue())]));
+    let scene = shared(Scene::new(vec![(drone, t(880).engaged().dps(100.0).at(2200)), (strong, t(3000).at(2400).blue())]));
     let quiet = scene.clone();
     std::thread::spawn(move || {
         while !lock(&quiet).slots.keys().any(|s| ROCKETS.contains(s)) {
@@ -755,7 +761,7 @@ fn a_stop_mid_fight_turns_the_guns_off() {
 
 #[test]
 fn guns_already_firing_are_not_toggled_off_by_the_next_target() {
-    let mut scene = Scene::new(vec![((1500, 1100), t(800).at(400))]);
+    let mut scene = Scene::new(vec![((1500, 1100), t(800).engaged().at(400))]);
     scene.lit = GUNS.to_vec();
     let scene = shared(scene);
     let scratch = Scratch::new("spectris");
@@ -805,7 +811,7 @@ fn a_scratched_hull_is_not_repaired() {
 #[test]
 fn under_fire_a_damaged_hull_keeps_fighting() {
     // Live in Gemino: it rested at 3918 hull while a 580-HP Elite Viper at 430 m shot it to half.
-    let mut scene = Scene::new(vec![((1500, 1100), t(800).at(430))]).hull(3900.0);
+    let mut scene = Scene::new(vec![((1500, 1100), t(800).engaged().at(430))]).hull(3900.0);
     scene.hull_loss = 150.0;
     let scene = shared(scene);
     let scratch = Scratch::new("spectris");
@@ -909,6 +915,17 @@ fn a_drone_is_fired_at_when_the_red_damage_tint_hides_every_arc() {
     assert!(lock(&scene).keys().contains(&"F".into()));
 }
 
+/// Start stocked. Only after F can the test launcher run low, so the initial per-slot
+/// check (including guns) cannot mask a regression in the checks during combat.
+fn after_f(scene: &Shared, read: impl Fn(&[u8]) -> i64 + Send + Sync + 'static) -> bsgo::spectris_farm::AmmoFn {
+    let scene = scene.clone();
+    Arc::new(move |_, _, slots| {
+        Some(if ROCKETS.contains(&slots[0]) && lock(&scene).keys().contains(&"F".into()) {
+            read(slots)
+        } else { 9000 })
+    })
+}
+
 #[test]
 fn an_empty_rocket_pool_ends_the_run_when_restock_is_off() {
     // F that fires nothing gets the pool read; an empty one ends the run instead of inviting fire.
@@ -918,13 +935,13 @@ fn an_empty_rocket_pool_ends_the_run_when_restock_is_off() {
     let scratch = Scratch::new("spectris");
     let reads = Arc::new(AtomicUsize::new(0));
     let counter = reads.clone();
+    let ammo = after_f(&scene, move |_| { counter.fetch_add(1, Ordering::SeqCst); 0 });
     let result = farm(&scratch.0, &scene, run().blue().timeout(3.0).set(move |o| {
-        let counter = counter.clone();
-        o.readers.ammo = Arc::new(move |_, _, _| { counter.fetch_add(1, Ordering::SeqCst); Some(0) });
+        o.readers.ammo = ammo;
         o.restock_enabled = Arc::new(|| false);
     }));
     assert_eq!(result["reason"], json!("out_of_ammo"));
-    assert_eq!(reads.load(Ordering::SeqCst), 1, "the pool is read once, after F fired nothing");
+    assert_eq!(reads.load(Ordering::SeqCst), ROCKETS.len(), "one check per launcher after F fired nothing");
 }
 
 #[test]
@@ -935,9 +952,9 @@ fn the_rocket_pool_is_not_read_while_f_fires() {
     let scratch = Scratch::new("spectris");
     let reads = Arc::new(AtomicUsize::new(0));
     let counter = reads.clone();
+    let ammo = after_f(&scene, move |_| { counter.fetch_add(1, Ordering::SeqCst); 250 });
     farm(&scratch.0, &scene, run().blue().timeout(4.0).set(move |o| {
-        let counter = counter.clone();
-        o.readers.ammo = Arc::new(move |_, _, _| { counter.fetch_add(1, Ordering::SeqCst); Some(250) });
+        o.readers.ammo = ammo;
     }).until(|s| s.targets.values().all(|t| t.hp <= 0.0)));
     assert!(lock(&scene).targets.values().all(|t| t.hp <= 0.0), "both were shot");
     assert_eq!(reads.load(Ordering::SeqCst), 0, "a low pool is never read while the rockets fire");
@@ -949,7 +966,8 @@ fn a_low_rocket_pool_starts_the_restock_with_a_right_click_on_a_rocket_slot() {
     start.dry = ROCKETS.to_vec();
     let scene = shared(start);
     let scratch = Scratch::new("spectris");
-    farm(&scratch.0, &scene, run().blue().timeout(3.0).set(|o| o.readers.ammo = Arc::new(|_, _, _| Some(250)))
+    let ammo = after_f(&scene, |_| 250);
+    farm(&scratch.0, &scene, run().blue().timeout(3.0).set(move |o| o.readers.ammo = ammo)
         .until(|s| s.buttons.as_ref().is_some_and(|b| b.lock().unwrap().iter().any(|b| b.1 == "right"))));
     let buttons: Vec<String> = lock(&scene).buttons.as_ref().unwrap().lock().unwrap().iter().map(|b| b.1.clone()).collect();
     assert_eq!(buttons, ["left", "right"], "the target is clicked, F fires nothing, then a rocket slot is right-clicked");
@@ -967,9 +985,9 @@ fn a_pool_that_ran_dry_beside_another_launchers_own_ammo_is_restocked() {
     let scratch = Scratch::new("spectris");
     let read = Arc::new(Mutex::new(Vec::<Vec<u8>>::new()));
     let reads = read.clone();
+    let ammo = after_f(&scene, move |slots| { reads.lock().unwrap().push(slots.to_vec()); 0 });
     farm(&scratch.0, &scene, run().blue().timeout(3.0).set(move |o| {
-        let reads = reads.clone();
-        o.readers.ammo = Arc::new(move |_, _, slots| { reads.lock().unwrap().push(slots.to_vec()); Some(0) });
+        o.readers.ammo = ammo;
     }).until(|s| s.buttons.as_ref().is_some_and(|b| b.lock().unwrap().iter().any(|b| b.1 == "right"))));
     assert_eq!(read.lock().unwrap()[..3], [vec![1], vec![2], vec![3]], "every launcher's plate is read on its own");
     let buttons: Vec<String> = lock(&scene).buttons.as_ref().unwrap().lock().unwrap().iter().map(|b| b.1.clone()).collect();
@@ -982,9 +1000,10 @@ fn an_empty_launcher_that_stays_lit_is_restocked_at_the_timed_read() {
     // missile stayed dark and unread; the farm fired nothing for 10 minutes.
     let scene = shared(Scene::new(vec![((1500, 1100), t(719).at(2100).blue())]));
     let scratch = Scratch::new("spectris");
-    farm(&scratch.0, &scene, run().blue().timeout(3.0).set(|o| {
+    let ammo = after_f(&scene, |slots| if slots == [2] { 0 } else { 1443 });
+    farm(&scratch.0, &scene, run().blue().timeout(3.0).set(move |o| {
         o.pool_check_seconds = 0.0;
-        o.readers.ammo = Arc::new(|_, _, slots| if slots == [2] { Some(0) } else { Some(1443) });
+        o.readers.ammo = ammo;
     }).until(|s| s.buttons.as_ref().is_some_and(|b| b.lock().unwrap().iter().any(|b| b.1 == "right"))));
     let buttons: Vec<String> = lock(&scene).buttons.as_ref().unwrap().lock().unwrap().iter().map(|b| b.1.clone()).collect();
     assert_eq!(buttons, ["left", "right"], "F lights every slot, yet the empty one is read and right-clicked");
@@ -1077,13 +1096,13 @@ fn a_platform_that_appears_later_comes_before_a_waiting_drone() {
     let scene = shared(Scene::new(vec![(first, t(1250).at(2156).dps(6000.0)), (drone, t(800).at(2050)),
                                        (next_platform, t(1250).at(2471).dps(6000.0).hidden())]));
     let scratch = Scratch::new("spectris");
-    let result = farm(&scratch.0, &scene, run().until(move |s| {
+    farm(&scratch.0, &scene, run().until(move |s| {
         let hidden = s.hp(first) > 0.0;
         s.targets.get_mut(&next_platform).unwrap().hidden = hidden;
         s.hp(drone) <= 0.0
     }));
-    let fired: Vec<(Value, Value)> = result["loop"]["decisions"].as_array().unwrap().iter()
-        .filter(|d| d["kind"].as_str().unwrap().ends_with("_fired")).map(|d| (d["kind"].clone(), d["distance"].clone())).collect();
+    let fired: Vec<(Value, Value)> = decisions(&scratch.0).iter()
+        .filter(|d| d["decision"].as_str().unwrap().ends_with("_fired")).map(|d| (d["decision"].clone(), d["distance"].clone())).collect();
     assert_eq!(fired, [(json!("platform_fired"), json!(2156)), (json!("platform_fired"), json!(2471)), (json!("drone_fired"), json!(2050))]);
 }
 
@@ -1212,7 +1231,7 @@ fn a_hull_below_half_with_nothing_hitting_it_starts_nothing_and_waits() {
 fn a_hull_below_half_under_fire_keeps_fighting() {
     // Live 2026-11-22: a drone at 23 m shot the hull under half; the half-hull gate refused
     // every input, the run ended, and the drone went on shooting. Stopping is certain death.
-    let mut scene = Scene::new(vec![((1500, 1100), t(800).at(430))]).hull(2400.0);
+    let mut scene = Scene::new(vec![((1500, 1100), t(800).engaged().at(430))]).hull(2400.0);
     scene.hull_loss = 150.0;
     let scene = shared(scene);
     let scratch = Scratch::new("spectris");
@@ -1312,11 +1331,39 @@ fn an_undamaged_drone_inside_1500_m_is_left_alone() {
     hurt.hp = 300.0;
     let scene = shared(Scene::new(vec![(near, t(800).at(1400)), (hurt_near, hurt)]));
     let scratch = Scratch::new("spectris");
-    let result = farm(&scratch.0, &scene, run().no_platforms().timeout(3.0));
-    let fired: Vec<Value> = result["loop"]["decisions"].as_array().unwrap().iter()
-        .filter(|d| d["kind"] == "drone_fired").map(|d| d["distance"].clone()).collect();
+    farm(&scratch.0, &scene, run().no_platforms().timeout(3.0));
+    let fired: Vec<Value> = decisions(&scratch.0).iter()
+        .filter(|d| d["decision"] == "drone_fired").map(|d| d["distance"].clone()).collect();
     assert!(!fired.contains(&json!(1400)), "the undamaged drone at 1400 m was fired at: {fired:?}");
     assert!(fired.contains(&json!(1200)), "a damaged drone that near is still fired at: {fired:?}");
+}
+
+#[test]
+fn exrun_checks_the_six_rocket_plates_and_ignores_a_squads_blue_target() {
+    let drone = (1500, 1100);
+    let other = (1300, 1000);
+    let scene = shared(Scene::new(vec![(drone, t(825).at(2800)), (other, t(825).at(1900).blue().squad(1))]));
+    let scratch = Scratch::new("spectris");
+    let result = farm(&scratch.0, &scene, run().set(|o| {
+        o.exrun_drones = true;
+        o.readers.ammo = Arc::new(|_, _, slots| (2..=7).contains(&slots[0]).then_some(8523));
+    }).until(move |s| s.hp(drone) <= 0.0));
+    assert_eq!(result["loop"]["limits"]["rocket_slots"], json!([2,3,4,5,6,7]));
+    assert_eq!(result["loop"]["limits"]["gun_slots"], json!([1,8]));
+    assert!(decided(&scratch.0).contains(&"farm_gear_on".into()));
+    assert_eq!(lock(&scene).hp(drone), 0.0);
+    assert_eq!(lock(&scene).hp(other), 825.0);
+}
+
+#[test]
+fn exrun_stops_before_engaging_in_a_group_of_colonials() {
+    let scene = shared(Scene::new(vec![((1500,1100), t(825).at(2800)), ((1100,1000), t(5005).at(2350).blue()),
+                                       ((1200,1200), t(5005).at(1800).blue())]));
+    let scratch = Scratch::new("spectris");
+    let result = farm(&scratch.0, &scene, run().set(|o| o.exrun_drones = true));
+    assert_eq!(result["reason"], json!("colonials_nearby"));
+    assert!(lock(&scene).clicks.is_empty());
+    assert!(!lock(&scene).keys().contains(&"F".to_string()));
 }
 
 #[test]
