@@ -1300,7 +1300,8 @@ impl ManualAssistController {
             self.resume(&job.name, job.request.clone().unwrap_or(json!({})), &cause);
         }
         // The raiders are still in the sector and a miner cannot fight: home, which has no outpost to lose.
-        if clean && stop == "auto" && cause == crate::mining::OUTPOST_DESTROYED {
+        let patrol = matches!(job.name.as_str(), "fly_to" | "spectris_farm") && cause == "colonials_nearby";
+        if clean && stop == "auto" && (cause == crate::mining::OUTPOST_DESTROYED || patrol) {
             self.resume("travel", json!({"sector": HOME}), &cause);
         }
     }

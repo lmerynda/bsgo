@@ -29,7 +29,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 pub const ROUTINES: [&str; 7] = ["auto_mine", "spectris_farm", "npc_fight", "scan_field", "travel", "fly_to", "ship_change"];
-pub const DANGER: [&str; 6] = ["hostile_near", "under_attack", "hull_lost", "hull_below_half", "retreat", "destroyed"];
+pub const DANGER: [&str; 7] = ["hostile_near", "colonials_nearby", "under_attack", "hull_lost", "hull_below_half", "retreat", "destroyed"];
 /// Endings that did what was asked: travel and ship change end by themselves when done. Live 2026-11-27
 /// a travel's "arrived" reached the hand-over, skipped only because another hand-over looked busy.
 /// "docked": a ship change asked only to dock (live 2026-12-25 each field reset opened an incident).
@@ -405,6 +405,8 @@ mod tests {
     fn user_stops_threats_and_other_routines_are_not_handed_over() {
         let h = hand(false, false);
         for (why, end) in [("stopped_by_user", failure("auto_mine", "F8", "manual")),
+                           ("threat_or_death", failure("fly_to", "colonials_nearby", "auto")),
+                           ("threat_or_death", failure("spectris_farm", "colonials_nearby", "auto")),
                            ("threat_or_death", failure("auto_mine", "hostile_near: yellow enemy at 1400 m", "auto")),
                            ("routine_not_handed_over", failure("scan_selected", "ValueError: x", "auto"))] {
             assert_eq!(h.hand.handle(&end), json!({"started": false, "why": why}));

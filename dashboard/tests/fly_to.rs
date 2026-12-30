@@ -23,6 +23,7 @@ struct Space {
     now: f64,
     turned: f64,
     travelled: f64,
+    boost_speed_read: f64,
     journal: String,
     at: [f64; 3],
     attitude: Attitude,
@@ -49,7 +50,7 @@ impl Space {
     fn new(at: [f64; 3], yaw: f64) -> Space {
         let forward = pointing(yaw, 0.0);
         Space { now: 0.0, at, attitude: Attitude::rolled(forward, 0.0), toward: forward, speed: 0.0, throttle: false, booster: false, map: false, keys_seen: 0, path: vec![at],
-                turned: 0.0, travelled: 0.0, journal: String::new(), gain: 1.0, dead_controls: false, no_map: false, hull_after: None, rams: None, held_until: 0.0,
+                turned: 0.0, travelled: 0.0, boost_speed_read: 1.0, journal: String::new(), gain: 1.0, dead_controls: false, no_map: false, hull_after: None, rams: None, held_until: 0.0,
                 digits: fixtures::image("dashboard/assets/data/system-map/digits.png") }
     }
 
@@ -160,6 +161,10 @@ fn fly(space: Space) -> (Map<String, Value>, Space, Vec<String>) {
 }
 
 fn fly_to(space: Space, spot: &str) -> (Map<String, Value>, Space, Vec<String>) {
+    fly_with_contacts(space, spot, false)
+}
+
+fn fly_with_contacts(space: Space, spot: &str, patrol: bool) -> (Map<String, Value>, Space, Vec<String>) {
     let scratch = Scratch::new("fly-to");
     let space = Arc::new(Mutex::new(space));
     let keys = Arc::new(Mutex::new(Vec::new()));
@@ -180,14 +185,21 @@ fn fly_to(space: Space, spot: &str) -> (Map<String, Value>, Space, Vec<String>) 
         space.press(&keys);
         let hull = space.hull_after.filter(|_| space.now > 60.0).unwrap_or(4719);
         let mut row = snapshot(Some(hull), Some(4719));
-        let speed = bsgo::state::FieldValue::new(json!((space.speed * 10.0).round() / 10.0), row.acquired_at).unwrap();
+        let measured = if space.booster && space.at[2] >= 33.0 { space.speed * space.boost_speed_read } else { space.speed };
+        let speed = bsgo::state::FieldValue::new(json!((measured * 10.0).round() / 10.0), row.acquired_at).unwrap();
         row.fields.insert("speed".into(), speed);
         Ok(Some(Arc::new(row)))
     });
     let mut options = RunOptions::new(factory, observe, frame, "test", (2560, 1440), scratch.0.join("cancel"));
     options.scope = "synthetic".into();
     let (slept, timed) = (space.clone(), space.clone());
-    let flight = FlyOptions { sleep: Arc::new(move |seconds| slept.lock().unwrap().pass(seconds)),
+    let watched = space.clone();
+    let flight = FlyOptions { blue_ranges: Arc::new(move |_, _| {
+                                  let s = watched.lock().unwrap();
+                                  if patrol && s.at[2] > 30.0 && s.speed > 45.0 { vec![3216, 3043, 2326] }
+                                  else { vec![3200, 7500] }
+                              }),
+                              sleep: Arc::new(move |seconds| slept.lock().unwrap().pass(seconds)),
                               clock: Arc::new(move || timed.lock().unwrap().now), ..FlyOptions::default() };
     let result = run_fly_to(&scratch.0.join("run"), spot, flight, options).unwrap();
     // The HUD lists only the last twelve decisions. Earlier collisions and climbs are in the journal.
@@ -217,9 +229,38 @@ fn arrives(space: Space) -> (Space, String) {
 }
 
 #[test]
+fn the_exrun_patrol_reader_uses_blue_distances_on_a_real_hud() {
+    let mut image = fixtures::image("tools/offline-bot/tests/fixtures/hud_scale/oct29-4k-hostile-player-449.png");
+    let read = FlyOptions::default().blue_ranges;
+    assert_eq!(read(&image, 1.2972), [449]);
+    let second = pil::crop(&image, 2470, 1262, 2570, 1306);
+    pil::paste(&mut image, &second, 1400, 1500);
+    assert_eq!(read(&image, 1.2972), [449, 449]);
+}
+
+#[test]
+fn exrun_brakes_short_when_the_boosted_run_covers_more_than_the_speed_reading() {
+    // 2nd run from Tartalon: 4,577 m integrated, 77 units moved at about 75 m/unit.
+    let start = Space { boost_speed_read: 0.79, ..Space::new([116.4, -61.6, -1.1], 141.1) };
+    let (result, end, _) = fly_to(start, "exrun_drones");
+    assert_eq!(result["reason"], "at_spot", "{}", end.journal);
+    assert!(end.path.iter().all(|p| p[0].hypot(p[1]) > 10.0), "{}", end.journal);
+    assert!(end.speed == 0.0 && !end.booster && !end.throttle);
+    assert!((35.0..=39.5).contains(&end.at[0].hypot(end.at[1]).hypot(end.at[2])));
+}
+
+#[test]
+fn the_exrun_approach_brakes_for_a_patrol_even_during_boost() {
+    let (result, end, _) = fly_with_contacts(Space::new([116.4, -61.6, -1.1], 141.1), "exrun_drones", true);
+    assert_eq!(result["reason"], "colonials_nearby", "{}", end.journal);
+    assert!(end.speed == 0.0 && !end.throttle && !end.booster && !end.map);
+    assert!(end.at[0].hypot(end.at[1]) > 35.0);
+}
+
+#[test]
 fn exrun_climbs_before_the_inner_belt_and_faces_the_drone_orbit() {
     // Entries from Muninn and Tartalon, the Cylon beacon and an approach from the south.
-    for (start, yaw) in [([108.7, -113.3, 0.0], 130.0), ([113.3, -43.5, 1.1], 144.9),
+    for (start, yaw) in [([108.7, -113.3, 0.0], 130.0), ([113.3, -43.5, 1.1], 144.9), ([116.4, -61.6, -1.1], 141.1),
                          ([88.7, -31.8, -3.5], 155.0), ([0.0, -150.0, 0.0], 90.0)] {
         let (result, end, _) = fly_to(Space::new(start, yaw), "exrun_drones");
         let log = kinds(&result);

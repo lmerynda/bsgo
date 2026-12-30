@@ -202,7 +202,11 @@ const BOOSTER: (f64, f64) = (218.2, -178.5);
 const BOOSTER_FACE: (f64, f64, f64, f64) = (179.8, -197.0, 199.7, -183.8);
 const BOOSTER_LIT: f64 = 130.0;
 
+/// Only the Exrun drone approach uses this reader, including during a boosted leg.
+pub type BlueRanges = Arc<dyn Fn(&RgbImage, f64) -> Vec<i64> + Send + Sync>;
+
 pub struct FlyOptions {
+    pub blue_ranges: BlueRanges,
     pub settle: f64,
     pub max_legs: usize,
     pub max_seconds: f64,
@@ -212,7 +216,11 @@ pub struct FlyOptions {
 
 impl Default for FlyOptions {
     fn default() -> Self {
-        FlyOptions { settle: 0.7, max_legs: 16, max_seconds: 1200.0, sleep: real_sleep(), clock: real_clock() }
+        let blue_ranges = Arc::new(|image: &RgbImage, scale| {
+            use crate::spectris_vision::{Colour, colour_markers};
+            colour_markers(image, scale, Colour::Blue, None).into_iter().map(|m| m.distance).collect()
+        });
+        FlyOptions { blue_ranges, settle: 0.7, max_legs: 16, max_seconds: 1200.0, sleep: real_sleep(), clock: real_clock() }
     }
 }
 
@@ -373,6 +381,7 @@ pub fn waypoint(from: Position, to: Position, around: &[(f64, f64, f64)]) -> Pos
 
 pub struct FlyTo {
     core: Core,
+    exrun: bool,
     spot: &'static Spot,
     pub options: FlyOptions,
     folder: Option<PathBuf>,
@@ -406,7 +415,7 @@ impl FlyTo {
         let core = Core::new("fly_to");
         core.update(vec![("spot", json!(spot)), ("target", json!(found.at))]);
         let started = (options.clock)();
-        Ok(FlyTo { core, spot: found, options, folder: None, shots: 0, started, at: None, attitude: None, turned_from: None,
+        Ok(FlyTo { core, exrun: spot == "exrun_drones", spot: found, options, folder: None, shots: 0, started, at: None, attitude: None, turned_from: None,
                    turns: Vec::new(), leg: None, legs: 0, metres_per_unit: None, trusted: false, astray: 0, stuck: 0,
                    moving: false, map_open: false, climbed: found.climb.is_none(), boosted: false })
     }
@@ -537,7 +546,7 @@ impl FlyTo {
         // At the Exrun orbit a 400 m miss can put the whole centre beyond rocket range.
         // Read the distance to alpha directly in map units (about 75 m each), independently
         // of the last leg's speed estimate. Keep the normal arrival tolerance for other farms.
-        let in_range = self.core.get("spot") != "exrun_drones" || (35.0..=39.5).contains(&length(at));
+        let in_range = !self.exrun || (35.0..=39.5).contains(&length(at));
         if in_range && units * self.metres_per_unit.unwrap_or(SCALE_CAUTIOUS_M) <= ARRIVE_M {
             return Ok(match self.attitude {
                 Some(_) => Some("face".into()),
@@ -576,7 +585,7 @@ impl FlyTo {
             _ => waypoint(at, self.spot.at, self.spot.around),
         };
         let way = minus(goal, at);
-        let left = self.aim(ship, unit(way))?;
+        let Some(left) = self.aim(ship, unit(way))? else { return Ok(None) };
         if ship.canceled() {
             return Ok(None);
         }
@@ -586,6 +595,11 @@ impl FlyTo {
         // Off by `left` degrees the way passes nearest the goal after this much of it.
         let metres = length(way) * self.scale() * left.to_radians().cos();
         let metres = if self.trusted { metres } else { metres.min(UNSURE_LEG_M) };
+        // A 4.8 km boosted leg carried the Fenrir 1 km past its perch. Take a fresh
+        // map reading before the last kilometre and finish at normal speed.
+        let metres = if self.exrun && self.climbed && metres >= BOOST_M {
+            (metres * 0.78).min(metres - 800.0)
+        } else { metres };
         self.decide("leg", vec![("goal", json!(goal.map(|v| round_to(v, 1)))), ("round", json!(goal != self.spot.at)),
                                 ("metres", json!(metres.round())), ("degrees_left", json!(round_to(left, 1)))]);
         self.fly(ship, metres.max(150.0))
@@ -593,15 +607,21 @@ impl FlyTo {
 
     fn state_face(&mut self, ship: &Arc<Ship>) -> Next {
         let at = self.at.unwrap_or(self.spot.at);
-        let left = self.aim(ship, unit(minus(self.spot.face, at)))?;
+        let Some(left) = self.aim(ship, unit(minus(self.spot.face, at)))? else { return Ok(None) };
         if ship.canceled() {
             return Ok(None);
+        }
+        if self.exrun && left > 15.0 {
+            return Ok(self.end("steering_failed", vec![("degrees_left", json!(round_to(left, 1)))]));
         }
         if self.spot.nose_down {
             let image = ship.capture(30.0)?;
             self.turn(ship, &image, 0.0, -PITCH_DOWN)?;
         }
         let image = ship.capture(30.0)?;
+        if self.stop_before_move(ship, &image) {
+            return Ok(None);
+        }
         self.keep(&image, "at-spot");
         Ok(self.end("at_spot", vec![("degrees_left", json!(round_to(left, 1)))]))
     }
@@ -623,19 +643,23 @@ impl FlyTo {
     }
 
     /// Turn toward `to`, click by click; the degrees still missing.
-    fn aim(&mut self, ship: &Arc<Ship>, to: Position) -> Result<f64, Exception> {
+    fn aim(&mut self, ship: &Arc<Ship>, to: Position) -> Result<Option<f64>, Exception> {
+        let tolerance = if self.exrun && self.climbed { 5.0 } else { SMALL_TURN };
         for _ in 0..16 {
             let Some(now) = self.attitude else { break };
-            if between(now.forward, to) < SMALL_TURN || ship.canceled() {
+            if between(now.forward, to) < tolerance || ship.canceled() {
                 break;
             }
             let (right, up) = now.way_to(to);
             let image = ship.capture(30.0)?;
+            if self.stop_before_move(ship, &image) {
+                return Ok(None);
+            }
             if self.turn(ship, &image, right.clamp(-YAW_STEP, YAW_STEP), up.clamp(-PITCH_DOWN, PITCH_UP))?.is_none() {
                 break;
             }
         }
-        Ok(self.attitude.map_or(180.0, |now| between(now.forward, to)))
+        Ok(self.attitude.map(|now| between(now.forward, to)))
     }
 
     /// One right-click `right` and `up` degrees off the middle of the view, or on the nearest empty
@@ -684,6 +708,31 @@ impl FlyTo {
         ship.hull_lost(snapshot.as_deref()).then_some("hull_below_half")
     }
 
+    // A moving patrol closed from over 3 km to missile range in seconds. Reserve room to
+    // coast and charge a jump. The reader excludes HUD panels and crowded partial labels.
+    fn patrol(&self, ship: &Arc<Ship>, image: &RgbImage) -> Option<Vec<i64>> {
+        if !self.exrun { return None; }
+        let scale = ship.scale(ship.latest().as_deref()).filter(|s| *s > 0.0).unwrap_or(image.height() as f64 / 1658.0);
+        let mut ranges = (self.options.blue_ranges)(image, scale);
+        ranges.retain(|d| (1..=4200).contains(d));
+        (ranges.len() >= 2).then_some(ranges)
+    }
+
+    // Check stationary turns too. In Exrun a ship can be lost between map readings.
+    fn stop_before_move(&mut self, ship: &Arc<Ship>, image: &RgbImage) -> bool {
+        if !self.exrun { return false; }
+        if let Some(cause) = self.hurt(ship) {
+            self.end(cause, vec![]);
+            return true;
+        }
+        if let Some(ranges) = self.patrol(ship, image) {
+            self.keep(image, "patrol");
+            self.end("colonials_nearby", vec![("distances", json!(ranges))]);
+            return true;
+        }
+        false
+    }
+
     /// Full throttle until the coast after PageDown ends `metres` on, then the map again.
     fn fly(&mut self, ship: &Arc<Ship>, metres: f64) -> Next {
         let Some(from) = self.at else { return Ok(Some("locate".into())) };
@@ -702,6 +751,9 @@ impl FlyTo {
         if ship.canceled() {
             return Ok(None);
         }
+        if self.exrun && self.stop_before_move(ship, &ship.capture(30.0)?) {
+            return Ok(None);
+        }
         self.legs += 1;
         self.moving = true;
         ship.press("PageUp", Some("fly_to_throttle"))?;
@@ -710,6 +762,7 @@ impl FlyTo {
         }
         let start = self.clock();
         let (mut pressed, mut presses, mut now) = (start, 1, start);
+        let mut scan_at = start + 4.0;
         let mut travelled = 0.0;
         while !ship.canceled() {
             self.sleep(0.5);
@@ -721,6 +774,16 @@ impl FlyTo {
             if let Some(cause) = self.hurt(ship) {
                 self.brake(ship)?;
                 return Ok(self.end(cause, vec![]));
+            }
+            if self.exrun && now >= scan_at {
+                scan_at = now + 4.0;
+                let image = ship.capture(30.0)?;
+                if let Some(ranges) = self.patrol(ship, &image) {
+                    let stopped = self.brake(ship)?.is_some();
+                    self.keep(&image, "patrol");
+                    return Ok(self.end(if stopped { "colonials_nearby" } else { "stop_not_observed" },
+                                       vec![("distances", json!(ranges))]));
+                }
             }
             let v = speed.unwrap_or(0.0);
             if travelled + v * v / (2.0 * BRAKE) >= metres || now - start > metres / 8.0 + 60.0 {
