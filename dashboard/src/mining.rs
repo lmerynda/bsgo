@@ -3076,7 +3076,9 @@ impl Mining {
                         *rescanned = false;
                         return Ok(Flow::Continue);
                     }
-                    if self.transit(None)? || self.beacon_jump()? {
+                    // Live 2026-12-29 in Exrun: the beacon stood 3-5 km from a belt in view, and the run
+                    // ended here without the move on the other two endings try.
+                    if self.transit(None)? || self.beacon_jump()? || self.move_on()? {
                         (*rescanned, *empty_moves) = (false, 0);
                         return Ok(Flow::Continue);
                     }
