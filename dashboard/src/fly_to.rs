@@ -736,19 +736,44 @@ impl FlyTo {
     }
 
     /// Full throttle until the coast after PageDown ends `metres` on, then the map again.
-    fn fly(&mut self, ship: &Arc<Ship>, metres: f64) -> Next {
+    fn fly(&mut self, ship: &Arc<Ship>, mut metres: f64) -> Next {
         let Some(from) = self.at else { return Ok(Some("locate".into())) };
         // Live 2026-12-23 in Hatir, 10 s after a dashboard start: the HUD's scale was not measured
         // yet, and the ship flew 40 s at 30 m/s with no speed read. Unread, the throttle stays off.
         let asked = self.clock();
         let mut speed = self.speed(ship);
+        let mut adjusted = false;
         while speed.is_none() && !ship.canceled() {
             if self.clock() - asked > SPEED_WAIT {
                 ship.press("PageDown", Some("fly_to_brake"))?; // a turn's click may have set it moving
                 return Ok(self.end("speed_unread", vec![]));
             }
+            // Exrun from Tiche, inc-0be5ca8c: a bright asteroid masked the speed digits.
+            // Only after a confirmed stop on the previous leg, pitch up once and take
+            // a short heading check instead of committing to the previous long course.
+            if self.exrun && !adjusted && self.legs > 0 && !self.moving && !self.boosted
+                && self.clock() - asked >= 3.0 {
+                adjusted = true;
+                ship.press("PageDown", Some("fly_to_brake"))?;
+                let image = ship.capture(30.0)?;
+                if self.stop_before_move(ship, &image) {
+                    return Ok(None);
+                }
+                self.keep(&image, "speed-unread");
+                if self.turn(ship, &image, 0.0, 9.0)?.is_some() {
+                    metres = metres.min(PROBE_M);
+                    self.decide("speed_view_adjusted", vec![("metres", json!(metres))]);
+                }
+            }
             self.sleep(0.5);
             speed = self.speed(ship);
+            if adjusted && speed.is_some_and(|v| v > 0.0) {
+                self.moving = true;
+                if self.brake(ship)?.is_none() {
+                    return Ok(self.end("stop_not_observed", vec![]));
+                }
+                speed = self.speed(ship);
+            }
         }
         if ship.canceled() {
             return Ok(None);
