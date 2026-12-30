@@ -715,7 +715,9 @@ impl FlyTo {
         let scale = ship.scale(ship.latest().as_deref()).filter(|s| *s > 0.0).unwrap_or(image.height() as f64 / 1658.0);
         let mut ranges = (self.options.blue_ranges)(image, scale);
         ranges.retain(|d| (1..=4200).contains(d));
-        (ranges.len() >= 2).then_some(ranges)
+        // In transit, even one close contact can be the lead ship of a group arriving
+        // from outside the camera view. A lone distant marker is often just a patrol.
+        (ranges.len() >= 2 || (self.moving && ranges.iter().any(|&d| d <= 3200))).then_some(ranges)
     }
 
     // Check stationary turns too. In Exrun a ship can be lost between map readings.
@@ -762,7 +764,7 @@ impl FlyTo {
         }
         let start = self.clock();
         let (mut pressed, mut presses, mut now) = (start, 1, start);
-        let mut scan_at = start + 4.0;
+        let mut scan_at = start + 1.0;
         let mut travelled = 0.0;
         while !ship.canceled() {
             self.sleep(0.5);
@@ -776,12 +778,27 @@ impl FlyTo {
                 return Ok(self.end(cause, vec![]));
             }
             if self.exrun && now >= scan_at {
-                scan_at = now + 4.0;
+                scan_at = now + 1.0;
                 let image = ship.capture(30.0)?;
                 if let Some(ranges) = self.patrol(ship, &image) {
-                    let stopped = self.brake(ship)?.is_some();
+                    // Live Exrun 2026-12-29: the 16 s coast consumed most of the time
+                    // available to charge FTL. Hand over as soon as we see deceleration.
+                    self.begin_braking(ship)?;
+                    let initial = self.speed(ship).unwrap_or(speed.unwrap_or(0.0));
+                    let mut slowing = false;
+                    for _ in 0..4 {
+                        if ship.canceled() { return Ok(None); }
+                        self.sleep(0.5);
+                        if self.speed(ship).is_some_and(|v| v == 0.0 || v + 0.5 < initial) {
+                            slowing = true;
+                            break;
+                        }
+                    }
+                    // A missing speed reading or a missed brake still gets the normal
+                    // stop check. Cleanup repeats PageDown if we are still coasting.
+                    let safe = slowing || self.brake(ship)?.is_some();
                     self.keep(&image, "patrol");
-                    return Ok(self.end(if stopped { "colonials_nearby" } else { "stop_not_observed" },
+                    return Ok(self.end(if safe { "colonials_nearby" } else { "stop_not_observed" },
                                        vec![("distances", json!(ranges))]));
                 }
             }
@@ -805,14 +822,19 @@ impl FlyTo {
         Ok(Some("locate".into()))
     }
 
-    /// PageDown until the speed reads zero twice; the metres coasted, or None when no stop showed.
-    fn brake(&mut self, ship: &Arc<Ship>) -> Result<Option<f64>, Exception> {
+    fn begin_braking(&mut self, ship: &Arc<Ship>) -> Result<(), Exception> {
         ship.press("PageDown", Some("fly_to_brake"))?;
         // Live 2026-12-23 in Gemino: boosted to 63 m/s, the ship held it through a minute of PageDown
         // until the booster was clicked off (in Spectris PageDown alone had stopped it).
         if self.boosted {
             self.boost(ship, false)?;
         }
+        Ok(())
+    }
+
+    /// PageDown until the speed reads zero twice; the metres coasted, or None when no stop showed.
+    fn brake(&mut self, ship: &Arc<Ship>) -> Result<Option<f64>, Exception> {
+        self.begin_braking(ship)?;
         let start = self.clock();
         let (mut pressed, mut now) = (start, start);
         let (mut coasted, mut speed, mut zeros, mut seen) = (0.0, 0.0, 0, f64::MIN);
