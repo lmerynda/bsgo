@@ -70,6 +70,7 @@ pub const ACTIVITIES: &[(&str, Activity)] = &[
     // The user (2026-11-24): "exrun has ok asteroid mining as well".
     // The user (2026-12-25): mine left of the outpost (fly_to::SPOTS), in place.
     ("exrun_mining", in_place(activity("Exrun asteroid farm", "276 EXRUN", "auto_mine", "spot", &[]))),
+    ("exrun_drones", activity("Exrun drone farm", "276 EXRUN", "exrun_drones", "spot", &[])),
     ("bonamist_farm", activity("Bonamist farm", "51 BONAMIST", "bonamist_farm", "user", &[])),
     ("spectris_farm", activity("Spectris farm", "SPECTRIS", "spectris_farm", "spot", &[])),
     ("gemino_farm", activity("Gemino farm", "227 GEMINO", "gemino_farm", "spot", &[])),

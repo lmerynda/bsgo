@@ -75,8 +75,20 @@ fn a_farm_preset_starts_spectris_farm_with_its_targets_prey_and_hp_limit() {
     assert_eq!(posted, [
         json!({"action": "start", "routine": "spectris_farm",
                "request": {"targets": ["Platforms", "Drones"], "prey": "yellow", "max_hp": 2000, "platform_hp": 4250}, "source": "cli"}),
-        json!({"action": "start", "routine": "spectris_farm", "request": {"targets": ["Drones"], "prey": "yellow", "max_hp": 1000000}, "source": "cli"}),
+        json!({"action": "start", "routine": "spectris_farm", "request": {"targets": ["Drones"], "prey": "yellow", "max_hp": 1000000,
+               "farm_set_slots": [2, 3, 4, 5, 6, 7]}, "source": "cli"}),
     ]);
+}
+
+#[test]
+fn exrun_fires_on_one_yellow_drone_at_a_time_with_the_six_launcher_fit() {
+    let (base, seen) = dashboard(actions);
+    client(base, true).start("exrun_drones", &Start::default()).unwrap();
+    let requests = seen.lock().unwrap();
+    let post = requests.iter().find(|r| r.0 == "POST").unwrap();
+    assert_eq!(post.2, json!({"action":"start", "routine":"spectris_farm", "source":"cli",
+        "request":{"targets":["Drones"], "prey":"yellow", "max_hp":2000, "one_at_a_time":true,
+                   "farm_set_slots":[2,3,4,5,6,7]}}));
 }
 
 #[test]

@@ -106,6 +106,19 @@ const scenarios={
     assert.equal(el('graph-stats').textContent,'3 platforms · 1 drone · 12 clicks');
     assert.match(el('graph-trail').children[0].children[1].textContent,/Every weapon at a platform \(1,250 HP\) · 2,617 m/);
   },
+  async exrun_drones_switch_and_resume(){
+    const farm=extra=>readyActions({routines:{...readyActions().routines,spectris_farm:{...idleRoutine,...extra}},
+      ...(extra.active?{ownership:{owner:'spectris_farm',state:'active'}}:{})});
+    await boot(connected(),farm({}));
+    await click('m-exrun');
+    assert.equal(el('k-spectris_farm').children[0].textContent,'Exrun drone farm');
+    await press('scan_view');
+    assert.deepEqual(posts.at(-1),{url:'/api/activity',body:{activity:'exrun_drones'}});
+    await click('m-mining');
+    S.actions=farm({active:true,state:'active',loop:{step:'look',limits:{prey:'yellow',platforms:false,drones:true,drone_max_hp:2000},decisions:[]}});await poll();
+    assert.equal(el('m-exrun').attrs['aria-pressed'],'true');
+    assert.equal(el('m-bonamist').attrs['aria-pressed'],'false');
+  },
   async gemino_mode_farms_blue_npcs_of_any_hp(){
     // Live in Gemino the prey are Colonial NPCs under blue labels; the user fires at all of them.
     const farm=(extra={})=>readyActions({visible_assessment_context:null,routines:{...readyActions().routines,

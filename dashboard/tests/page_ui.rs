@@ -34,6 +34,7 @@ macro_rules! dock_checks {
 }
 
 dock_checks! {
+    exrun_drones_switch_and_resume => "exrun_drones_switch_and_resume",
     stop_movement_sends_one_brake_request => "stop_movement_sends_one_brake_request",
     auto_repair_switch_shows_and_sets_the_one_setting => "auto_repair_switch_shows_and_sets_the_one_setting",
     mining_needs_a_resource_and_sends_the_chosen_ones => "mining_needs_a_resource_and_sends_the_chosen_ones",

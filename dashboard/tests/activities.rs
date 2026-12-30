@@ -141,6 +141,19 @@ fn gemino_farm_takes_the_fenrir_jumps_flies_to_the_spot_and_starts_by_itself() {
 }
 
 #[test]
+fn exrun_drones_uses_the_fenrir_and_fires_only_after_arrival_above_the_belt() {
+    let dashboard = Dashboard::in_sector("47 TARTALON");
+    let out = run(&dashboard, "exrun_drones");
+    assert_eq!(out["accepted"], true, "{out:?}");
+    assert_eq!(dashboard.calls(), [call("start", "ship_change", json!({"ship": "Fenrir"})),
+        call("start", "travel", json!({"sector": "276 EXRUN"})),
+        call("start", "fly_to", json!({"spot": "exrun_drones"})), call("start", "exrun_drones", json!({}))]);
+    let failed = Dashboard { flight: "steering_failed", ship_change: "ship_already", ..Dashboard::in_sector("276 EXRUN") };
+    assert_eq!(run(&failed, "exrun_drones")["reason"], "steering_failed");
+    assert_eq!(failed.routines(), ["ship_change", "fly_to"]);
+}
+
+#[test]
 fn a_flight_that_does_not_reach_the_spot_starts_no_farm() {
     let dashboard = Dashboard { flight: "spot_not_reached", ..Dashboard::in_sector("227 GEMINO") };
     let out = run(&dashboard, "gemino_farm");

@@ -26,6 +26,7 @@ struct Space {
     toward: [f64; 3],
     speed: f64,
     throttle: bool,
+    booster: bool,
     map: bool,
     keys_seen: usize,
     path: Vec<[f64; 3]>,
@@ -44,7 +45,7 @@ struct Space {
 impl Space {
     fn new(at: [f64; 3], yaw: f64) -> Space {
         let forward = pointing(yaw, 0.0);
-        Space { now: 0.0, at, attitude: Attitude::rolled(forward, 0.0), toward: forward, speed: 0.0, throttle: false, map: false, keys_seen: 0, path: vec![at],
+        Space { now: 0.0, at, attitude: Attitude::rolled(forward, 0.0), toward: forward, speed: 0.0, throttle: false, booster: false, map: false, keys_seen: 0, path: vec![at],
                 gain: 1.0, dead_controls: false, no_map: false, hull_after: None, rams: None, held_until: 0.0,
                 digits: fixtures::image("dashboard/assets/data/system-map/digits.png") }
     }
@@ -62,7 +63,8 @@ impl Space {
                 let (keep, take) = (((1.0 - part) * left).sin() / left.sin(), (part * left).sin() / left.sin());
                 self.attitude = self.attitude.toward([0, 1, 2].map(|i| from[i] * keep + to[i] * take));
             }
-            self.speed = (self.speed + if self.throttle { 2.75 * dt } else { -2.75 * dt }).clamp(0.0, 36.0);
+            let target = if self.booster { 63.0 } else if self.throttle { 36.0 } else { 0.0 };
+            self.speed += (target - self.speed).clamp(-2.75 * dt, 2.75 * dt);
             if let Some((_, yaw)) = self.rams.filter(|(units, _)| (0..3).map(|i| (self.at[i] - self.path[0][i]).powi(2)).sum::<f64>().sqrt() >= *units) {
                 self.toward = pointing(yaw, 0.0);
                 self.attitude = self.attitude.toward(self.toward);
@@ -80,6 +82,11 @@ impl Space {
 
     fn click(&mut self, (x, y): (i64, i64)) {
         if !self.dead_controls {
+            // At 2560 x 1440 the booster is beside the radar. Toggling it does not steer.
+            if (1450..=1540).contains(&x) && (1240..=1280).contains(&y) {
+                self.booster = !self.booster;
+                return;
+            }
             let focal = 1440.0 * 0.866;
             self.toward = self.attitude.clicked(self.gain * ((x as f64 - 1280.0) / focal).atan().to_degrees(),
                                                 self.gain * ((720.0 - y as f64) / focal).atan().to_degrees()).forward;
@@ -104,6 +111,9 @@ impl Space {
         let (yaw, pitch) = yaw_pitch(self.attitude.forward);
         let grey = 2 + 4 * ((yaw / 4.0).floor() as i64 + (pitch / 4.0).floor() as i64).rem_euclid(8) as u8;
         let mut frame = RgbImage::from_pixel(2560, 1440, Rgb([grey; 3]));
+        if self.booster {
+            pil::paste(&mut frame, &RgbImage::from_pixel(90, 40, Rgb([255; 3])), 1450, 1240);
+        }
         if self.map {
             let text = format!("{:.1}, {:.1}, {:.1}", self.at[0], self.at[1], self.at[2]);
             let mut x = 1130;
@@ -141,6 +151,10 @@ fn degrees_between(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 fn fly(space: Space) -> (Map<String, Value>, Space, Vec<String>) {
+    fly_to(space, "gemino_farm")
+}
+
+fn fly_to(space: Space, spot: &str) -> (Map<String, Value>, Space, Vec<String>) {
     let scratch = Scratch::new("fly-to");
     let space = Arc::new(Mutex::new(space));
     let keys = Arc::new(Mutex::new(Vec::new()));
@@ -170,7 +184,7 @@ fn fly(space: Space) -> (Map<String, Value>, Space, Vec<String>) {
     let (slept, timed) = (space.clone(), space.clone());
     let flight = FlyOptions { sleep: Arc::new(move |seconds| slept.lock().unwrap().pass(seconds)),
                               clock: Arc::new(move || timed.lock().unwrap().now), ..FlyOptions::default() };
-    let result = run_fly_to(&scratch.0.join("run"), "gemino_farm", flight, options).unwrap();
+    let result = run_fly_to(&scratch.0.join("run"), spot, flight, options).unwrap();
     let mut end = space.lock().unwrap();
     let ended = std::mem::replace(&mut *end, Space::new([0.0; 3], 0.0));
     let keys = keys.lock().unwrap().clone();
@@ -192,6 +206,21 @@ fn arrives(space: Space) -> (Space, String) {
     assert!(metres_off(end.at) <= 400.0, "{} m off\n{}", metres_off(end.at), kinds(&result));
     assert!(end.speed == 0.0 && !end.map, "stopped, the map closed");
     (end, kinds(&result))
+}
+
+#[test]
+fn exrun_climbs_before_the_inner_belt_and_faces_the_drone_orbit() {
+    // Outer sector entry from Muninn, the Cylon beacon and an approach from the south.
+    for (start, yaw) in [([108.7, -113.3, 0.0], 130.0), ([88.7, -31.8, -3.5], 155.0), ([0.0, -150.0, 0.0], 90.0)] {
+        let (result, end, _) = fly_to(Space::new(start, yaw), "exrun_drones");
+        let log = kinds(&result);
+        assert_eq!(result["reason"], "at_spot", "{log}");
+        assert!(end.speed == 0.0 && !end.map && !end.booster && !end.throttle, "{log}");
+        assert!(end.path.iter().filter(|p| p[0].hypot(p[1]) < 35.0).all(|p| p[2] > 25.0), "{log}");
+        let distance = end.at[0].hypot(end.at[1]).hypot(end.at[2]);
+        assert!((2500.0..=3000.0).contains(&(distance * 75.0)), "{log}");
+        assert!(degrees_between(end.attitude.forward, end.at.map(|x| -x / distance)) < 16.0, "{log}");
+    }
 }
 
 #[test]
