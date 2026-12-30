@@ -24,6 +24,7 @@ struct Space {
     turned: f64,
     travelled: f64,
     boost_speed_read: f64,
+    hidden_speed: Option<std::ops::Range<f64>>,
     journal: String,
     at: [f64; 3],
     attitude: Attitude,
@@ -50,7 +51,7 @@ impl Space {
     fn new(at: [f64; 3], yaw: f64) -> Space {
         let forward = pointing(yaw, 0.0);
         Space { now: 0.0, at, attitude: Attitude::rolled(forward, 0.0), toward: forward, speed: 0.0, throttle: false, booster: false, map: false, keys_seen: 0, path: vec![at],
-                turned: 0.0, travelled: 0.0, boost_speed_read: 1.0, journal: String::new(), gain: 1.0, dead_controls: false, no_map: false, hull_after: None, rams: None, held_until: 0.0,
+                turned: 0.0, travelled: 0.0, boost_speed_read: 1.0, hidden_speed: None, journal: String::new(), gain: 1.0, dead_controls: false, no_map: false, hull_after: None, rams: None, held_until: 0.0,
                 digits: fixtures::image("dashboard/assets/data/system-map/digits.png") }
     }
 
@@ -187,7 +188,11 @@ fn fly_with_contacts(space: Space, spot: &str, patrol: &'static [i64]) -> (Map<S
         let mut row = snapshot(Some(hull), Some(4719));
         let measured = if space.booster && space.at[2] >= 33.0 { space.speed * space.boost_speed_read } else { space.speed };
         let speed = bsgo::state::FieldValue::new(json!((measured * 10.0).round() / 10.0), row.acquired_at).unwrap();
-        row.fields.insert("speed".into(), speed);
+        if space.hidden_speed.as_ref().is_some_and(|angles| angles.contains(&space.turned)) {
+            row.fields.shift_remove("speed");
+        } else {
+            row.fields.insert("speed".into(), speed);
+        }
         Ok(Some(Arc::new(row)))
     });
     let mut options = RunOptions::new(factory, observe, frame, "test", (2560, 1440), scratch.0.join("cancel"));
@@ -226,6 +231,20 @@ fn arrives(space: Space) -> (Space, String) {
     assert!(metres_off(end.at) <= 400.0, "{} m off\n{}", metres_off(end.at), kinds(&result));
     assert!(end.speed == 0.0 && !end.map, "stopped, the map closed");
     (end, kinds(&result))
+}
+
+#[test]
+fn exrun_clears_a_bright_rock_from_the_speed_readout_without_flying_blind() {
+    let start = || Space::new([119.3, -102.9, -1.0], 140.0);
+    let (result, end, _) = fly_to(Space { hidden_speed: Some(31.0..40.0), ..start() }, "exrun_drones");
+    assert_eq!(result["reason"], "at_spot", "{}", end.journal);
+    assert!(end.journal.contains("speed_view_adjusted"));
+    assert!(end.speed == 0.0 && !end.throttle && !end.booster);
+
+    let (result, end, keys) = fly_to(Space { hidden_speed: Some(31.0..360.0), ..start() }, "exrun_drones");
+    assert_eq!(result["reason"], "speed_unread", "{}", end.journal);
+    assert_eq!(keys.iter().filter(|key| *key == "PageUp").count(), 1, "only the initial probe");
+    assert!(!end.throttle && !end.booster);
 }
 
 #[test]
